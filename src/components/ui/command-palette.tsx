@@ -127,7 +127,7 @@ export function CommandPalette({ open, onClose, onOpenSettings }: CommandPalette
             'fixed left-1/2 top-[20%] z-50 w-full max-w-xl -translate-x-1/2',
             'overflow-hidden rounded-card border border-gray-200 bg-white shadow-popover',
             'dark:border-gray-800 dark:bg-[#161616]',
-            'data-[state=open]:animate-slide-in-bottom data-[state=closed]:animate-fade-out',
+            'data-[state=open]:animate-command-in data-[state=closed]:animate-fade-out',
           )}
           aria-label="命令面板"
         >

@@ -2,6 +2,7 @@ import React, { type ButtonHTMLAttributes, type ElementType, type ReactNode } fr
 import { ArrowRight, CalendarDays, Edit3, Trash2 } from 'lucide-react';
 import { BankGlyphIcon } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
+import { getAccuracyTextClass } from '../../lib/semanticColors';
 import { ActionButton, IconButton, SurfaceCard, StatusBadge } from './base';
 
 const typeVariants: Record<
@@ -297,7 +298,7 @@ export function ResultSummary({
       </div>
       {score != null && (
         <div className="mb-7">
-          <p className="text-5xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+          <p className={cn('text-5xl font-semibold tracking-tight', getAccuracyTextClass(score))}>
             {score}%
           </p>
           <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">正确率</p>

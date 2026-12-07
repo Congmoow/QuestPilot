@@ -38,6 +38,12 @@ import {
 import Dialog from '../components/Dialog';
 import { ThemeContext } from '../components/Layout';
 import { TYPE_LABELS } from '../lib/questionLabels';
+import { cn } from '../lib/utils';
+import {
+  buildAccuracyStrokeStops,
+  getAccuracyChartColor,
+  getAccuracyTextClass,
+} from '../lib/semanticColors';
 import { AccuracyTooltip, PieTooltip } from '../features/dashboard/components/ChartTooltips';
 import {
   TYPE_ORDER,
@@ -131,6 +137,8 @@ const Dashboard = () => {
     {
       title: '平均正确率',
       value: overallAvgAccuracy !== null ? `${overallAvgAccuracy}%` : '—',
+      valueClassName:
+        overallAvgAccuracy !== null ? getAccuracyTextClass(overallAvgAccuracy) : undefined,
       icon: DuotoneTrendUp,
       trend: {
         label: latestPracticedBankName ? `最近：${latestPracticedBankName}` : '完成首轮练习后统计',
@@ -158,11 +166,66 @@ const Dashboard = () => {
   const gridColor = isDark ? '#292929' : '#E5E5E5';
   const tickColor = isDark ? '#A3A3A3' : '#737373';
   const cursorColor = isDark ? '#525252' : '#D4D4D4';
-  const lineStroke = isDark ? '#F5F5F5' : '#171717';
   const dotFill = isDark ? '#161616' : '#FFFFFF';
   const pieStroke = isDark ? '#1C1C1C' : '#FAFAFA';
   const emptyPieFill = isDark ? '#292929' : '#E5E5E5';
   const pieColors = isDark ? TYPE_COLORS_DARK : TYPE_COLORS;
+
+  const accuracyValues = practiceChartData.map((item) => Number(item.accuracy || 0));
+  const minAccuracy = accuracyValues.length > 0 ? Math.min(...accuracyValues) : 0;
+  const maxAccuracy = accuracyValues.length > 0 ? Math.max(...accuracyValues) : 0;
+  const isFlatAccuracyLine = maxAccuracy - minAccuracy < 0.5;
+  const latestAccuracy = accuracyValues.length > 0 ? accuracyValues[accuracyValues.length - 1] : 0;
+  const latestAccuracyColor = getAccuracyChartColor(latestAccuracy, isDark);
+  const accuracyStrokeStops = buildAccuracyStrokeStops(accuracyValues, isDark);
+
+  const renderAccuracyDot = (props: {
+    cx?: number;
+    cy?: number;
+    index?: number;
+    payload?: { accuracy?: number };
+  }) => {
+    const { cx, cy, index, payload } = props;
+    if (typeof cx !== 'number' || typeof cy !== 'number') {
+      return <g key={`dot-empty-${index ?? 0}`} />;
+    }
+    const color = getAccuracyChartColor(Number(payload?.accuracy ?? 0), isDark);
+    return (
+      <circle
+        key={`dot-${index ?? cx}`}
+        cx={cx}
+        cy={cy}
+        r={3.5}
+        fill={dotFill}
+        stroke={color}
+        strokeWidth={2}
+      />
+    );
+  };
+
+  const renderAccuracyActiveDot = (props: {
+    cx?: number;
+    cy?: number;
+    index?: number;
+    payload?: { accuracy?: number };
+  }) => {
+    const { cx, cy, index, payload } = props;
+    if (typeof cx !== 'number' || typeof cy !== 'number') {
+      return <g key={`active-dot-empty-${index ?? 0}`} />;
+    }
+    const color = getAccuracyChartColor(Number(payload?.accuracy ?? 0), isDark);
+    return (
+      <circle
+        key={`active-dot-${index ?? cx}`}
+        cx={cx}
+        cy={cy}
+        r={5}
+        fill={color}
+        stroke={dotFill}
+        strokeWidth={2}
+      />
+    );
+  };
 
   const summarySubtitle = `${todayText} · 共 ${banks.length} 个题库、${formatNumber(dashboardStats.totalQuestions)} 道题目${
     totalWrongCount > 0 ? `，${formatNumber(totalWrongCount)} 道错题待复习` : ''
@@ -240,14 +303,24 @@ const Dashboard = () => {
                   <div className="hidden items-center gap-2 rounded-control border border-gray-200/80 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-500 dark:border-[#292929] dark:bg-[#161616] dark:text-gray-400 sm:inline-flex">
                     <span>
                       最近{' '}
-                      <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                      <strong
+                        className={cn(
+                          'font-semibold',
+                          getAccuracyTextClass(selectedBankSummary.latest),
+                        )}
+                      >
                         {selectedBankSummary.latest}%
                       </strong>
                     </span>
                     <span className="text-gray-300 dark:text-gray-700">|</span>
                     <span>
                       均值{' '}
-                      <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                      <strong
+                        className={cn(
+                          'font-semibold',
+                          getAccuracyTextClass(selectedBankSummary.avg),
+                        )}
+                      >
                         {selectedBankSummary.avg}%
                       </strong>
                     </span>
@@ -303,13 +376,22 @@ const Dashboard = () => {
                     margin={{ top: 10, right: 14, left: -4, bottom: 0 }}
                   >
                     <defs>
+                      <linearGradient id="accuracyLineStroke" x1="0" y1="0" x2="0" y2="1">
+                        {accuracyStrokeStops.map((stop, idx) => (
+                          <stop
+                            key={`stroke-stop-${idx}-${stop.offset}`}
+                            offset={stop.offset}
+                            stopColor={stop.color}
+                          />
+                        ))}
+                      </linearGradient>
                       <linearGradient id="accuracyAreaFill" x1="0" y1="0" x2="0" y2="1">
                         <stop
                           offset="0%"
-                          stopColor={lineStroke}
-                          stopOpacity={isDark ? 0.14 : 0.09}
+                          stopColor={latestAccuracyColor}
+                          stopOpacity={isDark ? 0.22 : 0.15}
                         />
-                        <stop offset="100%" stopColor={lineStroke} stopOpacity={0} />
+                        <stop offset="100%" stopColor={latestAccuracyColor} stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid stroke={gridColor} strokeDasharray="3 3" vertical={false} />
@@ -336,12 +418,12 @@ const Dashboard = () => {
                     <Area
                       type="monotone"
                       dataKey="accuracy"
-                      stroke={lineStroke}
-                      strokeWidth={2}
+                      stroke={isFlatAccuracyLine ? latestAccuracyColor : 'url(#accuracyLineStroke)'}
+                      strokeWidth={2.25}
                       fill="url(#accuracyAreaFill)"
                       isAnimationActive={false}
-                      dot={{ r: 3.5, fill: dotFill, stroke: lineStroke, strokeWidth: 2 }}
-                      activeDot={{ r: 5, fill: lineStroke, stroke: dotFill, strokeWidth: 2 }}
+                      dot={renderAccuracyDot}
+                      activeDot={renderAccuracyActiveDot}
                     />
                   </AreaChart>
                 </ResponsiveContainer>
@@ -499,7 +581,21 @@ const Dashboard = () => {
                         <span>{formatNumber(bank.questionCount)} 题</span>
                         <span>·</span>
                         <span>
-                          {bank.avgAccuracy !== null ? `均分 ${bank.avgAccuracy}%` : '待练习'}
+                          {bank.avgAccuracy !== null ? (
+                            <>
+                              均分{' '}
+                              <span
+                                className={cn(
+                                  'font-medium',
+                                  getAccuracyTextClass(bank.avgAccuracy),
+                                )}
+                              >
+                                {bank.avgAccuracy}%
+                              </span>
+                            </>
+                          ) : (
+                            '待练习'
+                          )}
                         </span>
                         {bank.wrongCount > 0 && (
                           <>

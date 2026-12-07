@@ -51,7 +51,7 @@ const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialo
           aria-describedby={undefined}
           className={cn(
             'fixed left-1/2 top-1/2 z-40 flex h-[min(86vh,680px)] w-[min(92vw,860px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-popover outline-none dark:border-[#292929] dark:bg-[#161616] sm:flex-row',
-            'data-[state=open]:animate-slide-in-bottom data-[state=closed]:animate-fade-out',
+            'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
           )}
         >
           {/* 弹窗内部左侧设置导航栏 */}
@@ -94,7 +94,7 @@ const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialo
 
           {/* 弹窗内部右侧内容展示区 */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#161616]">
-            <header className="flex h-14 shrink-0 items-center justify-between border-b border-gray-200/80 px-6 dark:border-[#292929]">
+            <header className="flex shrink-0 items-center justify-between px-6 pb-2 pt-5">
               <DialogPrimitive.Title className="text-base font-semibold text-gray-900 dark:text-gray-100">
                 {currentItem.title}
               </DialogPrimitive.Title>
@@ -103,7 +103,7 @@ const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialo
               </div>
             </header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-1">
               {activeTab === 'appearance' && <AppearanceSection embedded />}
               {activeTab === 'api' && <ApiConfigSection embedded />}
               {activeTab === 'wrong-book' && <ThresholdSection embedded />}

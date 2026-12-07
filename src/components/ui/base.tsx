@@ -19,8 +19,8 @@ const buttonVariants = {
     'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161616] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-white',
   ghost:
     'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100',
-  danger: 'bg-danger text-white hover:bg-red-700 disabled:opacity-45',
-  success: 'bg-success text-white hover:bg-green-800 disabled:opacity-45',
+  danger: 'bg-red-600 text-white hover:bg-red-700 disabled:opacity-45',
+  success: 'bg-green-600 text-white hover:bg-green-700 disabled:opacity-45',
 };
 
 const badgeVariants = {

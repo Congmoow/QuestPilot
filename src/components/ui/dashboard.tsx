@@ -7,6 +7,7 @@ import { SurfaceCard, StatusBadge } from './base';
 export function StatCard({
   title,
   value,
+  valueClassName,
   trend,
   icon: CustomIcon,
   iconIndex = 0,
@@ -15,6 +16,7 @@ export function StatCard({
 }: {
   title: ReactNode;
   value: ReactNode;
+  valueClassName?: string;
   trend?: { label: ReactNode; value?: ReactNode };
   icon?: React.ElementType;
   iconIndex?: number;
@@ -28,7 +30,12 @@ export function StatCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">{title}</p>
-          <p className="mt-1.5 truncate text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+          <p
+            className={cn(
+              'mt-1.5 truncate text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100',
+              valueClassName,
+            )}
+          >
             {value}
           </p>
         </div>

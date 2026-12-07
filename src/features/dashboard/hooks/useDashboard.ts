@@ -9,10 +9,11 @@ import {
 import api from '../../../api';
 import { useQuestionBanks } from '../../../contexts/QuestionBankContext';
 import { queryKeys } from '../../../api/queryKeys';
+import { TYPE_CHART_COLORS, TYPE_CHART_COLORS_DARK } from '../../../lib/semanticColors';
 
 export const TYPE_ORDER = ['single', 'multiple', 'boolean', 'fill', 'short'];
-export const TYPE_COLORS = ['#171717', '#525252', '#737373', '#A3A3A3', '#D4D4D4'];
-export const TYPE_COLORS_DARK = ['#F5F5F5', '#D4D4D4', '#A3A3A3', '#737373', '#525252'];
+export const TYPE_COLORS = TYPE_CHART_COLORS;
+export const TYPE_COLORS_DARK = TYPE_CHART_COLORS_DARK;
 
 const normalizeDateString = (value: unknown): string => {
   if (!value) return '';

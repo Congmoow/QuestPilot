@@ -1,4 +1,7 @@
 import React, {
+  useMemo,
+  useState,
+  type ChangeEvent,
   type ChangeEventHandler,
   type InputHTMLAttributes,
   type KeyboardEventHandler,
@@ -6,7 +9,8 @@ import React, {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
-import { Eye, EyeOff, Search, X } from 'lucide-react';
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
+import { Check, ChevronDown, Eye, EyeOff, Search, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 type FieldProps = {
@@ -57,7 +61,7 @@ export function TextInput({
     <input
       className={cn(
         'ui-control w-full px-4 text-sm placeholder:text-gray-400 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 disabled:opacity-75 dark:placeholder:text-gray-500 dark:disabled:bg-gray-800/60 dark:disabled:text-gray-400',
-        error && 'border-danger focus:border-danger focus:shadow-[0_0_0_4px_rgba(239,68,68,0.12)]',
+        error && 'border-danger focus:border-danger focus:shadow-[0_0_0_4px_rgba(179,66,66,0.14)]',
         className,
       )}
       {...props}
@@ -79,7 +83,7 @@ export function TextareaInput({
       rows={rows}
       className={cn(
         'ui-control w-full resize-y px-4 py-3 text-sm leading-6 placeholder:text-gray-400 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 disabled:opacity-75 dark:placeholder:text-gray-500 dark:disabled:bg-gray-800/60 dark:disabled:text-gray-400',
-        error && 'border-danger focus:border-danger focus:shadow-[0_0_0_4px_rgba(239,68,68,0.12)]',
+        error && 'border-danger focus:border-danger focus:shadow-[0_0_0_4px_rgba(179,66,66,0.14)]',
         className,
       )}
       {...props}
@@ -87,24 +91,151 @@ export function TextareaInput({
   );
 }
 
+type ParsedSelectOption = {
+  value: string;
+  label: string;
+  disabled: boolean;
+};
+
+const extractText = (node: ReactNode): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (React.isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return '';
+};
+
+const collectSelectOptions = (
+  nodes: ReactNode,
+  out: ParsedSelectOption[] = [],
+): ParsedSelectOption[] => {
+  React.Children.forEach(nodes, (child) => {
+    if (!React.isValidElement(child)) return;
+    if (child.type === React.Fragment) {
+      collectSelectOptions((child.props as { children?: ReactNode }).children, out);
+      return;
+    }
+    if (child.type === 'option') {
+      const optionProps = child.props as {
+        value?: string | number;
+        disabled?: boolean;
+        children?: ReactNode;
+      };
+      const label = extractText(optionProps.children);
+      const value = optionProps.value !== undefined ? String(optionProps.value) : label;
+      out.push({ value, label, disabled: Boolean(optionProps.disabled) });
+      return;
+    }
+    const nested = (child.props as { children?: ReactNode })?.children;
+    if (nested) collectSelectOptions(nested, out);
+  });
+  return out;
+};
+
 export function SelectInput({
   className,
   children,
-  ...props
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  id,
+  name,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
 }: SelectHTMLAttributes<HTMLSelectElement> & { className?: string; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const options = useMemo(() => collectSelectOptions(children), [children]);
+  const currentValue = value !== undefined ? String(value) : String(defaultValue ?? '');
+  const selectedOption = options.find((opt) => opt.value === currentValue) ?? options[0] ?? null;
+
+  const handleSelect = (nextValue: string) => {
+    setOpen(false);
+    if (!onChange) return;
+    const syntheticEvent = {
+      target: { value: nextValue, name: name ?? '' },
+      currentTarget: { value: nextValue, name: name ?? '' },
+    } as ChangeEvent<HTMLSelectElement>;
+    onChange(syntheticEvent);
+  };
+
   return (
-    <div className="relative">
-      <select
-        className={cn(
-          'ui-control w-full appearance-none truncate px-4 pr-10 text-sm disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 disabled:opacity-75 dark:disabled:bg-gray-800/60 dark:disabled:text-gray-400',
-          'bg-[url("data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23737373%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E")] bg-[length:18px] bg-[right_12px_center] bg-no-repeat',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </select>
-    </div>
+    <DropdownMenuPrimitive.Root open={open} onOpenChange={setOpen}>
+      <DropdownMenuPrimitive.Trigger asChild disabled={disabled}>
+        <button
+          id={id}
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          disabled={disabled}
+          className={cn(
+            'ui-control inline-flex w-full items-center justify-between gap-2 px-3.5 text-left text-sm disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 disabled:opacity-75 dark:disabled:bg-gray-800/60 dark:disabled:text-gray-400',
+            selectedOption &&
+              selectedOption.value === '' &&
+              selectedOption.label.startsWith('请') &&
+              'text-gray-400 dark:text-gray-500',
+            className,
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate">{selectedOption?.label ?? ''}</span>
+          <ChevronDown
+            size={15}
+            strokeWidth={1.8}
+            className={cn(
+              'shrink-0 text-gray-400 transition-transform duration-150',
+              open && 'rotate-180 text-gray-700 dark:text-gray-200',
+            )}
+          />
+        </button>
+      </DropdownMenuPrimitive.Trigger>
+
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          style={{ minWidth: 'var(--radix-dropdown-menu-trigger-width)' }}
+          className={cn(
+            'z-[60] max-h-64 max-w-[min(90vw,360px)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-popover outline-none dark:border-[#2e2e2e] dark:bg-[#1a1a1a]',
+            'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out',
+          )}
+        >
+          {options.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-gray-400">暂无选项</div>
+          ) : (
+            options.map((opt, idx) => {
+              const isSelected = opt.value === currentValue;
+              return (
+                <DropdownMenuPrimitive.Item
+                  key={`${opt.value}-${idx}`}
+                  disabled={opt.disabled}
+                  onSelect={() => handleSelect(opt.value)}
+                  className={cn(
+                    'flex cursor-pointer select-none items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors',
+                    isSelected
+                      ? 'bg-[#eaeaea] font-medium text-gray-900 dark:bg-[#2a2a2a] dark:text-gray-100'
+                      : 'text-gray-700 focus:bg-black/[0.045] focus:text-gray-900 dark:text-gray-300 dark:focus:bg-white/[0.06] dark:focus:text-gray-100',
+                    opt.disabled && 'pointer-events-none opacity-45',
+                  )}
+                >
+                  <span className="min-w-0 flex-1 break-words">{opt.label}</span>
+                  {isSelected && (
+                    <Check
+                      size={14}
+                      strokeWidth={2}
+                      className="shrink-0 text-gray-900 dark:text-gray-100"
+                    />
+                  )}
+                </DropdownMenuPrimitive.Item>
+              );
+            })
+          )}
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPrimitive.Root>
   );
 }
 

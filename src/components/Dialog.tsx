@@ -29,7 +29,7 @@ export function Dialog({ open, onClose, title, children, className, size = 'md' 
           aria-describedby={undefined}
           className={cn(
             'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-card border border-gray-200 bg-white shadow-popover outline-none dark:border-gray-800 dark:bg-[#161616]',
-            'data-[state=open]:animate-slide-in-bottom data-[state=closed]:animate-fade-out',
+            'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
             sizeClasses[size] || sizeClasses.md,
             className,
           )}

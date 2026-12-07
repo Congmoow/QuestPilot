@@ -21,21 +21,21 @@ export type AiConfigView = {
 };
 
 export const AI_PROVIDER_INFO: Record<AiProviderKey, { name: string; color: string }> = {
-  openai: { name: 'ChatGPT', color: '#10a37f' },
-  anthropic: { name: 'Claude', color: '#d97706' },
-  gemini: { name: 'Gemini', color: '#4285f4' },
-  deepseek: { name: 'DeepSeek', color: '#4d6bfe' },
-  qwen: { name: '通义千问', color: '#6366f1' },
-  zhipu: { name: '智谱清言', color: '#2563eb' },
-  moonshot: { name: 'Kimi', color: '#000000' },
-  doubao: { name: '豆包', color: '#3b82f6' },
-  minimax: { name: 'MiniMax', color: '#ff6b35' },
-  baichuan: { name: '百川', color: '#059669' },
-  yi: { name: '零一万物', color: '#8b5cf6' },
-  groq: { name: 'Groq', color: '#f97316' },
-  together: { name: 'Together AI', color: '#06b6d4' },
-  siliconflow: { name: 'SiliconFlow', color: '#8b5cf6' },
-  custom: { name: 'AI 助手', color: '#6366f1' },
+  openai: { name: 'ChatGPT', color: '#525252' },
+  anthropic: { name: 'Claude', color: '#525252' },
+  gemini: { name: 'Gemini', color: '#525252' },
+  deepseek: { name: 'DeepSeek', color: '#525252' },
+  qwen: { name: '通义千问', color: '#525252' },
+  zhipu: { name: '智谱清言', color: '#525252' },
+  moonshot: { name: 'Kimi', color: '#525252' },
+  doubao: { name: '豆包', color: '#525252' },
+  minimax: { name: 'MiniMax', color: '#525252' },
+  baichuan: { name: '百川', color: '#525252' },
+  yi: { name: '零一万物', color: '#525252' },
+  groq: { name: 'Groq', color: '#525252' },
+  together: { name: 'Together AI', color: '#525252' },
+  siliconflow: { name: 'SiliconFlow', color: '#525252' },
+  custom: { name: 'AI 助手', color: '#525252' },
 };
 
 export const isKnownProvider = (provider: string): provider is AiProviderKey => {
