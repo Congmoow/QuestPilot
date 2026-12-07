@@ -19,7 +19,7 @@ export function AccuracyTooltip({ active, payload }: TooltipProps) {
   const data = payload[0].payload;
 
   return (
-    <div className="min-w-[168px] rounded-2xl border border-gray-100 bg-white px-4 py-3 shadow-popover dark:border-gray-700 dark:bg-gray-800">
+    <div className="min-w-[168px] rounded-card border border-gray-200 bg-white px-4 py-3 shadow-popover dark:border-gray-800 dark:bg-[#161619]">
       <p className="text-xs text-gray-400">
         {data.fullDate} {data.time}
       </p>
@@ -45,7 +45,7 @@ export function PieTooltip({ active, payload }: PieTooltipProps) {
   const data = payload[0];
 
   return (
-    <div className="rounded-2xl border border-gray-100 bg-white px-4 py-3 text-sm shadow-popover dark:border-gray-700 dark:bg-gray-800">
+    <div className="rounded-card border border-gray-200 bg-white px-4 py-3 text-sm shadow-popover dark:border-gray-800 dark:bg-[#161619]">
       <p className="font-semibold text-gray-900 dark:text-white">{data.name}</p>
       <p className="mt-1 text-gray-500">数量：{data.value}</p>
     </div>

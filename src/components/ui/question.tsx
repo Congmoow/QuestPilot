@@ -1,6 +1,6 @@
 import React, { type ButtonHTMLAttributes, type ElementType, type ReactNode } from 'react';
 import { ArrowRight, CalendarDays, Edit3, Trash2 } from 'lucide-react';
-import { getPublicAssetPath } from '../../lib/assets';
+import { BankGlyphIcon } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { ActionButton, IconButton, SurfaceCard, StatusBadge } from './base';
 
@@ -9,26 +9,10 @@ const typeVariants: Record<
   'primary' | 'success' | 'warning' | 'danger' | 'muted' | 'purple' | 'orange'
 > = {
   single: 'primary',
-  multiple: 'success',
-  boolean: 'orange',
-  fill: 'purple',
+  multiple: 'muted',
+  boolean: 'muted',
+  fill: 'muted',
   short: 'muted',
-};
-
-const QB_ICONS = [
-  '/questionbank-icons/QBicon1.webp',
-  '/questionbank-icons/QBicon2.webp',
-  '/questionbank-icons/QBicon3.webp',
-  '/questionbank-icons/QBicon4.webp',
-  '/questionbank-icons/QBicon5.webp',
-  '/questionbank-icons/QBicon6.webp',
-  '/questionbank-icons/QBicon7.webp',
-];
-
-const getRandomIcon = (bankId: number | undefined) => {
-  const seed = bankId ? bankId * 9301 + 49297 : Date.now();
-  const index = seed % QB_ICONS.length;
-  return getPublicAssetPath(QB_ICONS[index]);
 };
 
 export function QuestionBankCard({
@@ -38,7 +22,7 @@ export function QuestionBankCard({
   onEdit,
   onDelete,
   formatDate,
-  toneClass: _toneClass = 'bg-blue-50 text-primary',
+  toneClass: _toneClass,
 }: {
   bank: {
     id: number;
@@ -55,8 +39,6 @@ export function QuestionBankCard({
   formatDate?: (v: string) => string;
   toneClass?: string;
 }) {
-  const iconSrc = getRandomIcon(bank.id);
-
   return (
     <SurfaceCard
       hover
@@ -73,15 +55,15 @@ export function QuestionBankCard({
         }
       }}
     >
-      <div className="flex items-start gap-4">
-        <div className="size-[72px] shrink-0 overflow-hidden rounded-br-2xl bg-gray-50 dark:bg-gray-900/40">
-          <img src={iconSrc} alt="" className="h-full w-full object-cover dark:opacity-90" />
+      <div className="flex items-start gap-3.5 px-5 pt-5">
+        <div className="ui-icon-tile size-11 shrink-0">
+          <BankGlyphIcon bankId={bank.id} size={20} />
         </div>
-        <div className="min-w-0 flex-1 py-4 pr-4">
-          <h3 className="line-clamp-2 text-sm font-extrabold leading-5 text-gray-900 dark:text-white">
+        <div className="min-w-0 flex-1">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-gray-900 dark:text-gray-100">
             {bank.name}
           </h3>
-          <p className="mt-1 text-xs font-semibold text-primary dark:text-blue-300">
+          <p className="mt-1 text-xs font-medium text-gray-500 dark:text-gray-400">
             {bank.questionCount || 0} 道题目
           </p>
         </div>
@@ -89,9 +71,9 @@ export function QuestionBankCard({
       <p className="mt-3 line-clamp-2 min-h-[40px] flex-1 px-5 text-xs leading-5 text-gray-500 dark:text-gray-400">
         {bank.description || '暂无描述'}
       </p>
-      <div className="mt-4 flex items-center justify-between border-t border-gray-100 px-5 py-3 dark:border-gray-700/80">
+      <div className="mt-4 flex items-center justify-between border-t border-gray-200/80 px-5 py-3 dark:border-gray-800">
         <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
-          <CalendarDays size={13} />
+          <CalendarDays size={13} strokeWidth={1.7} />
           创建于 {formatDate ? formatDate(bank.createdAt) : bank.createdAt}
         </span>
         <div className="flex items-center gap-1">
@@ -123,42 +105,39 @@ export function PracticeCard({
   onSelect?: () => void;
   onStart?: ButtonHTMLAttributes<HTMLButtonElement>['onClick'];
 }) {
-  const iconSrc = getRandomIcon(bank.id);
-
   return (
     <SurfaceCard
       hover
       as="article"
       className={cn(
         'group flex h-full cursor-pointer flex-col overflow-hidden',
-        selected && 'ring-2 ring-primary/40',
+        selected &&
+          'border-gray-900 ring-1 ring-gray-900/20 dark:border-gray-200 dark:ring-gray-200/20',
       )}
       padding="p-0"
       onClick={onSelect}
     >
-      <div className="flex flex-1 items-center gap-4">
-        <div className="size-[72px] shrink-0 overflow-hidden rounded-br-2xl bg-gray-50 dark:bg-gray-900/40">
-          <img src={iconSrc} alt="" className="h-full w-full object-cover dark:opacity-90" />
+      <div className="flex flex-1 items-start gap-3.5 px-5 pt-5">
+        <div className="ui-icon-tile size-11 shrink-0">
+          <BankGlyphIcon bankId={bank.id} size={20} />
         </div>
-        <div className="min-w-0 flex-1 py-4 pr-4">
-          <h3 className="line-clamp-2 text-sm font-extrabold text-gray-900 dark:text-white">
+        <div className="min-w-0 flex-1">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-gray-900 dark:text-gray-100">
             {bank.name}
           </h3>
-          <p className="mt-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
+          <p className="mt-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
             {bank.questionCount || 0} 道题目
           </p>
         </div>
       </div>
-      <div className="mx-5 mb-5 mt-3">
+      <div className="mx-5 mb-5 mt-4">
         <button
           type="button"
           onClick={onStart}
-          className="flex w-full items-center justify-between gap-3 rounded-2xl bg-primary-soft p-2 pl-4 text-left text-sm font-bold text-primary transition-colors hover:bg-blue-100/90 dark:text-blue-300 dark:hover:bg-blue-900/40"
+          className="flex w-full items-center justify-between gap-3 rounded-control border border-gray-200 bg-gray-50 px-3.5 py-2 text-left text-xs font-semibold text-gray-800 transition-colors hover:border-gray-900 hover:bg-gray-900 hover:text-white dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-100 dark:hover:border-gray-100 dark:hover:bg-gray-100 dark:hover:text-gray-900"
         >
           <span>开始练习</span>
-          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-primary shadow-sm dark:bg-gray-800 dark:text-blue-300">
-            <ArrowRight size={17} />
-          </span>
+          <ArrowRight size={15} strokeWidth={1.8} />
         </button>
       </div>
     </SurfaceCard>
@@ -175,7 +154,13 @@ export function QuestionCard({
   className?: string;
 }) {
   return (
-    <SurfaceCard className={cn(selected && 'ring-2 ring-primary/25', className)} padding="p-6">
+    <SurfaceCard
+      className={cn(
+        selected && 'border-gray-900 ring-1 ring-gray-900/15 dark:border-gray-300',
+        className,
+      )}
+      padding="p-5"
+    >
       {children}
     </SurfaceCard>
   );
@@ -205,18 +190,18 @@ export function QuizShell({
   return (
     <div className={cn('mx-auto max-w-3xl space-y-5', className)}>
       <div>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-gray-500 dark:text-gray-400">
           <div className="flex items-center gap-3">
-            <span>
+            <span className="font-semibold text-gray-800 dark:text-gray-200">
               第 {current} 题 / 共 {total} 题
             </span>
-            <span className="text-xs text-gray-400">
+            <span className="text-gray-400">
               已完成 {completed}/{total} ({progress}%)
             </span>
           </div>
           {headerActions && <div className="flex items-center gap-2">{headerActions}</div>}
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-blue-100 dark:bg-gray-700">
+        <div className="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
           <div
             className="h-full rounded-full bg-primary transition-all duration-200"
             style={{ width: `${progress}%` }}
@@ -226,9 +211,9 @@ export function QuizShell({
       <SurfaceCard padding="p-6 sm:p-7">
         {children}
         {(leftActions || actions) && (
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-5 dark:border-gray-700">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200/80 pt-5 dark:border-gray-800">
             <div className="flex items-center gap-2">{leftActions}</div>
-            <div className="flex items-center gap-3">{actions}</div>
+            <div className="flex items-center gap-2.5">{actions}</div>
           </div>
         )}
       </SurfaceCard>
@@ -249,13 +234,13 @@ export function AnswerOptionCard({
 }) {
   const stateClass = {
     default:
-      'border-gray-200 bg-white text-gray-900 hover:border-primary hover:bg-blue-50/60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:border-blue-500/70 dark:hover:bg-gray-700/80',
+      'border-gray-200 bg-white text-gray-800 hover:border-gray-400 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800/70',
     selected:
-      'border-primary bg-primary-soft text-primary dark:border-blue-400 dark:bg-primary-soft dark:text-blue-200',
+      'border-gray-900 bg-gray-100 text-gray-900 dark:border-gray-200 dark:bg-gray-800 dark:text-white',
     correct:
-      'border-green-300 bg-green-50 text-green-800 dark:border-green-700 dark:bg-green-900/30 dark:text-green-200',
+      'border-green-300 bg-green-50/80 text-green-900 dark:border-green-800 dark:bg-green-950/35 dark:text-green-200',
     wrong:
-      'border-red-300 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-900/30 dark:text-red-200',
+      'border-red-300 bg-red-50/80 text-red-900 dark:border-red-800 dark:bg-red-950/35 dark:text-red-200',
   };
   return (
     <button
@@ -263,7 +248,7 @@ export function AnswerOptionCard({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'w-full rounded-2xl border p-4 text-left transition-all active:scale-[0.99] disabled:cursor-default',
+        'w-full rounded-control border p-3.5 text-left transition-colors active:scale-[0.995] disabled:cursor-default',
         stateClass[state] || stateClass.default,
       )}
     >
@@ -290,30 +275,35 @@ export function ResultSummary({
   return (
     <SurfaceCard className="mx-auto max-w-2xl text-center" padding="p-8">
       {Icon && (
-        <div className="ui-icon-tile mx-auto mb-6 size-20 bg-primary-soft text-primary dark:text-blue-300">
-          <Icon size={38} />
+        <div className="ui-icon-tile mx-auto mb-5 size-16">
+          <Icon size={28} strokeWidth={1.6} />
         </div>
       )}
-      <h2 className="text-2xl font-extrabold text-gray-900 dark:text-white">{title}</h2>
-      {subtitle && <p className="mt-2 text-gray-500 dark:text-gray-400">{subtitle}</p>}
-      <div className="my-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
+      {subtitle && <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>}
+      <div className="my-7 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
         {stats.map((item) => (
           <div
             key={item.label}
-            className={cn('rounded-2xl p-4', item.className || 'bg-gray-50 dark:bg-gray-700')}
+            className={cn(
+              'rounded-card border border-gray-200/80 p-4 dark:border-gray-800',
+              item.className || 'bg-gray-50 dark:bg-gray-800/60',
+            )}
           >
-            <p className="text-3xl font-extrabold">{item.value}</p>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{item.label}</p>
+            <p className="text-2xl font-semibold">{item.value}</p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{item.label}</p>
           </div>
         ))}
       </div>
       {score != null && (
-        <div className="mb-8">
-          <p className="text-6xl font-extrabold text-primary dark:text-blue-400">{score}%</p>
-          <p className="mt-2 text-gray-500 dark:text-gray-400">正确率</p>
+        <div className="mb-7">
+          <p className="text-5xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+            {score}%
+          </p>
+          <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">正确率</p>
         </div>
       )}
-      {actions && <div className="flex flex-wrap justify-center gap-3">{actions}</div>}
+      {actions && <div className="flex flex-wrap justify-center gap-2.5">{actions}</div>}
     </SurfaceCard>
   );
 }
@@ -340,7 +330,7 @@ export function Pagination({
       >
         上一页
       </ActionButton>
-      <span className="px-3 text-sm font-semibold text-gray-500">
+      <span className="px-3 text-xs font-medium text-gray-500 dark:text-gray-400">
         {page} / {totalPages}
       </span>
       <ActionButton

@@ -1,22 +1,15 @@
 import React, { type ReactNode } from 'react';
 import { ArrowUpRight, Clock } from 'lucide-react';
-import { getPublicAssetPath } from '../../lib/assets';
+import { DashboardStatIcon } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { SurfaceCard, StatusBadge } from './base';
-
-const DASHBOARD_ICONS = [
-  '/dashboard-icons/iocn-1.webp',
-  '/dashboard-icons/icon-2.webp',
-  '/dashboard-icons/icon-3.webp',
-  '/dashboard-icons/icon-4.webp',
-];
 
 export function StatCard({
   title,
   value,
   trend,
   iconIndex = 0,
-  tone: _tone = 'blue',
+  tone: _tone = 'neutral',
   onClick,
 }: {
   title: ReactNode;
@@ -26,31 +19,30 @@ export function StatCard({
   tone?: string;
   onClick?: () => void;
 }) {
-  const iconSrc = getPublicAssetPath(DASHBOARD_ICONS[iconIndex % DASHBOARD_ICONS.length]);
   const interactive = Boolean(onClick);
 
   const card = (
     <SurfaceCard hover={interactive} className="w-full text-left" padding="p-5">
-      <div className="flex min-h-[80px] items-center justify-between gap-4">
+      <div className="flex min-h-[76px] items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-semibold text-gray-500 dark:text-gray-400">{title}</p>
-          <p className="mt-2 truncate text-2xl font-extrabold text-gray-900 dark:text-white">
+          <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">{title}</p>
+          <p className="mt-2 truncate text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
             {value}
           </p>
           {trend && (
-            <p className="mt-2.5 flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-success dark:text-green-400">
-              <span className="truncate text-gray-400 dark:text-gray-400">{trend.label}</span>
-              {trend.value && <span>{trend.value}</span>}
+            <p className="mt-2 flex items-center gap-1 whitespace-nowrap text-xs font-medium text-gray-500 dark:text-gray-400">
+              <span className="truncate">{trend.label}</span>
+              {trend.value && (
+                <span className="font-semibold text-gray-900 dark:text-gray-100">
+                  {trend.value}
+                </span>
+              )}
               {trend.value && <ArrowUpRight size={13} className="shrink-0" />}
             </p>
           )}
         </div>
-        <div className="size-20 shrink-0 overflow-hidden rounded-2xl bg-gray-50/80 dark:bg-gray-900/40 sm:size-[88px]">
-          <img
-            src={iconSrc}
-            alt=""
-            className="h-full w-full object-cover dark:opacity-90 dark:brightness-95"
-          />
+        <div className="ui-icon-tile size-11 shrink-0">
+          <DashboardStatIcon index={iconIndex} size={20} />
         </div>
       </div>
     </SurfaceCard>
@@ -61,7 +53,7 @@ export function StatCard({
       <button
         type="button"
         onClick={onClick}
-        className="block w-full cursor-pointer rounded-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="block w-full cursor-pointer rounded-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/50"
       >
         {card}
       </button>
@@ -88,8 +80,10 @@ export function ChartCard({
     <SurfaceCard className={className} padding="p-5">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2">
-          {Icon && <Icon size={18} className="text-primary" />}
-          <h2 className="text-sm font-bold text-gray-900 dark:text-white">{title}</h2>
+          {Icon && (
+            <Icon size={16} strokeWidth={1.7} className="text-gray-600 dark:text-gray-300" />
+          )}
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
         </div>
         {action}
       </div>
@@ -124,8 +118,8 @@ export function TimelineLog({
           className,
         )}
       >
-        <Clock size={34} className="mb-3 opacity-60" />
-        <p>{emptyText}</p>
+        <Clock size={28} strokeWidth={1.5} className="mb-3 opacity-60" />
+        <p className="text-xs">{emptyText}</p>
       </div>
     );
   }
@@ -137,16 +131,16 @@ export function TimelineLog({
           <div className="flex flex-col items-center pt-2">
             <span
               className={cn(
-                'size-2.5 rounded-full',
+                'size-2 rounded-full',
                 getVariant(log.action) === 'success'
                   ? 'bg-success'
                   : getVariant(log.action) === 'danger'
                     ? 'bg-danger'
-                    : 'bg-primary',
+                    : 'bg-gray-900 dark:bg-gray-200',
               )}
             />
             {index < logs.length - 1 && (
-              <span className="mt-2 h-full min-h-11 w-px bg-gray-200 dark:bg-gray-700" />
+              <span className="mt-2 h-full min-h-10 w-px bg-gray-200 dark:bg-gray-800" />
             )}
           </div>
           <div className="min-w-0 flex-1 pb-4">
@@ -156,7 +150,7 @@ export function TimelineLog({
                 {formatTime ? formatTime(log.createdAt) : log.createdAt}
               </span>
             </div>
-            <p className="mt-2 line-clamp-2 text-sm leading-6 text-gray-600 dark:text-gray-300">
+            <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-gray-600 dark:text-gray-300">
               {log.detail || '无详细信息'}
             </p>
           </div>

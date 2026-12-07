@@ -63,7 +63,11 @@ const BankSelector = ({
         <ToolbarCard>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-gray-600 dark:text-gray-300">
-              <SlidersHorizontal size={16} className="text-primary dark:text-blue-400" />
+              <SlidersHorizontal
+                size={15}
+                strokeWidth={1.7}
+                className="text-gray-600 dark:text-gray-300"
+              />
               <span>练习配置</span>
             </div>
             <div className="flex flex-wrap items-center gap-3">

@@ -223,10 +223,13 @@ ${listText}
               <button
                 type="button"
                 onClick={() => void handleExactCheck()}
-                className="flex flex-col items-start gap-2 rounded-2xl border-2 border-gray-200 p-5 text-left transition-all hover:border-primary hover:bg-primary/5 dark:border-gray-700 dark:hover:border-primary"
+                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
               >
-                <ScanSearch className="size-7 text-primary dark:text-blue-400" />
-                <span className="font-bold text-gray-900 dark:text-gray-100">精确查重</span>
+                <ScanSearch
+                  className="size-6 text-gray-800 dark:text-gray-200"
+                  strokeWidth={1.65}
+                />
+                <span className="font-semibold text-gray-900 dark:text-gray-100">精确查重</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   匹配题干 + 答案 + 选项完全一致的题目，速度快、无需联网。
                 </span>
@@ -235,10 +238,10 @@ ${listText}
               <button
                 type="button"
                 onClick={() => void handleAiCheck()}
-                className="flex flex-col items-start gap-2 rounded-2xl border-2 border-gray-200 p-5 text-left transition-all hover:border-violet-500 hover:bg-violet-50 dark:border-gray-700 dark:hover:border-violet-500 dark:hover:bg-violet-900/20"
+                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
               >
-                <Bot className="size-7 text-violet-500" />
-                <span className="font-bold text-gray-900 dark:text-gray-100">AI 模糊查重</span>
+                <Bot className="size-6 text-gray-800 dark:text-gray-200" strokeWidth={1.65} />
+                <span className="font-semibold text-gray-900 dark:text-gray-100">AI 模糊查重</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   借助 AI 识别语义相似的题目，可逐组展开核对后再删除（需已配置 API Key）。
                 </span>
@@ -289,14 +292,14 @@ ${listText}
 
         {mode === 'results' && groups.length > 0 && (
           <div className="space-y-4">
-            <div className="rounded-2xl bg-orange-50 px-4 py-3 dark:bg-orange-900/20">
-              <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
+            <div className="rounded-control border border-amber-200/80 bg-amber-50/70 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/30">
+              <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
                 发现 {groups.length} 组重复，已勾选 {selectedGroups.length} 组（将删除{' '}
-                <span className="text-base font-bold">{selectedDeleteCount}</span>{' '}
+                <span className="text-sm font-bold">{selectedDeleteCount}</span>{' '}
                 道多余题目，每组保留最早创建的一条）。
               </p>
               {truncatedNotice && (
-                <p className="mt-1 text-xs text-orange-600/90 dark:text-orange-300/80">
+                <p className="mt-1 text-xs text-amber-700/90 dark:text-amber-300/80">
                   {truncatedNotice}
                 </p>
               )}
@@ -316,12 +319,12 @@ ${listText}
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleGroupSelect(group.keepId)}
-                        className="mt-1 size-4 shrink-0 rounded border-gray-300 text-primary"
+                        className="mt-1 size-4 shrink-0 rounded border-gray-300 accent-gray-900 dark:accent-gray-100"
                         aria-label={`选择第 ${i + 1} 组去重`}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="shrink-0 rounded-chip bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-600 dark:bg-orange-900/40 dark:text-orange-300">
+                          <span className="shrink-0 rounded-chip border border-gray-300 bg-white px-2 py-0.5 text-xs font-semibold text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
                             组 {i + 1} · ×{group.count} 条
                           </span>
                           {group.reason && (
@@ -338,7 +341,7 @@ ${listText}
                         <button
                           type="button"
                           onClick={() => toggleGroupExpand(group.keepId)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-primary-soft dark:text-blue-300"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200/70 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
                         >
                           {expanded ? (
                             <>

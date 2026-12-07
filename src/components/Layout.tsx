@@ -148,22 +148,22 @@ const Layout: FC = () => {
       <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
       <div className="app-canvas flex h-full overflow-hidden">
         <aside
-          style={{ width: isSidebarOpen ? 248 : 76 }}
-          className="relative z-20 flex shrink-0 flex-col overflow-visible border-r border-gray-200/80 bg-white shadow-[8px_0_28px_rgba(15,23,42,0.04)] transition-[width] duration-200 dark:border-gray-800 dark:bg-gray-900"
+          style={{ width: isSidebarOpen ? 236 : 68 }}
+          className="relative z-20 flex shrink-0 flex-col overflow-visible border-r border-gray-200/90 bg-white transition-[width] duration-200 dark:border-gray-800 dark:bg-[#111114]"
         >
-          <div className={cn('px-3 pt-4', !isSidebarOpen && 'flex justify-center px-2')}>
+          <div className={cn('px-3 pt-3.5', !isSidebarOpen && 'flex justify-center px-2')}>
             {isSidebarOpen ? (
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
-                className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-gray-200/80 bg-gray-50/80 px-3 text-xs font-medium text-gray-500 transition-colors hover:border-primary-secondary/60 hover:bg-primary-soft/60 hover:text-primary dark:border-gray-700/80 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:border-primary-secondary/50 dark:hover:text-blue-300"
+                className="flex h-9 w-full items-center justify-between gap-2 rounded-control border border-gray-200 bg-gray-50 px-3 text-xs font-medium text-gray-500 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-400 dark:hover:border-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-100"
                 title="快速跳转页面 (Ctrl+K)"
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Search size={14} className="shrink-0" />
+                  <Search size={14} strokeWidth={1.7} className="shrink-0" />
                   快速导航...
                 </span>
-                <kbd className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500">
+                <kbd className="rounded border border-gray-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500">
                   Ctrl K
                 </kbd>
               </button>
@@ -173,14 +173,14 @@ const Layout: FC = () => {
                 onClick={() => setCommandOpen(true)}
                 aria-label="快速导航 (Ctrl+K)"
                 title="快速导航 (Ctrl+K)"
-                className="flex size-10 items-center justify-center rounded-xl border border-gray-200/80 bg-gray-50/80 text-gray-500 transition-colors hover:border-primary-secondary/60 hover:bg-primary-soft/60 hover:text-primary dark:border-gray-700/80 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:text-blue-300"
+                className="flex size-9 items-center justify-center rounded-control border border-gray-200 bg-gray-50 text-gray-500 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
               >
-                <Search size={16} />
+                <Search size={15} strokeWidth={1.7} />
               </button>
             )}
           </div>
 
-          <nav className="flex-1 space-y-1.5 px-3 py-4">
+          <nav className="flex-1 space-y-1 px-2.5 py-3.5">
             {navItems.map((item) => {
               const isMatchedSubroute = item.matchPaths?.includes(location.pathname) ?? false;
               return (
@@ -190,20 +190,20 @@ const Layout: FC = () => {
                   className={({ isActive }) => {
                     const active = isActive || isMatchedSubroute;
                     return cn(
-                      'group relative flex h-11 items-center gap-3 rounded-2xl px-4 text-sm font-semibold transition-all duration-200',
+                      'group relative flex h-10 items-center gap-2.5 rounded-control px-3 text-[13px] transition-colors duration-150',
                       active
-                        ? 'bg-primary-soft text-primary shadow-sm dark:text-blue-300'
-                        : 'text-gray-700 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white',
+                        ? 'bg-gray-100 font-semibold text-gray-900 dark:bg-gray-800 dark:text-gray-100'
+                        : 'font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800/60 dark:hover:text-gray-100',
                       !isSidebarOpen && 'justify-center px-0',
                     );
                   }}
                 >
                   {() => (
                     <>
-                      <item.icon size={20} className="min-w-[20px]" />
+                      <item.icon size={18} className="min-w-[18px]" />
                       {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
                       {!isSidebarOpen && (
-                        <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-xl bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:bg-gray-700">
+                        <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg border border-gray-200 bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:border-gray-700 dark:bg-gray-100 dark:text-gray-900">
                           {item.label}
                         </span>
                       )}
@@ -214,25 +214,25 @@ const Layout: FC = () => {
             })}
           </nav>
 
-          <div className="space-y-2 border-t border-gray-100 p-3 dark:border-gray-800">
+          <div className="space-y-1.5 border-t border-gray-200/80 p-2.5 dark:border-gray-800">
             <button
               type="button"
               onClick={handleToggleTheme}
               aria-label={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
               title={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
               className={cn(
-                'group relative flex h-11 w-full items-center justify-between rounded-2xl px-3 text-sm font-medium text-gray-700 transition-colors hover:bg-primary-soft/60 hover:text-primary dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-blue-300',
+                'group relative flex h-10 w-full items-center justify-between rounded-control px-3 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100',
                 !isSidebarOpen && 'justify-center px-0',
               )}
             >
               <span className="flex items-center gap-2.5">
                 {isDarkActive ? (
-                  <Moon size={18} className="shrink-0 text-blue-300" />
+                  <Moon size={16} strokeWidth={1.7} className="shrink-0" />
                 ) : (
-                  <Sun size={18} className="shrink-0 text-amber-500" />
+                  <Sun size={16} strokeWidth={1.7} className="shrink-0" />
                 )}
                 {isSidebarOpen && (
-                  <span className="whitespace-nowrap text-xs font-semibold">
+                  <span className="whitespace-nowrap text-xs font-medium">
                     {isDarkActive ? '深色模式' : '浅色模式'}
                   </span>
                 )}
@@ -241,23 +241,25 @@ const Layout: FC = () => {
               {isSidebarOpen && (
                 <span
                   className={cn(
-                    'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
-                    isDarkActive ? 'bg-primary' : 'bg-gray-200 dark:bg-gray-700',
+                    'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
+                    isDarkActive ? 'bg-gray-200' : 'bg-gray-200',
                   )}
                 >
                   <span
                     className={cn(
-                      'inline-flex size-5 items-center justify-center rounded-full bg-white text-gray-600 shadow-sm transition-transform',
-                      isDarkActive ? 'translate-x-5 text-primary' : 'translate-x-0.5',
+                      'inline-flex size-4 items-center justify-center rounded-full shadow-sm transition-transform',
+                      isDarkActive
+                        ? 'translate-x-4 bg-gray-900 text-white'
+                        : 'translate-x-0.5 bg-white text-gray-700',
                     )}
                   >
-                    {isDarkActive ? <Moon size={12} /> : <Sun size={12} />}
+                    {isDarkActive ? <Moon size={10} /> : <Sun size={10} />}
                   </span>
                 </span>
               )}
 
               {!isSidebarOpen && (
-                <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-xl bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:bg-gray-700">
+                <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:bg-gray-100 dark:text-gray-900">
                   {isDarkActive ? '切换为浅色模式' : '切换为深色模式'}
                 </span>
               )}
@@ -266,11 +268,15 @@ const Layout: FC = () => {
             <button
               type="button"
               onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className="flex h-9 w-full items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+              className="flex h-8 w-full items-center justify-center rounded-control text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-100"
               aria-label={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
               title={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
             >
-              {isSidebarOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
+              {isSidebarOpen ? (
+                <ChevronLeft size={17} strokeWidth={1.7} />
+              ) : (
+                <ChevronRight size={17} strokeWidth={1.7} />
+              )}
             </button>
           </div>
         </aside>

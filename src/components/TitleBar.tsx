@@ -1,51 +1,8 @@
 import { useState, useEffect, useCallback, type FC } from 'react';
 import { Minus, Square, X, Copy } from 'lucide-react';
-import { getPublicAssetPath } from '../lib/assets';
 import { windowControls } from '../lib/desktopRuntime';
 import { cn } from '../lib/utils';
-
-const BRAND_FONT_FAMILY = 'QuestPilotBrand';
-let brandFontLoading: Promise<void> | null = null;
-
-const loadBrandFont = () => {
-  if (brandFontLoading || typeof FontFace === 'undefined' || !document.fonts) {
-    return brandFontLoading;
-  }
-
-  const fonts = [
-    new FontFace(
-      BRAND_FONT_FAMILY,
-      `url("${getPublicAssetPath('/fonts/dancing-script-regular.ttf')}")`,
-      {
-        style: 'normal',
-        weight: '400',
-        display: 'swap',
-      },
-    ),
-    new FontFace(
-      BRAND_FONT_FAMILY,
-      `url("${getPublicAssetPath('/fonts/dancing-script-bold.ttf')}")`,
-      {
-        style: 'normal',
-        weight: '700',
-        display: 'swap',
-      },
-    ),
-  ];
-
-  brandFontLoading = Promise.all(fonts.map((font) => font.load()))
-    .then((loadedFonts) => {
-      loadedFonts.forEach((font) => document.fonts.add(font));
-    })
-    .catch((error) => {
-      console.warn('加载本地品牌字体失败:', error);
-      brandFontLoading = null;
-    });
-
-  return brandFontLoading;
-};
-
-const getIconPath = () => getPublicAssetPath('/icon.png');
+import { BrandLogoMark } from './MinimalIcons';
 
 type TitleBarProps = {
   onMaximizedChange?: (maximized: boolean) => void;
@@ -53,7 +10,6 @@ type TitleBarProps = {
 
 const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
   const [isMaximized, setIsMaximized] = useState(false);
-  const iconPath = getIconPath();
 
   const updateMaximizedState = useCallback(
     (maximized: boolean) => {
@@ -62,10 +18,6 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
     },
     [onMaximizedChange],
   );
-
-  useEffect(() => {
-    loadBrandFont();
-  }, []);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -125,49 +77,46 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
       data-tauri-drag-region
       onDoubleClick={handleMaximize}
       className={cn(
-        'app-drag flex h-12 shrink-0 select-none items-center justify-between overflow-hidden border-b border-gray-200/70 bg-white dark:border-gray-800 dark:bg-gray-900',
+        'app-drag flex h-11 shrink-0 select-none items-center justify-between overflow-hidden border-b border-gray-200/90 bg-white dark:border-gray-800 dark:bg-[#111114]',
         !isMaximized && 'rounded-t-xl',
       )}
     >
-      <div className="flex items-center gap-2 px-4">
-        <img src={iconPath} alt="QuestPilot 标志" className="size-7" />
-        <span
-          className="text-[26px] font-bold leading-none text-gray-800 dark:text-gray-100"
-          style={{
-            fontFamily: `'${BRAND_FONT_FAMILY}', 'Microsoft YaHei', 'PingFang SC', cursive`,
-          }}
-        >
-          QuestPilot
-        </span>
+      <div className="flex items-center gap-2.5 px-4 text-gray-900 dark:text-gray-100">
+        <BrandLogoMark size={19} className="shrink-0" />
+        <span className="text-[14px] font-semibold tracking-tight">QuestPilot</span>
       </div>
 
       <div className="app-no-drag flex h-full items-center">
         <button
           type="button"
           onClick={handleMinimize}
-          className="flex h-full items-center justify-center px-5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+          className="flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
           title="最小化"
           aria-label="最小化窗口"
         >
-          <Minus size={17} />
+          <Minus size={15} strokeWidth={1.7} />
         </button>
         <button
           type="button"
           onClick={handleMaximize}
-          className="flex h-full items-center justify-center px-5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+          className="flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
           title={isMaximized ? '还原' : '最大化'}
           aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
         >
-          {isMaximized ? <Copy size={14} /> : <Square size={14} />}
+          {isMaximized ? (
+            <Copy size={13} strokeWidth={1.7} />
+          ) : (
+            <Square size={13} strokeWidth={1.7} />
+          )}
         </button>
         <button
           type="button"
           onClick={handleClose}
-          className="group flex h-full items-center justify-center px-5 text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400 dark:hover:bg-red-600 dark:hover:text-white"
+          className="group flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-gray-900 hover:text-white dark:text-gray-400 dark:hover:bg-gray-100 dark:hover:text-gray-900"
           title="关闭"
           aria-label="关闭窗口"
         >
-          <X size={17} />
+          <X size={15} strokeWidth={1.7} />
         </button>
       </div>
     </div>

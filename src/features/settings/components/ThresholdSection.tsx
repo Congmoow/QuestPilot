@@ -13,8 +13,8 @@ const ThresholdSection = () => {
   return (
     <SurfaceCard padding="p-6">
       <div className="mb-4 flex items-start gap-4">
-        <div className="ui-icon-tile size-12 bg-primary-soft text-primary dark:bg-blue-950/50 dark:text-blue-300">
-          <BookOpen size={24} />
+        <div className="ui-icon-tile size-11">
+          <BookOpen size={20} strokeWidth={1.65} />
         </div>
         <div>
           <h2 className="text-base font-bold text-gray-900 dark:text-white">错题本设置</h2>

@@ -50,8 +50,8 @@ const CodeBlockPre = ({ children }: MarkdownComponentProps) => {
   };
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-gray-200 bg-slate-50 dark:border-gray-600 dark:bg-slate-900/80">
-      <div className="flex items-center justify-between border-b border-gray-200/80 bg-gray-100/80 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-slate-800/80 dark:text-gray-400">
+    <div className="my-3 overflow-hidden rounded-control border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-[#111114]">
+      <div className="flex items-center justify-between border-b border-gray-200/80 bg-gray-100/70 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-400">
         <span className="font-mono">{language || 'code'}</span>
         <button
           type="button"
@@ -123,15 +123,15 @@ const markdownComponents = {
     <h3 className="mb-1.5 mt-2.5 text-sm font-bold first:mt-0">{children}</h3>
   ),
   blockquote: ({ children }: MarkdownComponentProps) => (
-    <blockquote className="my-2 border-l-4 border-blue-200 pl-3 italic text-gray-600 dark:border-blue-500/50 dark:text-gray-300">
+    <blockquote className="my-2 border-l-2 border-gray-300 pl-3 italic text-gray-600 dark:border-gray-600 dark:text-gray-400">
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="my-3 border-gray-200 dark:border-gray-600" />,
+  hr: () => <hr className="my-3 border-gray-200 dark:border-gray-800" />,
   a: ({ href, children }: MarkdownComponentProps) => (
     <a
       href={href}
-      className="text-primary hover:underline dark:text-blue-300"
+      className="font-medium text-gray-900 underline decoration-gray-400 underline-offset-4 hover:decoration-gray-900 dark:text-gray-100 dark:decoration-gray-500 dark:hover:decoration-gray-100"
       target="_blank"
       rel="noopener noreferrer"
     >

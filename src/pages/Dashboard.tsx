@@ -40,6 +40,7 @@ import { AccuracyTooltip, PieTooltip } from '../features/dashboard/components/Ch
 import {
   TYPE_ORDER,
   TYPE_COLORS,
+  TYPE_COLORS_DARK,
   formatOperationTime,
   formatNumber,
   useDashboard,
@@ -125,12 +126,14 @@ const Dashboard = () => {
     chartData.length > 0 ? chartData : [{ name: '暂无数据', value: 1, type: 'empty' }];
   const currentTotalQuestions = typeDistribution.reduce((sum, item) => sum + item.count, 0);
 
-  const gridColor = isDark ? '#334155' : '#E2E8F0';
-  const tickColor = isDark ? '#94A3B8' : '#64748B';
-  const cursorColor = isDark ? '#3B82F6' : '#BFDBFE';
-  const dotFill = isDark ? '#1E293B' : '#FFFFFF';
-  const pieStroke = isDark ? '#1E293B' : '#FFFFFF';
-  const emptyPieFill = isDark ? '#334155' : '#E2E8F0';
+  const gridColor = isDark ? '#27272A' : '#E4E4E7';
+  const tickColor = isDark ? '#A1A1AA' : '#71717A';
+  const cursorColor = isDark ? '#52525B' : '#D4D4D8';
+  const lineStroke = isDark ? '#F4F4F5' : '#18181B';
+  const dotFill = isDark ? '#161619' : '#FFFFFF';
+  const pieStroke = isDark ? '#161619' : '#FFFFFF';
+  const emptyPieFill = isDark ? '#27272A' : '#E4E4E7';
+  const pieColors = isDark ? TYPE_COLORS_DARK : TYPE_COLORS;
 
   const todayText = new Date()
     .toLocaleDateString('zh-CN', {
@@ -170,8 +173,12 @@ const Dashboard = () => {
         title="数据看板"
         subtitle="欢迎回来，查看今日题库概览"
         actions={
-          <div className="inline-flex h-10 items-center gap-2 rounded-control border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-600 shadow-sm dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
-            <CalendarDays size={16} className="text-primary dark:text-blue-400" />
+          <div className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-600 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-300">
+            <CalendarDays
+              size={15}
+              strokeWidth={1.7}
+              className="text-gray-500 dark:text-gray-400"
+            />
             <span>{todayText}</span>
           </div>
         }
@@ -222,14 +229,14 @@ const Dashboard = () => {
                 icon={TrendingUp}
                 title="暂无可展示的题库"
                 description="请先创建题库并完成练习，这里会展示正确率变化趋势。"
-                className="min-h-[300px] bg-blue-50/40 dark:bg-gray-800/40"
+                className="min-h-[300px] bg-gray-50/70 dark:bg-gray-800/30"
               />
             ) : practiceChartData.length === 0 ? (
               <EmptyState
                 icon={TrendingUp}
                 title="暂无练习记录"
                 description="完成一次练习后，这里会展示正确率变化趋势。"
-                className="min-h-[300px] bg-blue-50/40 dark:bg-gray-800/40"
+                className="min-h-[300px] bg-gray-50/70 dark:bg-gray-800/30"
               />
             ) : (
               <div className="h-[300px] min-w-0">
@@ -261,10 +268,10 @@ const Dashboard = () => {
                     <Line
                       type="monotone"
                       dataKey="accuracy"
-                      stroke="#2563EB"
-                      strokeWidth={3}
-                      dot={{ r: 4, fill: dotFill, stroke: '#2563EB', strokeWidth: 2 }}
-                      activeDot={{ r: 6, fill: '#2563EB', stroke: dotFill, strokeWidth: 3 }}
+                      stroke={lineStroke}
+                      strokeWidth={2.2}
+                      dot={{ r: 3.5, fill: dotFill, stroke: lineStroke, strokeWidth: 2 }}
+                      activeDot={{ r: 5.5, fill: lineStroke, stroke: dotFill, strokeWidth: 2.5 }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
@@ -312,7 +319,7 @@ const Dashboard = () => {
                           key={`cell-${entry.type}-${index}`}
                           fill={
                             chartData.length > 0
-                              ? TYPE_COLORS[TYPE_ORDER.indexOf(entry.type) % TYPE_COLORS.length]
+                              ? pieColors[TYPE_ORDER.indexOf(entry.type) % pieColors.length]
                               : emptyPieFill
                           }
                         />
@@ -348,8 +355,8 @@ const Dashboard = () => {
                       className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700/80 dark:bg-gray-800/80"
                     >
                       <span
-                        className="size-3 shrink-0 rounded-full"
-                        style={{ backgroundColor: TYPE_COLORS[index] }}
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: pieColors[index] }}
                       />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-gray-600 dark:text-gray-300">
@@ -370,17 +377,17 @@ const Dashboard = () => {
           </ChartCard>
         </div>
 
-        <SurfaceCard className="flex max-h-[680px] min-h-[420px] flex-col" padding="p-6">
-          <div className="mb-5 flex items-center justify-between gap-3">
+        <SurfaceCard className="flex max-h-[680px] min-h-[420px] flex-col" padding="p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Database size={19} className="text-primary dark:text-blue-400" />
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">最近操作</h2>
+              <Database size={16} strokeWidth={1.7} className="text-gray-600 dark:text-gray-300" />
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">最近操作</h2>
             </div>
             {operationLogs.length > 0 && (
               <button
                 type="button"
                 onClick={() => setAllLogsOpen(true)}
-                className="text-sm font-semibold text-primary transition-colors hover:text-primary-hover dark:text-blue-400 dark:hover:text-blue-300"
+                className="text-xs font-medium text-gray-500 transition-colors hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
               >
                 查看全部
               </button>
@@ -392,9 +399,9 @@ const Dashboard = () => {
               formatTime={formatOperationTime}
             />
           </div>
-          <div className="mt-4 rounded-2xl border border-gray-100 bg-blue-50/70 px-4 py-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-300">
-            <div className="flex items-center gap-2 font-semibold text-primary dark:text-blue-300">
-              <Clock size={16} />
+          <div className="mt-4 rounded-control border border-gray-200/80 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-300">
+            <div className="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-200">
+              <Clock size={14} strokeWidth={1.7} />
               已显示最新 {operationLogs.length} 条记录
             </div>
           </div>

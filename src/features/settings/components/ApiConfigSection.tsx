@@ -40,14 +40,14 @@ const ApiConfigSection = () => {
     <SurfaceCard padding="p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-12 bg-violet-50 text-violet-600 dark:bg-violet-950/50 dark:text-violet-300">
-            <Key size={24} />
+          <div className="ui-icon-tile size-11">
+            <Key size={20} strokeWidth={1.65} />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-gray-900 dark:text-white">AI API 配置</h2>
               {isDirty && (
-                <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                <span className="rounded-chip border border-gray-300 bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
                   有未保存更改
                 </span>
               )}
@@ -89,7 +89,7 @@ const ApiConfigSection = () => {
                 <button
                   type="button"
                   onClick={handleResetProviderUrl}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline dark:text-blue-300"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
                 >
                   <RotateCcw size={12} />
                   恢复默认地址
@@ -165,8 +165,8 @@ const ApiConfigSection = () => {
                       className={cn(
                         'rounded-chip border px-2.5 py-1 text-xs font-medium transition-colors',
                         selected
-                          ? 'border-primary/40 bg-primary-soft text-primary dark:border-blue-500/50 dark:text-blue-300'
-                          : 'border-gray-200 bg-gray-50 text-gray-600 hover:border-blue-200 hover:bg-blue-50/60 hover:text-primary dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-blue-500/40 dark:hover:text-blue-300',
+                          ? 'border-gray-900 bg-gray-900 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900'
+                          : 'border-gray-200 bg-gray-50 text-gray-600 hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:text-white',
                       )}
                     >
                       {model}

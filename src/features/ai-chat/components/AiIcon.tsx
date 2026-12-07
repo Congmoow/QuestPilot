@@ -1,7 +1,6 @@
-import { Bot } from 'lucide-react';
-import { getPublicAssetPath } from '../../../lib/assets';
+import { AiProviderMonochromeIcon } from '../../../components/MinimalIcons';
 import { cn } from '../../../lib/utils';
-import { getAiProviderIconPath, resolveAiProviderId } from '../utils/providerAssets';
+import { resolveAiProviderId } from '../utils/providerAssets';
 import { type AiConfigView, providerInfo } from '../utils/providers';
 
 type AiIconProps = AiConfigView & {
@@ -12,36 +11,17 @@ type AiIconProps = AiConfigView & {
 const AiIcon = ({ provider, modelId, size = 24, className = '' }: AiIconProps) => {
   const actualProvider = resolveAiProviderId(provider, modelId);
   const info = providerInfo(actualProvider);
-  const iconPath = getAiProviderIconPath(provider, modelId);
-
-  if (iconPath) {
-    return (
-      <span
-        className={cn(
-          'inline-flex items-center justify-center overflow-hidden rounded-xl bg-white',
-          className,
-        )}
-        style={{ width: size, height: size }}
-      >
-        <img
-          src={getPublicAssetPath(iconPath)}
-          alt={info.name}
-          className="h-full w-full object-contain"
-          draggable={false}
-        />
-      </span>
-    );
-  }
 
   return (
     <span
       className={cn(
-        'inline-flex items-center justify-center rounded-xl bg-primary-soft text-primary',
+        'inline-flex items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100',
         className,
       )}
-      style={{ width: size, height: size, color: info.color }}
+      style={{ width: size, height: size }}
+      aria-label={info.name}
     >
-      <Bot size={Math.max(16, size * 0.62)} />
+      <AiProviderMonochromeIcon provider={actualProvider} size={Math.max(15, size * 0.62)} />
     </span>
   );
 };

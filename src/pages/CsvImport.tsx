@@ -108,16 +108,16 @@ const CsvImport = () => {
             type="button"
             onClick={() => void handleSelectFile()}
             className={cn(
-              'group flex min-h-[250px] w-full flex-col items-center justify-center rounded-3xl border-2 border-dashed p-8 text-center transition-all',
+              'group flex min-h-[240px] w-full flex-col items-center justify-center rounded-card border border-dashed p-8 text-center transition-colors',
               draggingCsv
-                ? 'border-primary bg-primary-soft/60'
-                : 'border-blue-200 bg-blue-50/40 hover:border-primary hover:bg-blue-50 dark:border-gray-700 dark:bg-gray-800/40 dark:hover:border-blue-500/60 dark:hover:bg-gray-800',
+                ? 'border-gray-900 bg-gray-100 dark:border-gray-200 dark:bg-gray-800'
+                : 'border-gray-300 bg-gray-50/60 hover:border-gray-900 hover:bg-gray-100/60 dark:border-gray-700 dark:bg-[#111114] dark:hover:border-gray-400 dark:hover:bg-gray-800/50',
             )}
           >
-            <div className="ui-icon-tile mb-5 size-20 bg-white text-primary shadow-sm transition-transform group-hover:scale-105 dark:bg-gray-800 dark:text-blue-300">
-              <Upload size={36} />
+            <div className="ui-icon-tile mb-4 size-14">
+              <Upload size={24} strokeWidth={1.65} />
             </div>
-            <h3 className="text-lg font-extrabold text-gray-900 transition-colors group-hover:text-primary dark:text-gray-100 dark:group-hover:text-blue-300">
+            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
               {draggingCsv ? '松开即可载入 CSV 文件' : '点击选择 CSV 文件'}
             </h3>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -222,7 +222,7 @@ const CsvImport = () => {
                         重新选择文件
                       </ActionButton>
                     }
-                    className="min-h-[180px] bg-blue-50/50 dark:bg-gray-800/40"
+                    className="min-h-[180px] bg-gray-50/70 dark:bg-gray-800/30"
                   />
                 )}
               </div>

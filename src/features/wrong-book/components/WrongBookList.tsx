@@ -149,10 +149,13 @@ const WrongBookList = ({
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="rounded-2xl bg-primary-soft px-4 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">
-            当前筛选：<span className="text-primary dark:text-blue-300">{currentBankName}</span>，共{' '}
-            <span className="text-primary dark:text-blue-300">{total}</span> 道错题（累计答对{' '}
-            {threshold} 次自动移出）
+          <div className="rounded-control border border-gray-200/80 bg-gray-50 px-3.5 py-2 text-xs font-medium text-gray-600 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-300">
+            当前筛选：
+            <span className="font-semibold text-gray-900 dark:text-gray-100">
+              {currentBankName}
+            </span>
+            ，共 <span className="font-semibold text-gray-900 dark:text-gray-100">{total}</span>{' '}
+            道错题（累计答对 {threshold} 次自动移出）
           </div>
           {total > 0 && (
             <div className="flex items-center gap-2">
@@ -274,7 +277,7 @@ const WrongBookList = ({
                           <button
                             type="button"
                             onClick={() => toggleReveal(item.questionId)}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary-hover dark:text-blue-400 dark:hover:text-blue-300"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white"
                           >
                             {isRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
                             {isRevealed ? '隐藏答案与解析' : '查看答案与解析'}
@@ -294,7 +297,7 @@ const WrongBookList = ({
                               </span>
                             </div>
                             {q?.analysis && (
-                              <div className="rounded-2xl bg-blue-50 px-4 py-3 text-sm text-gray-600 dark:bg-blue-900/20 dark:text-gray-300">
+                              <div className="rounded-control border border-gray-200/80 bg-gray-50 px-4 py-3 text-sm text-gray-600 dark:border-gray-800 dark:bg-gray-800/50 dark:text-gray-300">
                                 <span className="font-semibold text-gray-700 dark:text-gray-200">
                                   解析：
                                 </span>

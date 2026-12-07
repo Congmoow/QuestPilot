@@ -15,7 +15,7 @@ const SheetOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm',
+      'fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]',
       'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out',
       className,
     )}
@@ -38,7 +38,7 @@ const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 z-50 flex flex-col border-gray-200 bg-white shadow-popover dark:border-gray-700 dark:bg-gray-800',
+        'fixed inset-y-0 z-50 flex flex-col border-gray-200 bg-white shadow-popover dark:border-gray-800 dark:bg-[#161619]',
         side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
         width,
         'data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right',

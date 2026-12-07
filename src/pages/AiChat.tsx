@@ -11,6 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { AiChatFeatureIcon } from '../components/MinimalIcons';
 import {
   ActionButton,
   AIChatWelcome,
@@ -28,39 +29,38 @@ import PromptSelector from '../features/ai-chat/components/PromptSelector';
 import { useAiChat } from '../features/ai-chat/hooks/useAiChat';
 import {
   getAiProviderDisplayInfo,
-  getAiProviderHeroImageClassName,
-  getAiProviderHeroImagePath,
-  getAiProviderHeroLabel,
+  resolveAiProviderId,
 } from '../features/ai-chat/utils/providerAssets';
+
+const FeatureIcon0 = (props: { size?: number }) => <AiChatFeatureIcon index={0} {...props} />;
+const FeatureIcon1 = (props: { size?: number }) => <AiChatFeatureIcon index={1} {...props} />;
+const FeatureIcon2 = (props: { size?: number }) => <AiChatFeatureIcon index={2} {...props} />;
+const FeatureIcon3 = (props: { size?: number }) => <AiChatFeatureIcon index={3} {...props} />;
 
 const features: AIChatWelcomeFeature[] = [
   {
     title: '题目解析',
     description: '粘贴题目内容\n获取分步详细解析',
     prompt: '请帮我详细解析下面这道题，并说明解题思路和易错点：\n\n',
-    iconSrc: '/aichat-icon/icon-1.webp',
-    iconClass: 'bg-blue-50 text-blue-600',
+    icon: FeatureIcon0,
   },
   {
     title: '知识点总结',
     description: '梳理核心概念\n构建系统知识体系',
     prompt: '请帮我系统总结以下知识点的核心概念、常见考点与记忆方法：\n\n',
-    iconSrc: '/aichat-icon/icon-2.webp',
-    iconClass: 'bg-emerald-50 text-emerald-600',
+    icon: FeatureIcon1,
   },
   {
     title: '错题归因',
     description: '分析错误原因\n提供针对性改进建议',
     prompt: '我做错了下面这道题，请帮我分析原因并给出巩固建议：\n\n题目：\n我的答案：\n正确答案：',
-    iconSrc: '/aichat-icon/icon-3.webp',
-    iconClass: 'bg-orange-50 text-orange-600',
+    icon: FeatureIcon2,
   },
   {
     title: '举一反三',
     description: '生成同类型练习\n巩固核心知识掌握',
     prompt: '请围绕以下知识点，为我出 3 道不同难度的练习题（附答案与解析）：\n\n',
-    iconSrc: '/aichat-icon/icon-4.webp',
-    iconClass: 'bg-violet-50 text-violet-600',
+    icon: FeatureIcon3,
   },
 ];
 
@@ -104,10 +104,8 @@ const AiChat = () => {
     newChat,
   } = useAiChat();
 
+  const resolvedProvider = resolveAiProviderId(aiConfig.provider, aiConfig.modelId);
   const aiDisplayInfo = getAiProviderDisplayInfo(aiConfig.provider, aiConfig.modelId);
-  const aiHeroImagePath = getAiProviderHeroImagePath(aiConfig.provider, aiConfig.modelId);
-  const aiHeroImageClassName = getAiProviderHeroImageClassName(aiConfig.provider, aiConfig.modelId);
-  const aiHeroImageLabel = getAiProviderHeroLabel(aiConfig.provider, aiConfig.modelId);
 
   const handleCopyMessage = async (content: string, index: number) => {
     try {
@@ -130,7 +128,7 @@ const AiChat = () => {
       <PageHeaderNoTitle
         subtitle={subtitle}
         actions={
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <ChatHistoryPanel
               panelRef={historyRef}
               show={showHistory}
@@ -156,9 +154,9 @@ const AiChat = () => {
               <button
                 type="button"
                 onClick={newChat}
-                className="inline-flex h-10 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-[13px] font-medium text-gray-700 shadow-sm transition-colors hover:bg-blue-50 hover:text-primary dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 dark:hover:text-blue-300"
+                className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
               >
-                <MessageSquarePlus size={15} />
+                <MessageSquarePlus size={14} strokeWidth={1.7} />
                 新对话
               </button>
             )}
@@ -197,10 +195,9 @@ const AiChat = () => {
                     applyPromptTemplate(feature.prompt);
                   }
                 }}
-                heroImageSrc={aiHeroImagePath}
-                heroImageAlt={aiDisplayInfo.name}
-                heroImageClassName={aiHeroImageClassName}
-                heroImageLabel={aiHeroImageLabel}
+                provider={resolvedProvider}
+                heroTitle={aiDisplayInfo.name}
+                heroSubtitle={aiConfig.modelId || '输入问题或选择下方模板开始学习对话'}
               />
             </div>
           ) : (
@@ -211,9 +208,14 @@ const AiChat = () => {
                   role={msg.role}
                   avatar={
                     msg.role === 'user' ? (
-                      <User size={18} />
+                      <User size={15} strokeWidth={1.8} />
                     ) : (
-                      <AiIcon provider={aiConfig.provider} modelId={aiConfig.modelId} size={28} />
+                      <AiIcon
+                        provider={aiConfig.provider}
+                        modelId={aiConfig.modelId}
+                        size={32}
+                        className="border-0 bg-transparent"
+                      />
                     )
                   }
                   actions={
@@ -221,7 +223,7 @@ const AiChat = () => {
                       <button
                         type="button"
                         onClick={() => handleCopyMessage(msg.content, index)}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-800 dark:hover:text-gray-200"
                       >
                         {copiedIndex === index ? (
                           <>
@@ -249,11 +251,16 @@ const AiChat = () => {
                 <ChatMessageBubble
                   role="assistant"
                   avatar={
-                    <AiIcon provider={aiConfig.provider} modelId={aiConfig.modelId} size={28} />
+                    <AiIcon
+                      provider={aiConfig.provider}
+                      modelId={aiConfig.modelId}
+                      size={32}
+                      className="border-0 bg-transparent"
+                    />
                   }
                 >
-                  <div className="flex items-center gap-2 text-gray-500 dark:text-gray-300">
-                    <Loader2 size={18} className="animate-spin text-primary dark:text-blue-300" />
+                  <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                    <Loader2 size={16} className="animate-spin" />
                     <span className="text-xs">正在思考中...</span>
                   </div>
                 </ChatMessageBubble>
@@ -268,9 +275,9 @@ const AiChat = () => {
             type="button"
             onClick={() => scrollToBottom('smooth')}
             aria-label="滚动到底部"
-            className="absolute bottom-28 right-8 z-20 inline-flex size-9 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-600 shadow-md backdrop-blur transition-colors hover:bg-blue-50 hover:text-primary dark:border-gray-600 dark:bg-gray-800/95 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="absolute bottom-28 right-8 z-20 inline-flex size-8 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-600 shadow-card backdrop-blur transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619]/95 dark:text-gray-300 dark:hover:bg-gray-800"
           >
-            <ArrowDown size={16} />
+            <ArrowDown size={15} />
           </button>
         )}
 
@@ -305,7 +312,7 @@ const AiChat = () => {
           </div>
         )}
 
-        <div className="p-5">
+        <div className="p-5 pt-2">
           <ChatComposer
             inputRef={inputRef}
             value={input}

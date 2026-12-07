@@ -60,8 +60,8 @@ const MigrationSection = () => {
     <SurfaceCard padding="p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-12 bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-300">
-            <DatabaseBackup size={24} />
+          <div className="ui-icon-tile size-11">
+            <DatabaseBackup size={20} strokeWidth={1.65} />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">

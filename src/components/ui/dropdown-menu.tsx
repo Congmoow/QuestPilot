@@ -20,8 +20,8 @@ const DropdownMenuSubTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       'flex cursor-default select-none items-center rounded-xl px-3 py-2 text-sm font-medium outline-none',
-      'text-gray-700 focus:bg-blue-50 focus:text-primary dark:text-gray-200 dark:focus:bg-gray-700',
-      'data-[state=open]:bg-blue-50 data-[state=open]:text-primary',
+      'text-gray-700 focus:bg-gray-100 focus:text-gray-900 dark:text-gray-200 dark:focus:bg-gray-800',
+      'data-[state=open]:bg-gray-100 data-[state=open]:text-gray-900 dark:data-[state=open]:bg-gray-800',
       inset && 'pl-8',
       className,
     )}
@@ -81,7 +81,7 @@ const DropdownMenuItem = React.forwardRef<
       'relative flex cursor-default select-none items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium outline-none transition-colors',
       destructive
         ? 'text-danger focus:bg-red-50 dark:focus:bg-red-900/20'
-        : 'text-gray-700 focus:bg-blue-50 focus:text-primary dark:text-gray-200 dark:focus:bg-gray-700 dark:focus:text-white',
+        : 'text-gray-700 focus:bg-gray-100 focus:text-gray-900 dark:text-gray-200 dark:focus:bg-gray-800 dark:focus:text-white',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       inset && 'pl-8',
       className,
@@ -99,7 +99,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     ref={ref}
     className={cn(
       'relative flex cursor-default select-none items-center rounded-xl py-2 pl-8 pr-3 text-sm font-medium outline-none',
-      'text-gray-700 focus:bg-blue-50 focus:text-primary dark:text-gray-200 dark:focus:bg-gray-700',
+      'text-gray-700 focus:bg-gray-100 focus:text-gray-900 dark:text-gray-200 dark:focus:bg-gray-800',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}
@@ -124,7 +124,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     ref={ref}
     className={cn(
       'relative flex cursor-default select-none items-center rounded-xl py-2 pl-8 pr-3 text-sm font-medium outline-none',
-      'text-gray-700 focus:bg-blue-50 focus:text-primary dark:text-gray-200 dark:focus:bg-gray-700',
+      'text-gray-700 focus:bg-gray-100 focus:text-gray-900 dark:text-gray-200 dark:focus:bg-gray-800',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}

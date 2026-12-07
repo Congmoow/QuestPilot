@@ -1,18 +1,16 @@
-import type { ImgHTMLAttributes } from 'react';
-import { getPublicAssetPath } from '../../../lib/assets';
+import type { SVGAttributes } from 'react';
+import { WrongBookEmptySvg } from '../../../components/MinimalIcons';
 
-type CuotiIconProps = ImgHTMLAttributes<HTMLImageElement> & {
+type CuotiIconProps = SVGAttributes<SVGElement> & {
   size?: number;
 };
 
-const CuotiIcon = ({ size = 44, ...props }: CuotiIconProps) => (
-  <img
-    src={getPublicAssetPath('/cuoti-icon.webp')}
-    alt="错题本"
-    width={size}
-    height={size}
-    {...props}
-  />
+const CuotiIcon = ({
+  size = 96,
+  className = 'text-gray-500 dark:text-gray-400',
+  ...props
+}: CuotiIconProps) => (
+  <WrongBookEmptySvg size={Math.min(size, 108)} className={className} {...props} />
 );
 
 export default CuotiIcon;

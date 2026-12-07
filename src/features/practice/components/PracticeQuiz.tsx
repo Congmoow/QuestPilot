@@ -304,11 +304,11 @@ const PracticeQuiz = ({
                       <div className="flex items-start gap-3">
                         <span
                           className={cn(
-                            'inline-flex size-8 shrink-0 items-center justify-center text-sm font-bold shadow-sm',
-                            isMultiple ? 'rounded-lg' : 'rounded-full',
+                            'inline-flex size-7 shrink-0 items-center justify-center border text-xs font-semibold',
+                            isMultiple ? 'rounded-md' : 'rounded-full',
                             state === 'selected'
-                              ? 'bg-primary text-white'
-                              : 'bg-white text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200',
                           )}
                         >
                           {isMultiple && isSelected && !showResult ? (

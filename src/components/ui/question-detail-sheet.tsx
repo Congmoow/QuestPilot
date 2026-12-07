@@ -29,9 +29,9 @@ const typeVariants: Record<
   'primary' | 'success' | 'warning' | 'danger' | 'muted' | 'purple' | 'orange'
 > = {
   single: 'primary',
-  multiple: 'success',
-  boolean: 'orange',
-  fill: 'purple',
+  multiple: 'muted',
+  boolean: 'muted',
+  fill: 'muted',
   short: 'muted',
 };
 
@@ -131,7 +131,7 @@ export function QuestionDetailSheet({
               </div>
 
               {question.analysis && (
-                <div className="rounded-2xl bg-blue-50 px-4 py-3 dark:bg-blue-900/20">
+                <div className="rounded-card border border-gray-200/80 bg-gray-50 px-4 py-3 dark:border-gray-800 dark:bg-gray-800/50">
                   <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
                     解析
                   </p>

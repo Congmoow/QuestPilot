@@ -14,45 +14,52 @@ type BadgeVariant = 'primary' | 'success' | 'warning' | 'danger' | 'muted' | 'pu
 
 const buttonVariants = {
   primary:
-    'bg-primary text-white shadow-soft hover:bg-primary-hover active:bg-primary-active disabled:bg-primary/45',
+    'bg-primary text-primary-foreground shadow-soft hover:bg-primary-hover active:bg-primary-active disabled:opacity-45',
   secondary:
-    'border border-gray-200 bg-white text-gray-700 hover:border-primary-secondary hover:bg-primary-soft hover:text-primary dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-primary-secondary/60 dark:hover:bg-gray-700 dark:hover:text-blue-300',
+    'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-white',
   ghost:
-    'text-gray-600 hover:bg-primary-soft hover:text-primary dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-blue-300',
-  danger: 'bg-danger text-white shadow-sm hover:bg-red-600 disabled:bg-danger/45',
-  success: 'bg-success text-white shadow-sm hover:bg-green-700 disabled:bg-success/45',
+    'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100',
+  danger: 'bg-danger text-white hover:bg-red-700 disabled:opacity-45',
+  success: 'bg-success text-white hover:bg-green-800 disabled:opacity-45',
 };
 
 const badgeVariants = {
-  primary: 'bg-primary-soft text-primary dark:text-blue-300',
-  success: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-  warning: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
-  danger: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300',
-  muted: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
-  purple: 'bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300',
-  orange: 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
+  primary:
+    'border border-gray-300/80 bg-gray-100 text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100',
+  success:
+    'border border-green-200/70 bg-green-50/80 text-green-800 dark:border-green-900/60 dark:bg-green-950/40 dark:text-green-300',
+  warning:
+    'border border-amber-200/70 bg-amber-50/80 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300',
+  danger:
+    'border border-red-200/70 bg-red-50/80 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300',
+  muted:
+    'border border-gray-200/80 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-300',
+  purple:
+    'border border-gray-200/80 bg-gray-100 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
+  orange:
+    'border border-gray-200/80 bg-gray-100 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
 };
 
 const alertVariants = {
   info: {
     icon: Info,
     className:
-      'border-blue-100 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300',
+      'border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-800 dark:bg-gray-800/70 dark:text-gray-200',
   },
   success: {
     icon: CheckCircle2,
     className:
-      'border-green-100 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300',
+      'border-green-200/80 bg-green-50/70 text-green-800 dark:border-green-900/60 dark:bg-green-950/40 dark:text-green-300',
   },
   warning: {
     icon: AlertCircle,
     className:
-      'border-amber-100 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
+      'border-amber-200/80 bg-amber-50/70 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300',
   },
   danger: {
     icon: XCircle,
     className:
-      'border-red-100 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300',
+      'border-red-200/80 bg-red-50/70 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300',
   },
 };
 
@@ -73,9 +80,9 @@ export function PageHeader({
     >
       <div className="min-w-0">
         <h1 className="ui-title">{title}</h1>
-        {subtitle && <p className="ui-subtitle mt-2">{subtitle}</p>}
+        {subtitle && <p className="ui-subtitle mt-1.5">{subtitle}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-3">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
     </header>
   );
 }
@@ -91,10 +98,13 @@ export function PageHeaderNoTitle({
 }) {
   return (
     <header
-      className={cn('flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between', className)}
+      className={cn(
+        'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between',
+        className,
+      )}
     >
       <div className="min-w-0">{subtitle && <p className="ui-subtitle">{subtitle}</p>}</div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-3">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
     </header>
   );
 }
@@ -122,7 +132,7 @@ export function SurfaceCard({
 
 export function ToolbarCard({ children, className }: { children?: ReactNode; className?: string }) {
   return (
-    <SurfaceCard className={cn('flex flex-col gap-4', className)} padding="p-5">
+    <SurfaceCard className={cn('flex flex-col gap-4', className)} padding="p-4">
       {children}
     </SurfaceCard>
   );
@@ -146,23 +156,27 @@ export function ActionButton({
   className?: string;
 }) {
   const sizes = {
-    sm: 'h-9 px-3 text-xs',
-    md: 'h-10 px-4 text-xs',
-    lg: 'h-11 px-5 text-sm',
+    sm: 'h-8 px-3 text-xs',
+    md: 'h-9 px-3.5 text-xs',
+    lg: 'h-10 px-4 text-sm',
   };
 
   return (
     <button
       type={type}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-control font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70',
+        'inline-flex items-center justify-center gap-2 rounded-control font-medium transition-colors duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60',
         buttonVariants[variant] || buttonVariants.primary,
         sizes[size] || sizes.md,
         className,
       )}
       {...props}
     >
-      {loading ? <Loader2 size={18} className="animate-spin" /> : Icon ? <Icon size={18} /> : null}
+      {loading ? (
+        <Loader2 size={15} className="animate-spin" />
+      ) : Icon ? (
+        <Icon size={15} strokeWidth={1.75} />
+      ) : null}
       {children}
     </button>
   );
@@ -189,13 +203,13 @@ export function IconButton({
       aria-label={label}
       title={!tooltip ? label : props.title}
       className={cn(
-        'inline-flex size-10 items-center justify-center rounded-control transition-all duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60',
+        'inline-flex size-9 items-center justify-center rounded-control transition-colors duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50',
         buttonVariants[variant] || buttonVariants.ghost,
         className,
       )}
       {...props}
     >
-      {Icon && <Icon size={18} />}
+      {Icon && <Icon size={16} strokeWidth={1.7} />}
     </button>
   );
 
@@ -223,7 +237,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-chip px-2.5 py-1 text-xs font-semibold',
+        'inline-flex items-center rounded-chip px-2 py-0.5 text-xs font-medium',
         badgeVariants[variant] || badgeVariants.primary,
         className,
       )}
@@ -255,7 +269,7 @@ export function AlertBanner({
         className,
       )}
     >
-      <Icon size={16} className="mt-0.5 shrink-0" />
+      <Icon size={15} strokeWidth={1.8} className="mt-0.5 shrink-0" />
       <div className="min-w-0 flex-1">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className={cn(title && 'mt-1')}>{children}</div>}
@@ -282,26 +296,22 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex min-h-[260px] flex-col items-center justify-center rounded-card px-6 py-12 text-center',
+        'flex min-h-[240px] flex-col items-center justify-center rounded-card px-6 py-12 text-center',
         className,
       )}
     >
       {bareIcon ? (
-        <div className="mb-5">
-          <Icon size={200} />
+        <div className="mb-4 text-gray-500 dark:text-gray-400">
+          <Icon size={96} />
         </div>
       ) : (
-        <div className="relative mb-5">
-          <div className="absolute -left-4 top-3 size-3 rounded-full bg-blue-200/70 dark:bg-blue-800/60" />
-          <div className="absolute -right-5 bottom-2 size-2 rounded-full bg-primary/40 dark:bg-blue-500/40" />
-          <div className="ui-icon-tile size-24 bg-gradient-to-br from-blue-50 to-blue-100 text-primary dark:from-blue-950/60 dark:to-blue-900/40 dark:text-blue-300">
-            <Icon size={44} strokeWidth={1.8} />
-          </div>
+        <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-300">
+          <Icon size={26} strokeWidth={1.6} />
         </div>
       )}
-      <h3 className="text-sm font-bold text-gray-900 dark:text-white">{title}</h3>
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h3>
       {description && (
-        <p className="mt-2 max-w-md text-xs leading-5 text-gray-500 dark:text-gray-400">
+        <p className="mt-1.5 max-w-md text-xs leading-5 text-gray-500 dark:text-gray-400">
           {description}
         </p>
       )}
@@ -330,7 +340,7 @@ export function SegmentedTabs<T extends string = string>({
   return (
     <div
       className={cn(
-        'inline-flex rounded-card border border-gray-200 bg-white p-1 shadow-sm dark:border-gray-700 dark:bg-gray-800',
+        'inline-flex rounded-control border border-gray-200 bg-gray-50 p-1 dark:border-gray-800 dark:bg-[#111114]',
         className,
       )}
     >
@@ -345,13 +355,13 @@ export function SegmentedTabs<T extends string = string>({
             disabled={tab.disabled}
             title={tab.title}
             className={cn(
-              'inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50',
+              'inline-flex h-8 items-center justify-center gap-1.5 rounded-[7px] px-3.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               active
-                ? 'bg-primary-soft text-primary shadow-sm dark:text-blue-300'
-                : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white',
+                ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-100'
+                : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
             )}
           >
-            {Icon && <Icon size={17} />}
+            {Icon && <Icon size={15} strokeWidth={1.7} />}
             {tab.label}
           </button>
         );

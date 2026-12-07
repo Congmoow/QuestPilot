@@ -39,9 +39,9 @@ const CheckSidebar = ({
   optionCount,
   blankCount,
 }: CheckSidebarProps) => (
-  <aside className="space-y-4 rounded-3xl border border-blue-100/80 bg-blue-50/40 p-5 dark:border-gray-700 dark:bg-gray-800/50">
+  <aside className="space-y-4 rounded-card border border-gray-200/90 bg-gray-50 p-5 dark:border-gray-800 dark:bg-[#111114]">
     <div>
-      <h3 className="text-base font-extrabold text-gray-900 dark:text-white">录入检查清单</h3>
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">录入检查清单</h3>
       <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
         当前题型：{currentQuestionType?.label}（支持 Ctrl + Enter 快捷提交）
       </p>

@@ -9,8 +9,8 @@ import React, {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ChevronDown, ChevronUp, Edit3, Send, Sparkles, ArrowRight } from 'lucide-react';
-import { getPublicAssetPath } from '../../lib/assets';
+import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, Edit3, Sparkles } from 'lucide-react';
+import { AiProviderMonochromeIcon, ParseEmptySvg } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { EmptyState, SurfaceCard } from './base';
 
@@ -45,25 +45,25 @@ export function JsonEditorPanel({
 
   return (
     <SurfaceCard className={cn('overflow-hidden', className)} padding="p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-3.5 dark:border-gray-700">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/80 px-5 py-3.5 dark:border-gray-800">
         <div className="min-w-0">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white">{title}</h2>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
           {supportText && (
-            <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-400">{supportText}</p>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{supportText}</p>
           )}
         </div>
         {headerExtra}
       </div>
       <div
         className={cn(
-          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-gray-800 xl:h-[430px]',
-          showLineNumbers ? 'grid-cols-[52px_1fr] font-mono' : 'grid-cols-1 font-sans',
+          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#161619] xl:h-[430px]',
+          showLineNumbers ? 'grid-cols-[48px_1fr] font-mono' : 'grid-cols-1 font-sans',
         )}
       >
         {showLineNumbers && (
           <div
             ref={lineNumbersRef}
-            className="select-none overflow-y-hidden border-r border-gray-100 bg-slate-50 px-3 py-4 text-right leading-7 text-gray-400 dark:border-gray-700 dark:bg-gray-900/40"
+            className="select-none overflow-y-hidden border-r border-gray-200/80 bg-gray-50 px-3 py-4 text-right text-xs leading-7 text-gray-400 dark:border-gray-800 dark:bg-[#111114]"
           >
             {Array.from({ length: lineCount }).map((_, i) => (
               <div key={i}>{i + 1}</div>
@@ -80,7 +80,7 @@ export function JsonEditorPanel({
           spellCheck={false}
           wrap={showLineNumbers ? 'off' : 'soft'}
           className={cn(
-            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-5 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100',
+            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-4 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100',
             showLineNumbers && 'whitespace-pre',
           )}
         />
@@ -118,24 +118,24 @@ export function ParsedQuestionItem({
   return (
     <div
       className={cn(
-        'rounded-2xl border bg-white p-4 transition-colors dark:bg-gray-800',
+        'rounded-card border bg-white p-4 transition-colors dark:bg-[#161619]',
         errorMessage
-          ? 'border-red-300 bg-red-50/40 dark:border-red-800 dark:bg-red-950/20'
-          : 'border-gray-100 hover:border-blue-200 hover:bg-blue-50/30 dark:border-gray-700 dark:hover:border-blue-700/60 dark:hover:bg-gray-700/50',
+          ? 'border-red-300 bg-red-50/40 dark:border-red-900 dark:bg-red-950/20'
+          : 'border-gray-200/90 hover:border-gray-300 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:border-gray-700 dark:hover:bg-gray-800/40',
       )}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="rounded-chip bg-primary-soft px-2.5 py-0.5 text-xs font-bold text-primary dark:text-blue-300">
+            <span className="rounded-chip border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
               {typeLabel}
             </span>
-            <span className="text-xs font-semibold text-gray-400">#{index + 1}</span>
+            <span className="text-xs font-medium text-gray-400">#{index + 1}</span>
             {hasDetails && (
               <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
-                className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline dark:text-blue-300"
+                className="inline-flex items-center gap-0.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
               >
                 {expanded ? (
                   <>
@@ -151,22 +151,22 @@ export function ParsedQuestionItem({
           </div>
           <p
             className={cn(
-              'text-sm font-semibold leading-6 text-gray-900 dark:text-white',
+              'text-sm font-medium leading-6 text-gray-900 dark:text-gray-100',
               !expanded && 'line-clamp-2',
             )}
           >
             {question.content}
           </p>
           {expanded && question.options && question.options.length > 0 && (
-            <ul className="mt-2 space-y-1 rounded-xl bg-gray-50 p-2.5 text-xs text-gray-600 dark:bg-gray-900/40 dark:text-gray-300">
+            <ul className="mt-2 space-y-1 rounded-control border border-gray-200/80 bg-gray-50 p-2.5 text-xs text-gray-600 dark:border-gray-800 dark:bg-[#111114] dark:text-gray-300">
               {question.options.map((opt) => (
                 <li key={opt.id}>
-                  <span className="font-bold">{opt.id}.</span> {opt.text}
+                  <span className="font-semibold">{opt.id}.</span> {opt.text}
                 </li>
               ))}
             </ul>
           )}
-          <p className="mt-2 text-xs font-semibold text-success dark:text-green-400">
+          <p className="mt-2 text-xs font-medium text-success dark:text-green-400">
             答案：{question.answer || '（未填写）'}
           </p>
           {expanded && question.analysis && (
@@ -185,7 +185,7 @@ export function ParsedQuestionItem({
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex size-8 items-center justify-center rounded-xl text-gray-400 transition-colors hover:bg-primary-soft hover:text-primary dark:hover:bg-gray-700 dark:hover:text-blue-300"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-800 dark:hover:text-gray-100"
               aria-label="编辑题目"
               title="编辑题目"
             >
@@ -196,7 +196,7 @@ export function ParsedQuestionItem({
             <button
               type="button"
               onClick={onRemove}
-              className="inline-flex size-8 items-center justify-center rounded-xl text-gray-400 transition-colors hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
               aria-label="删除解析结果"
               title="删除解析结果"
             >
@@ -214,88 +214,68 @@ export type AIChatWelcomeFeature = {
   description: string;
   prompt?: string;
   icon?: ElementType;
-  iconSrc?: string;
-  iconClass?: string;
 };
 
 export function AIChatWelcome({
   features,
   onFeatureClick,
-  heroImageSrc = '/ai-bot.webp',
-  heroImageAlt = 'AI 助手',
-  heroImageClassName = 'h-56',
-  heroImageLabel,
+  provider = 'custom',
+  heroTitle = 'AI 学习助手',
+  heroSubtitle,
 }: {
   features?: AIChatWelcomeFeature[];
   onFeatureClick?: (feature: AIChatWelcomeFeature) => void;
-  heroImageSrc?: string;
-  heroImageAlt?: string;
-  heroImageClassName?: string;
-  heroImageLabel?: string | null;
+  provider?: string;
+  heroTitle?: string;
+  heroSubtitle?: string | null;
 }) {
   return (
-    <div className="flex w-full max-w-[880px] flex-col items-center text-center">
-      <div className="relative mb-2 flex flex-col items-center justify-center gap-2">
-        {/* AI 助手主图 */}
-        <img
-          src={getPublicAssetPath(heroImageSrc)}
-          alt={heroImageAlt}
-          className={cn('relative max-h-36 w-auto object-contain xl:max-h-48', heroImageClassName)}
-        />
-        {heroImageLabel && (
-          <div className="text-sm font-semibold text-gray-600 dark:text-gray-300">
-            {heroImageLabel}
-          </div>
-        )}
+    <div className="flex w-full max-w-[840px] flex-col items-center text-center">
+      <div className="mb-7 flex flex-col items-center justify-center gap-3">
+        <div className="flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100">
+          <AiProviderMonochromeIcon provider={provider} size={28} />
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+            {heroTitle}
+          </h2>
+          {heroSubtitle && (
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{heroSubtitle}</p>
+          )}
+        </div>
       </div>
 
       {features && (
-        <div
-          className={cn(
-            'grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-4',
-            heroImageLabel ? 'mt-5' : 'mt-2',
-          )}
-        >
+        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
           {features.map((feature) => {
             const Icon = feature.icon || Sparkles;
             const clickable = Boolean(onFeatureClick);
             const cardClassName = cn(
-              'group relative overflow-hidden rounded-[20px] border border-gray-100 bg-white text-left transition-all duration-200 dark:border-gray-700 dark:bg-gray-800',
+              'group relative flex flex-col rounded-card border border-gray-200/90 bg-white p-4 text-left transition-colors duration-150 dark:border-gray-800 dark:bg-[#161619]',
               clickable &&
-                'cursor-pointer hover:border-blue-200 hover:shadow-lg hover:shadow-blue-100/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:hover:border-blue-500/50 dark:hover:bg-gray-700/60 dark:hover:shadow-none',
+                'cursor-pointer hover:border-gray-400 hover:bg-gray-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/40 dark:hover:border-gray-600 dark:hover:bg-gray-800/60',
             );
 
             const content = (
               <>
-                {feature.iconSrc ? (
-                  <img
-                    src={getPublicAssetPath(feature.iconSrc)}
-                    alt=""
-                    className="h-20 w-full object-contain object-left"
-                  />
-                ) : (
-                  <div
-                    className={cn(
-                      'flex h-20 items-center justify-center',
-                      feature.iconClass || 'bg-primary-soft text-primary',
-                    )}
-                  >
-                    <Icon size={44} />
-                  </div>
-                )}
-                <div className="px-4 pb-4 pt-2.5 pr-11">
-                  <h3 className="text-[15px] font-bold text-gray-900 dark:text-white">
-                    {feature.title}
-                  </h3>
-                  <p className="mt-1 whitespace-pre-line text-[13px] leading-[1.6] text-gray-500 dark:text-gray-400">
-                    {feature.description}
-                  </p>
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="inline-flex size-8 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                    <Icon size={16} strokeWidth={1.65} />
+                  </span>
+                  {clickable && (
+                    <ArrowRight
+                      size={14}
+                      strokeWidth={1.7}
+                      className="text-gray-300 transition-colors group-hover:text-gray-900 dark:text-gray-600 dark:group-hover:text-gray-100"
+                    />
+                  )}
                 </div>
-                {clickable && (
-                  <div className="absolute bottom-4 right-4 flex size-7 items-center justify-center rounded-full bg-gray-50 text-gray-400 transition-colors group-hover:bg-primary-soft group-hover:text-primary dark:bg-gray-700 dark:group-hover:text-blue-300">
-                    <ArrowRight size={14} />
-                  </div>
-                )}
+                <h3 className="text-[14px] font-semibold text-gray-900 dark:text-gray-100">
+                  {feature.title}
+                </h3>
+                <p className="mt-1 whitespace-pre-line text-xs leading-5 text-gray-500 dark:text-gray-400">
+                  {feature.description}
+                </p>
               </>
             );
 
@@ -339,8 +319,10 @@ export function ChatMessageBubble({
       {avatar && (
         <div
           className={cn(
-            'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl',
-            isUser ? 'bg-primary text-white' : 'bg-primary-soft text-primary',
+            'flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg',
+            isUser
+              ? 'bg-primary text-primary-foreground'
+              : 'border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100',
           )}
         >
           {avatar}
@@ -349,10 +331,10 @@ export function ChatMessageBubble({
       <div className={cn('flex min-w-0 max-w-[82%] flex-col gap-1.5', isUser && 'items-end')}>
         <div
           className={cn(
-            'min-w-0 max-w-full break-words rounded-3xl px-5 py-4 text-sm leading-7 shadow-sm',
+            'min-w-0 max-w-full break-words rounded-2xl px-4 py-3 text-sm leading-7',
             isUser
-              ? 'rounded-tr-md bg-primary text-white'
-              : 'rounded-tl-md bg-white text-gray-800 dark:bg-gray-700 dark:text-gray-100',
+              ? 'rounded-tr-sm bg-primary text-primary-foreground'
+              : 'rounded-tl-sm border border-gray-200/90 bg-white text-gray-800 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-100',
           )}
         >
           {children}
@@ -393,7 +375,7 @@ export function ChatComposer({
   }, [value, resolvedRef]);
 
   return (
-    <div className="rounded-[20px] border border-blue-200/60 bg-white p-4 shadow-[0_2px_16px_rgba(37,99,235,0.06)] dark:border-gray-700 dark:bg-gray-800">
+    <div className="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-colors focus-within:border-gray-400 dark:border-gray-700 dark:bg-[#161619] dark:focus-within:border-gray-500">
       <textarea
         ref={resolvedRef}
         value={value}
@@ -401,33 +383,31 @@ export function ChatComposer({
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         rows={1}
-        className="max-h-40 min-h-[24px] w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-[15px] leading-6 text-gray-900 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-white"
+        className="max-h-40 min-h-[24px] w-full resize-none overflow-y-auto border-0 bg-transparent px-1 py-0.5 text-sm leading-6 text-gray-900 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100"
       />
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="text-[12px] text-gray-400">按 Enter 发送，Shift + Enter 换行</span>
+      <div className="mt-2.5 flex items-center justify-between gap-3 px-1">
+        <span className="text-xs text-gray-400">按 Enter 发送，Shift + Enter 换行</span>
         <button
           type="button"
           onClick={onSend}
           disabled={disabled || loading}
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-md shadow-blue-500/25 transition-all hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-primary/40"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
           aria-label="发送问题"
           title="发送问题"
         >
-          {loading ? <Sparkles size={18} className="animate-pulse" /> : <Send size={18} />}
+          {loading ? (
+            <Sparkles size={15} className="animate-pulse" />
+          ) : (
+            <ArrowUp size={16} strokeWidth={2} />
+          )}
         </button>
       </div>
     </div>
   );
 }
 
-const JiexiIcon = ({ size = 44, ...props }: { size?: number; [key: string]: unknown }) => (
-  <img
-    src={getPublicAssetPath('/jiexi-icon.webp')}
-    alt="解析"
-    width={size}
-    height={size}
-    {...props}
-  />
+const JiexiIcon = ({ size = 96, ...props }: { size?: number; [key: string]: unknown }) => (
+  <ParseEmptySvg size={Math.min(size, 108)} {...props} />
 );
 
 export function ParseEmptyState() {

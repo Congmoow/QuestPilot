@@ -98,7 +98,7 @@ const ManualEntry = () => {
               <button
                 type="button"
                 onClick={() => void handleDiscardDraft()}
-                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline dark:text-blue-300"
+                className="inline-flex items-center gap-1 font-semibold text-gray-900 underline underline-offset-2 hover:opacity-80 dark:text-gray-100"
               >
                 <Trash2 size={13} />
                 清空草稿
@@ -208,20 +208,22 @@ const ManualEntry = () => {
                     <label
                       key={val}
                       className={cn(
-                        'flex cursor-pointer items-center gap-3 rounded-2xl border p-4 text-sm font-semibold transition-all focus-within:ring-2 focus-within:ring-primary/40',
+                        'flex cursor-pointer items-center gap-3 rounded-control border p-3.5 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-gray-400/40',
                         formData.answer === val
-                          ? 'border-primary bg-primary-soft text-primary dark:border-blue-400 dark:text-blue-200'
-                          : 'border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:bg-blue-50/50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700',
+                          ? 'border-gray-900 bg-gray-100 text-gray-900 dark:border-gray-200 dark:bg-gray-800 dark:text-gray-100'
+                          : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-300 dark:hover:bg-gray-800/60',
                       )}
                     >
                       <span
                         className={cn(
-                          'flex size-5 items-center justify-center rounded-full border-2 transition-colors',
-                          formData.answer === val ? 'border-primary bg-primary' : 'border-gray-300',
+                          'flex size-4 items-center justify-center rounded-full border-2 transition-colors',
+                          formData.answer === val
+                            ? 'border-primary bg-primary'
+                            : 'border-gray-300 dark:border-gray-600',
                         )}
                       >
                         {formData.answer === val && (
-                          <span className="size-2 rounded-full bg-white" />
+                          <span className="size-1.5 rounded-full bg-primary-foreground" />
                         )}
                       </span>
                       <input

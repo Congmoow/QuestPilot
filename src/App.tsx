@@ -35,7 +35,7 @@ function App() {
     <TooltipProvider delayDuration={250}>
       <div
         className={cn(
-          'flex h-dvh flex-col overflow-hidden bg-canvas dark:bg-gray-900',
+          'flex h-dvh flex-col overflow-hidden bg-canvas',
           !isMaximized && 'rounded-xl',
         )}
       >

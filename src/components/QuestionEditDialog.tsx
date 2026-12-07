@@ -308,7 +308,7 @@ const QuestionEditDialog = ({
               <button
                 type="button"
                 onClick={insertBlank}
-                className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+                className="text-xs font-medium text-gray-700 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white"
               >
                 + 光标处插入空栏
               </button>
@@ -346,7 +346,7 @@ const QuestionEditDialog = ({
                       name="editSingleAnswer"
                       checked={answer === opt.id}
                       onChange={() => handleSingleAnswer(opt.id)}
-                      className="size-4 text-primary"
+                      className="size-4 accent-gray-900 dark:accent-gray-100"
                       aria-label={`设 ${opt.id} 为正确答案`}
                     />
                   ) : (
@@ -354,7 +354,7 @@ const QuestionEditDialog = ({
                       type="checkbox"
                       checked={answer.split('|').includes(opt.id)}
                       onChange={() => handleMultipleAnswer(opt.id)}
-                      className="size-4 rounded text-primary"
+                      className="size-4 rounded accent-gray-900 dark:accent-gray-100"
                       aria-label={`勾选 ${opt.id} 为正确答案`}
                     />
                   )}
@@ -384,7 +384,7 @@ const QuestionEditDialog = ({
                 <button
                   type="button"
                   onClick={addOption}
-                  className="flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline dark:text-blue-400"
+                  className="flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white"
                 >
                   <Plus size={16} />
                   添加选项

@@ -12,15 +12,6 @@ import {
 } from '../../../components/ui';
 import type { QuestionPreviewState } from '../hooks/useQuestionPreview';
 
-const bankTones = [
-  'bg-blue-50 text-primary',
-  'bg-emerald-50 text-emerald-600',
-  'bg-violet-50 text-violet-600',
-  'bg-orange-50 text-orange-600',
-  'bg-cyan-50 text-cyan-600',
-  'bg-teal-50 text-teal-600',
-];
-
 type BankListPanelProps = Pick<
   QuestionPreviewState,
   | 'banks'
@@ -113,7 +104,6 @@ const BankListPanel = ({
               bank={bank}
               icon={LibraryBig}
               formatDate={formatDate}
-              toneClass={bankTones[index % bankTones.length]}
               onClick={() => handleEnterBank(bank)}
               onEdit={(e) => handleOpenEditDialog(bank, e)}
               onDelete={(e) => handleOpenDeleteDialog(bank, e)}

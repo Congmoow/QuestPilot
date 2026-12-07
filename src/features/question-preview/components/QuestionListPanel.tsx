@@ -205,7 +205,7 @@ const QuestionListPanel = ({
           tooltip={false}
           onClick={handleBackToList}
         />
-        <span className="rounded-xl bg-primary-soft px-3 py-1.5 text-sm font-bold text-primary dark:text-blue-300">
+        <span className="rounded-control border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-200">
           {isFiltered ? `匹配 ${total} / 共 ${bankTotal} 题` : `${bankTotal} 题`}
         </span>
       </div>
@@ -250,7 +250,7 @@ const QuestionListPanel = ({
             <button
               type="button"
               onClick={handleClearSearch}
-              className="ml-2 font-semibold text-primary hover:underline dark:text-blue-300"
+              className="ml-2 font-semibold text-gray-900 underline underline-offset-2 hover:opacity-80 dark:text-gray-100"
             >
               清除搜索
             </button>
@@ -282,7 +282,7 @@ const QuestionListPanel = ({
                 <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-semibold text-gray-500 dark:text-gray-300">
                   <input
                     type="checkbox"
-                    className="size-4 rounded border-gray-300 text-primary"
+                    className="size-4 rounded border-gray-300 accent-gray-900 dark:accent-gray-100"
                     onChange={handleSelectAll}
                     checked={
                       questions.length > 0 && questions.every((q) => selectedIds.includes(q.id))
@@ -313,16 +313,16 @@ const QuestionListPanel = ({
                     transition={{ delay: Math.min(index * 0.025, 0.2) }}
                     onClick={() => handleCardClick(q)}
                     className={cn(
-                      'ui-card group min-w-0 cursor-pointer overflow-hidden p-6 transition-all duration-200',
+                      'ui-card group min-w-0 cursor-pointer overflow-hidden p-5 transition-colors duration-150',
                       selectedIds.includes(q.id)
-                        ? 'border-primary ring-2 ring-primary/20'
-                        : 'hover:border-blue-200 dark:hover:border-blue-500/40',
+                        ? 'border-gray-900 ring-1 ring-gray-900/15 dark:border-gray-300'
+                        : 'hover:border-gray-300 dark:hover:border-gray-600',
                     )}
                   >
                     <div className="flex items-start gap-4">
                       <input
                         type="checkbox"
-                        className="mt-2 size-4 shrink-0 rounded border-gray-300 text-primary"
+                        className="mt-2 size-4 shrink-0 rounded border-gray-300 accent-gray-900 dark:accent-gray-100"
                         checked={selectedIds.includes(q.id)}
                         onChange={() => handleSelectOne(q.id)}
                         onClick={(e) => e.stopPropagation()}
@@ -372,7 +372,7 @@ const QuestionListPanel = ({
                           </span>
                         </div>
                         {q.analysis && (
-                          <div className="rounded-2xl bg-blue-50 px-4 py-3 text-sm text-gray-600 dark:bg-blue-900/20 dark:text-gray-300">
+                          <div className="rounded-control border border-gray-200/80 bg-gray-50 px-4 py-3 text-sm text-gray-600 dark:border-gray-800 dark:bg-gray-800/50 dark:text-gray-300">
                             <span className="font-semibold text-gray-700 dark:text-gray-200">
                               解析：
                             </span>

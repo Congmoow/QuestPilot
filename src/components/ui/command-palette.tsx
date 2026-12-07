@@ -111,7 +111,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
           className={cn(
-            'fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm',
+            'fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]',
             'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out',
           )}
         />
@@ -119,7 +119,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           className={cn(
             'fixed left-1/2 top-[20%] z-50 w-full max-w-xl -translate-x-1/2',
             'overflow-hidden rounded-card border border-gray-200 bg-white shadow-popover',
-            'dark:border-gray-700 dark:bg-gray-800',
+            'dark:border-gray-800 dark:bg-[#161619]',
             'data-[state=open]:animate-slide-in-bottom data-[state=closed]:animate-fade-out',
           )}
           aria-label="命令面板"
@@ -174,9 +174,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                       className={cn(
                         'flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5',
                         'text-sm transition-colors',
-                        'aria-selected:bg-primary-soft aria-selected:text-primary',
-                        'hover:bg-gray-50 dark:hover:bg-gray-700',
-                        'dark:aria-selected:bg-primary-soft dark:aria-selected:text-blue-300',
+                        'aria-selected:bg-gray-100 aria-selected:text-gray-900',
+                        'hover:bg-gray-50 dark:hover:bg-gray-800/70',
+                        'dark:aria-selected:bg-gray-800 dark:aria-selected:text-gray-100',
                       )}
                     >
                       <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">

@@ -31,8 +31,8 @@ const AppearanceSection = () => {
   return (
     <SurfaceCard padding="p-6">
       <div className="mb-4 flex items-start gap-4">
-        <div className="ui-icon-tile size-12 bg-sky-50 text-sky-600 dark:bg-sky-950/50 dark:text-sky-300">
-          <Palette size={24} />
+        <div className="ui-icon-tile size-11">
+          <Palette size={20} strokeWidth={1.65} />
         </div>
         <div>
           <h2 className="text-base font-bold text-gray-900 dark:text-white">外观与主题</h2>
@@ -53,18 +53,18 @@ const AppearanceSection = () => {
               onClick={() => setTheme(option.value)}
               aria-pressed={active}
               className={cn(
-                'flex items-center gap-3 rounded-2xl border p-3.5 text-left transition-colors',
+                'flex items-center gap-3 rounded-card border p-3.5 text-left transition-colors',
                 active
-                  ? 'border-primary bg-primary-soft/60 text-primary dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-300'
-                  : 'border-gray-200 bg-white text-gray-700 hover:border-blue-200 hover:bg-blue-50/40 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-700/60',
+                  ? 'border-gray-900 bg-gray-50 text-gray-900 dark:border-gray-200 dark:bg-gray-800 dark:text-gray-100'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50/60 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-300 dark:hover:border-gray-700 dark:hover:bg-gray-800/50',
               )}
             >
               <div
                 className={cn(
-                  'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                  'flex size-9 shrink-0 items-center justify-center rounded-lg border',
                   active
-                    ? 'bg-primary text-white'
-                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300',
+                    ? 'border-gray-900 bg-gray-900 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900'
+                    : 'border-gray-200 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
                 )}
               >
                 <Icon size={18} />

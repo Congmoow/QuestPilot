@@ -248,7 +248,7 @@ const AiImport = () => {
               }
               className={
                 draggingOverEditor
-                  ? 'ring-2 ring-primary/60 ring-offset-2 ring-offset-white dark:ring-offset-gray-900'
+                  ? 'ring-2 ring-gray-900/40 ring-offset-2 ring-offset-white dark:ring-gray-200/40 dark:ring-offset-[#0c0c0e]'
                   : undefined
               }
             />
@@ -437,7 +437,7 @@ const AiImport = () => {
                 </span>
               )}
               <span
-                className={`mt-0.5 text-xs ${draggingOverEditor ? 'font-medium text-primary dark:text-blue-300' : 'text-gray-400'}`}
+                className={`mt-0.5 text-xs ${draggingOverEditor ? 'font-medium text-gray-900 dark:text-gray-100' : 'text-gray-400'}`}
               >
                 {draggingOverEditor ? '松开即可自动解析' : '拖至左侧输入区（区外松手取消）'}
               </span>

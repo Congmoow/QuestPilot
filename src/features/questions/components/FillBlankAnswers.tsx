@@ -13,7 +13,7 @@ const FillBlankAnswers = ({
 }: FillBlankAnswersProps) => (
   <Field label="答案设置" required>
     {blankCount === 0 ? (
-      <div className="rounded-2xl border border-dashed border-blue-200 bg-blue-50/70 px-4 py-5 text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-700/40 dark:text-gray-300">
+      <div className="rounded-control border border-dashed border-gray-300 bg-gray-50 px-4 py-5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800/40 dark:text-gray-400">
         请在题干中插入空栏标记（点击"插入空栏"按钮）
       </div>
     ) : (

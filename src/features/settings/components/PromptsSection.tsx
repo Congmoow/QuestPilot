@@ -56,8 +56,8 @@ const PromptsSection = () => {
     <SurfaceCard padding="p-6">
       <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-12 bg-blue-50 text-primary dark:bg-blue-950/50 dark:text-blue-300">
-            <MessageSquare size={24} />
+          <div className="ui-icon-tile size-11">
+            <MessageSquare size={20} strokeWidth={1.65} />
           </div>
           <div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">AI Prompt 管理</h2>
@@ -150,7 +150,7 @@ const PromptsSection = () => {
                         {prompt.name}
                       </h4>
                       {prompt.isDefault && (
-                        <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary dark:text-blue-300">
+                        <span className="rounded-chip border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
                           默认
                         </span>
                       )}
@@ -167,7 +167,7 @@ const PromptsSection = () => {
                       <button
                         type="button"
                         onClick={() => toggleExpand(prompt.id)}
-                        className="mt-1.5 inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline dark:text-blue-300"
+                        className="mt-1.5 inline-flex items-center gap-0.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
                       >
                         {expanded ? (
                           <>

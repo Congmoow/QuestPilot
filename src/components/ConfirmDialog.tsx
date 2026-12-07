@@ -37,15 +37,15 @@ export function ConfirmDialog({
 
   const typeStyles = {
     danger: {
-      icon: 'bg-danger/10 text-danger',
+      icon: 'border border-red-200/80 bg-red-50 text-danger dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400',
       button: 'danger' as const,
     },
     warning: {
-      icon: 'bg-orange-100 text-orange-600',
+      icon: 'border border-gray-200 bg-gray-100 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200',
       button: 'primary' as const,
     },
     primary: {
-      icon: 'bg-primary/10 text-primary',
+      icon: 'border border-gray-200 bg-gray-100 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200',
       button: 'primary' as const,
     },
   };

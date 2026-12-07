@@ -16,7 +16,7 @@ export function DataTableShell({ toolbar, bulkActions, children, className }: Da
       {bulkActions && (
         <SurfaceCard
           padding="px-5 py-3"
-          className="border-primary/20 bg-primary-soft/50 dark:bg-primary/10"
+          className="border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/50"
         >
           {bulkActions}
         </SurfaceCard>

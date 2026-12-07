@@ -19,7 +19,7 @@ const Practice = () => {
           {
             label: '总题数',
             value: practiceResult.total,
-            className: 'bg-blue-50 text-gray-900 dark:bg-blue-950/40 dark:text-blue-100',
+            className: 'bg-gray-50 text-gray-900 dark:bg-gray-800/70 dark:text-gray-100',
           },
           {
             label: '正确',
