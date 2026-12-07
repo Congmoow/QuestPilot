@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ElementType } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Code, File, FileText, FolderOpen, Save, Settings, Trash2, Wand2 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Code, File, FolderOpen, Save, Settings, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmDialog from '../components/ConfirmDialog';
+import {
+  DuotoneBracketsCurly,
+  DuotoneFileText,
+  DuotoneMagicWand,
+} from '../components/MinimalIcons';
 import QuestionEditDialog from '../components/QuestionEditDialog';
 import {
   ActionButton,
@@ -25,10 +29,10 @@ import {
 } from '../features/ai-import/hooks/useAiImport';
 import { getChunkIndex } from '../features/ai-import/utils/normalize';
 
-const MODE_TABS: Array<{ id: ImportMode; label: string; icon: LucideIcon }> = [
-  { id: 'ai', label: 'AI 智能解析', icon: Wand2 },
-  { id: 'json', label: 'JSON 批量导入', icon: Code },
-  { id: 'toml', label: 'TOML 批量导入', icon: FileText },
+const MODE_TABS: Array<{ id: ImportMode; label: string; icon: ElementType }> = [
+  { id: 'ai', label: 'AI 智能解析', icon: DuotoneMagicWand },
+  { id: 'json', label: 'JSON 批量导入', icon: DuotoneBracketsCurly },
+  { id: 'toml', label: 'TOML 批量导入', icon: DuotoneFileText },
 ];
 
 const AI_PLACEHOLDER = `请粘贴题目内容，例如：

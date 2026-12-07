@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, type FC } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Moon, Search, Sun } from 'lucide-react';
+import { DuotoneMoon, DuotoneSun } from './MinimalIcons';
 import { cn } from '../lib/utils';
 import { getTheme, setTheme as setThemeApi } from '../api';
 import {
@@ -200,7 +201,7 @@ const Layout: FC = () => {
                 >
                   {() => (
                     <>
-                      <item.icon size={18} className="min-w-[18px]" />
+                      <item.icon size={19} className="shrink-0" />
                       {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
                       {!isSidebarOpen && (
                         <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg border border-gray-200 bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:border-gray-700 dark:bg-gray-100 dark:text-gray-900">
@@ -227,9 +228,9 @@ const Layout: FC = () => {
             >
               <span className="flex items-center gap-2.5">
                 {isDarkActive ? (
-                  <Moon size={16} strokeWidth={1.7} className="shrink-0" />
+                  <DuotoneMoon size={18} className="shrink-0" />
                 ) : (
-                  <Sun size={16} strokeWidth={1.7} className="shrink-0" />
+                  <DuotoneSun size={18} className="shrink-0" />
                 )}
                 {isSidebarOpen && (
                   <span className="whitespace-nowrap text-xs font-medium">

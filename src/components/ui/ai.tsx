@@ -259,8 +259,8 @@ export function AIChatWelcome({
             const content = (
               <>
                 <div className="mb-3 flex items-center justify-between">
-                  <span className="inline-flex size-8 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
-                    <Icon size={16} strokeWidth={1.65} />
+                  <span className="inline-flex size-9 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                    <Icon size={19} />
                   </span>
                   {clickable && (
                     <ArrowRight
@@ -406,8 +406,8 @@ export function ChatComposer({
   );
 }
 
-const JiexiIcon = ({ size = 96, ...props }: { size?: number; [key: string]: unknown }) => (
-  <ParseEmptySvg size={Math.min(size, 108)} {...props} />
+const JiexiIcon = ({ size = 34, ...props }: { size?: number; [key: string]: unknown }) => (
+  <ParseEmptySvg size={Math.min(size, 48)} {...props} />
 );
 
 export function ParseEmptyState() {

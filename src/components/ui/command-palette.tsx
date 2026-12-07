@@ -2,16 +2,18 @@ import { useEffect, useCallback } from 'react';
 import { Command } from 'cmdk';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
+import { Search } from 'lucide-react';
 import {
-  BarChart2,
-  BookOpen,
-  Brain,
-  FileText,
-  MessageSquare,
-  Settings,
-  Upload,
-  Wand2,
-} from 'lucide-react';
+  DuotoneBookBookmark,
+  DuotoneChatsCircle,
+  DuotoneFiles,
+  DuotoneMagicWand,
+  DuotoneNotebook,
+  DuotonePlayCircle,
+  DuotoneSlidersHorizontal,
+  DuotoneSquaresFour,
+  DuotoneUploadSimple,
+} from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 
 type CommandPaletteProps = {
@@ -25,63 +27,63 @@ const NAV_ITEMS = [
     label: '首页',
     description: '查看统计数据与操作日志',
     keywords: 'dashboard home 看板 统计',
-    icon: BarChart2,
+    icon: DuotoneSquaresFour,
   },
   {
     path: '/question-preview',
     label: '题库预览',
     description: '浏览和管理题目',
     keywords: 'bank question 题库 题目 列表',
-    icon: BookOpen,
+    icon: DuotoneFiles,
   },
   {
     path: '/practice',
     label: '随机练题',
     description: '开始随机刷题练习',
     keywords: 'practice quiz 刷题 练习 测验',
-    icon: Brain,
+    icon: DuotonePlayCircle,
   },
   {
     path: '/wrong-book',
     label: '错题本',
     description: '复习做错的题目',
     keywords: 'wrong book 错题 复习',
-    icon: FileText,
+    icon: DuotoneBookBookmark,
   },
   {
     path: '/ai-import',
     label: 'AI 智能录入',
     description: 'AI 解析题目、JSON 与 TOML 批量导入',
     keywords: 'ai json toml import 导入 解析',
-    icon: Wand2,
+    icon: DuotoneMagicWand,
   },
   {
     path: '/csv-import',
     label: 'CSV 批量导入',
     description: '下载 CSV 模板并批量导入题目',
     keywords: 'csv template import 模板 导入 表格',
-    icon: Upload,
+    icon: DuotoneUploadSimple,
   },
   {
     path: '/manual-entry',
     label: '手动录入',
     description: '手动添加单道题目',
     keywords: 'manual entry add 新建 录题',
-    icon: Upload,
+    icon: DuotoneNotebook,
   },
   {
     path: '/ai-chat',
     label: 'AI 问答',
     description: '与 AI 进行题目问答',
     keywords: 'ai chat 问答 对话 助手',
-    icon: MessageSquare,
+    icon: DuotoneChatsCircle,
   },
   {
     path: '/settings',
     label: '系统设置',
     description: '配置 AI、主题与应用偏好',
     keywords: 'settings config api theme key 设置 主题',
-    icon: Settings,
+    icon: DuotoneSlidersHorizontal,
   },
 ];
 
@@ -131,18 +133,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
           <Command className="flex flex-col" shouldFilter>
             <div className="flex items-center gap-3 border-b border-gray-100 px-4 dark:border-gray-700">
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="shrink-0 text-gray-400"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.35-4.35" />
-              </svg>
+              <Search size={17} strokeWidth={1.75} className="shrink-0 text-gray-400" />
               <Command.Input
                 placeholder="搜索页面或功能..."
                 className={cn(
@@ -179,8 +170,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                         'dark:aria-selected:bg-gray-800 dark:aria-selected:text-gray-100',
                       )}
                     >
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                        <Icon size={16} />
+                      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                        <Icon size={17} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-gray-900 dark:text-white">{item.label}</p>

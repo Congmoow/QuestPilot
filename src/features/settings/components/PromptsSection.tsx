@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Loader2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { DuotoneChatText } from '../../../components/MinimalIcons';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import { Dialog } from '../../../components/Dialog';
 import {
@@ -57,7 +58,7 @@ const PromptsSection = () => {
       <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-4">
           <div className="ui-icon-tile size-11">
-            <MessageSquare size={20} strokeWidth={1.65} />
+            <DuotoneChatText size={22} />
           </div>
           <div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">AI Prompt 管理</h2>

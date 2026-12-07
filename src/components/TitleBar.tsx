@@ -1,8 +1,50 @@
 import { useState, useEffect, useCallback, type FC } from 'react';
 import { Minus, Square, X, Copy } from 'lucide-react';
+import { getPublicAssetPath } from '../lib/assets';
 import { windowControls } from '../lib/desktopRuntime';
 import { cn } from '../lib/utils';
 import { BrandLogoMark } from './MinimalIcons';
+
+const BRAND_FONT_FAMILY = 'QuestPilotBrand';
+let brandFontLoading: Promise<void> | null = null;
+
+const loadBrandFont = () => {
+  if (brandFontLoading || typeof FontFace === 'undefined' || !document.fonts) {
+    return brandFontLoading;
+  }
+
+  const fonts = [
+    new FontFace(
+      BRAND_FONT_FAMILY,
+      `url("${getPublicAssetPath('/fonts/dancing-script-regular.ttf')}")`,
+      {
+        style: 'normal',
+        weight: '400',
+        display: 'swap',
+      },
+    ),
+    new FontFace(
+      BRAND_FONT_FAMILY,
+      `url("${getPublicAssetPath('/fonts/dancing-script-bold.ttf')}")`,
+      {
+        style: 'normal',
+        weight: '700',
+        display: 'swap',
+      },
+    ),
+  ];
+
+  brandFontLoading = Promise.all(fonts.map((font) => font.load()))
+    .then((loadedFonts) => {
+      loadedFonts.forEach((font) => document.fonts.add(font));
+    })
+    .catch((error) => {
+      console.warn('加载本地品牌字体失败:', error);
+      brandFontLoading = null;
+    });
+
+  return brandFontLoading;
+};
 
 type TitleBarProps = {
   onMaximizedChange?: (maximized: boolean) => void;
@@ -18,6 +60,10 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
     },
     [onMaximizedChange],
   );
+
+  useEffect(() => {
+    loadBrandFont();
+  }, []);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -77,13 +123,20 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
       data-tauri-drag-region
       onDoubleClick={handleMaximize}
       className={cn(
-        'app-drag flex h-11 shrink-0 select-none items-center justify-between overflow-hidden border-b border-gray-200/90 bg-white dark:border-gray-800 dark:bg-[#111114]',
+        'app-drag flex h-12 shrink-0 select-none items-center justify-between overflow-hidden border-b border-gray-200/90 bg-white dark:border-gray-800 dark:bg-[#111114]',
         !isMaximized && 'rounded-t-xl',
       )}
     >
       <div className="flex items-center gap-2.5 px-4 text-gray-900 dark:text-gray-100">
-        <BrandLogoMark size={19} className="shrink-0" />
-        <span className="text-[14px] font-semibold tracking-tight">QuestPilot</span>
+        <BrandLogoMark size={26} className="shrink-0" />
+        <span
+          className="text-[25px] font-bold leading-none text-gray-900 dark:text-gray-100"
+          style={{
+            fontFamily: `'${BRAND_FONT_FAMILY}', 'Microsoft YaHei', 'PingFang SC', cursive`,
+          }}
+        >
+          QuestPilot
+        </span>
       </div>
 
       <div className="app-no-drag flex h-full items-center">

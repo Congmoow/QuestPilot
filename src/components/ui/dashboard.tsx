@@ -42,7 +42,7 @@ export function StatCard({
           )}
         </div>
         <div className="ui-icon-tile size-11 shrink-0">
-          <DashboardStatIcon index={iconIndex} size={20} />
+          <DashboardStatIcon index={iconIndex} size={22} />
         </div>
       </div>
     </SurfaceCard>
@@ -80,9 +80,7 @@ export function ChartCard({
     <SurfaceCard className={className} padding="p-5">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2">
-          {Icon && (
-            <Icon size={16} strokeWidth={1.7} className="text-gray-600 dark:text-gray-300" />
-          )}
+          {Icon && <Icon size={18} className="shrink-0 text-gray-700 dark:text-gray-300" />}
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
         </div>
         {action}

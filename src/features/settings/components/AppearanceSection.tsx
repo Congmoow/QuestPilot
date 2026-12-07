@@ -1,5 +1,10 @@
 import { useContext } from 'react';
-import { Monitor, Moon, Palette, Sun } from 'lucide-react';
+import {
+  DuotoneMonitor,
+  DuotoneMoon,
+  DuotonePalette,
+  DuotoneSun,
+} from '../../../components/MinimalIcons';
 import { ThemeContext } from '../../../components/Layout';
 import { SurfaceCard } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
@@ -9,19 +14,19 @@ const THEME_OPTIONS = [
     value: 'system' as const,
     label: '跟随系统',
     description: '自动同步操作系统外观',
-    icon: Monitor,
+    icon: DuotoneMonitor,
   },
   {
     value: 'light' as const,
     label: '浅色模式',
     description: '高对比度日间阅读界面',
-    icon: Sun,
+    icon: DuotoneSun,
   },
   {
     value: 'dark' as const,
     label: '深色模式',
     description: '低眩光夜间护眼界面',
-    icon: Moon,
+    icon: DuotoneMoon,
   },
 ];
 
@@ -32,7 +37,7 @@ const AppearanceSection = () => {
     <SurfaceCard padding="p-6">
       <div className="mb-4 flex items-start gap-4">
         <div className="ui-icon-tile size-11">
-          <Palette size={20} strokeWidth={1.65} />
+          <DuotonePalette size={22} />
         </div>
         <div>
           <h2 className="text-base font-bold text-gray-900 dark:text-white">外观与主题</h2>
@@ -67,7 +72,7 @@ const AppearanceSection = () => {
                     : 'border-gray-200 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
                 )}
               >
-                <Icon size={18} />
+                <Icon size={20} />
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-bold">{option.label}</div>

@@ -1,4 +1,5 @@
 import { Cpu, Globe, Key, RotateCcw, TestTube } from 'lucide-react';
+import { DuotoneKey } from '../../../components/MinimalIcons';
 import {
   ActionButton,
   Field,
@@ -41,7 +42,7 @@ const ApiConfigSection = () => {
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-4">
           <div className="ui-icon-tile size-11">
-            <Key size={20} strokeWidth={1.65} />
+            <DuotoneKey size={22} />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">

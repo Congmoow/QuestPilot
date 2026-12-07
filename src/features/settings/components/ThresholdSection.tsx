@@ -1,4 +1,4 @@
-import { BookOpen } from 'lucide-react';
+import { DuotoneBookBookmark } from '../../../components/MinimalIcons';
 import { ActionButton, Field, SurfaceCard, TextInput } from '../../../components/ui';
 import { useWrongBookThreshold } from '../hooks/useWrongBookThreshold';
 
@@ -14,7 +14,7 @@ const ThresholdSection = () => {
     <SurfaceCard padding="p-6">
       <div className="mb-4 flex items-start gap-4">
         <div className="ui-icon-tile size-11">
-          <BookOpen size={20} strokeWidth={1.65} />
+          <DuotoneBookBookmark size={22} />
         </div>
         <div>
           <h2 className="text-base font-bold text-gray-900 dark:text-white">错题本设置</h2>

@@ -301,8 +301,8 @@ export function EmptyState({
       )}
     >
       {bareIcon ? (
-        <div className="mb-4 text-gray-500 dark:text-gray-400">
-          <Icon size={96} />
+        <div className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-gray-200/90 bg-gray-50 text-gray-700 dark:border-gray-800 dark:bg-gray-800/70 dark:text-gray-300">
+          <Icon size={34} />
         </div>
       ) : (
         <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-300">

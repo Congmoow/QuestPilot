@@ -1,13 +1,5 @@
-import {
-  Upload,
-  FileDown,
-  CheckCircle,
-  AlertCircle,
-  FileText,
-  X,
-  ArrowLeft,
-  Loader2,
-} from 'lucide-react';
+import { Upload, FileDown, AlertCircle, FileText, X, ArrowLeft, Loader2 } from 'lucide-react';
+import { DuotoneCheckCircle, DuotoneUploadSimple } from '../components/MinimalIcons';
 import {
   ActionButton,
   AlertBanner,
@@ -115,7 +107,7 @@ const CsvImport = () => {
             )}
           >
             <div className="ui-icon-tile mb-4 size-14">
-              <Upload size={24} strokeWidth={1.65} />
+              <DuotoneUploadSimple size={26} />
             </div>
             <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
               {draggingCsv ? '松开即可载入 CSV 文件' : '点击选择 CSV 文件'}
@@ -238,7 +230,7 @@ const CsvImport = () => {
             {uploadStatus === 'success' && importResult && (
               <div className="space-y-4">
                 <EmptyState
-                  icon={CheckCircle}
+                  icon={DuotoneCheckCircle}
                   title="导入完成"
                   description={
                     <>

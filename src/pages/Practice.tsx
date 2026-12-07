@@ -1,4 +1,5 @@
-import { Play, RotateCcw, Trophy } from 'lucide-react';
+import { Play, RotateCcw } from 'lucide-react';
+import { DuotoneTrophy } from '../components/MinimalIcons';
 import { ActionButton, ResultSummary } from '../components/ui';
 import BankSelector from '../features/practice/components/BankSelector';
 import PracticeQuiz from '../features/practice/components/PracticeQuiz';
@@ -13,7 +14,7 @@ const Practice = () => {
       <ResultSummary
         title="练习完成！"
         subtitle={banks.find((b) => b.id === selectedBankId)?.name}
-        icon={Trophy}
+        icon={DuotoneTrophy}
         score={practiceResult.accuracy}
         stats={[
           {

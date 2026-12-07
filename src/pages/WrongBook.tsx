@@ -1,4 +1,5 @@
-﻿import { BookOpen, Play, RotateCcw } from 'lucide-react';
+﻿import { Play, RotateCcw } from 'lucide-react';
+import { DuotoneBookBookmark } from '../components/MinimalIcons';
 import { ActionButton, ResultSummary } from '../components/ui';
 import WrongBookList from '../features/wrong-book/components/WrongBookList';
 import WrongBookPractice from '../features/wrong-book/components/WrongBookPractice';
@@ -13,7 +14,7 @@ const WrongBook = () => {
       <ResultSummary
         title="错题练习完成！"
         subtitle={`${state.currentBankName} · 累计答对达 ${state.threshold} 次的错题已自动移出`}
-        icon={BookOpen}
+        icon={DuotoneBookBookmark}
         score={practiceResult.accuracy}
         stats={[
           {

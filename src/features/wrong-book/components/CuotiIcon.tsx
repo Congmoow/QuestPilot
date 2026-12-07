@@ -6,11 +6,11 @@ type CuotiIconProps = SVGAttributes<SVGElement> & {
 };
 
 const CuotiIcon = ({
-  size = 96,
-  className = 'text-gray-500 dark:text-gray-400',
+  size = 34,
+  className = 'text-gray-700 dark:text-gray-300',
   ...props
 }: CuotiIconProps) => (
-  <WrongBookEmptySvg size={Math.min(size, 108)} className={className} {...props} />
+  <WrongBookEmptySvg size={Math.min(size, 48)} className={className} {...props} />
 );
 
 export default CuotiIcon;

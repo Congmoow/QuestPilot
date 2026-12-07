@@ -12,15 +12,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { CalendarDays, Clock, Loader2, RefreshCw } from 'lucide-react';
 import {
-  CalendarDays,
-  Clock,
-  Database,
-  Loader2,
-  PieChart as PieChartIcon,
-  RefreshCw,
-  TrendingUp,
-} from 'lucide-react';
+  DuotoneChartPieSlice,
+  DuotoneClockCounterClockwise,
+  DuotoneTrendUp,
+} from '../components/MinimalIcons';
 import { motion } from 'framer-motion';
 import {
   ActionButton,
@@ -201,7 +198,7 @@ const Dashboard = () => {
         <div className="space-y-6">
           <ChartCard
             title="练习正确率趋势"
-            icon={TrendingUp}
+            icon={DuotoneTrendUp}
             action={
               <SelectInput
                 value={selectedBankId || ''}
@@ -226,14 +223,14 @@ const Dashboard = () => {
               </div>
             ) : !selectedBankId ? (
               <EmptyState
-                icon={TrendingUp}
+                icon={DuotoneTrendUp}
                 title="暂无可展示的题库"
                 description="请先创建题库并完成练习，这里会展示正确率变化趋势。"
                 className="min-h-[300px] bg-gray-50/70 dark:bg-gray-800/30"
               />
             ) : practiceChartData.length === 0 ? (
               <EmptyState
-                icon={TrendingUp}
+                icon={DuotoneTrendUp}
                 title="暂无练习记录"
                 description="完成一次练习后，这里会展示正确率变化趋势。"
                 className="min-h-[300px] bg-gray-50/70 dark:bg-gray-800/30"
@@ -281,7 +278,7 @@ const Dashboard = () => {
 
           <ChartCard
             title="题型分布"
-            icon={PieChartIcon}
+            icon={DuotoneChartPieSlice}
             action={
               <SelectInput
                 value={selectedTypeBankId || ''}
@@ -380,7 +377,10 @@ const Dashboard = () => {
         <SurfaceCard className="flex max-h-[680px] min-h-[420px] flex-col" padding="p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Database size={16} strokeWidth={1.7} className="text-gray-600 dark:text-gray-300" />
+              <DuotoneClockCounterClockwise
+                size={18}
+                className="shrink-0 text-gray-700 dark:text-gray-300"
+              />
               <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">最近操作</h2>
             </div>
             {operationLogs.length > 0 && (

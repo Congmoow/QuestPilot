@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Copy, DatabaseBackup, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { DuotoneDatabase } from '../../../components/MinimalIcons';
 import {
   ActionButton,
   AlertBanner,
@@ -61,7 +62,7 @@ const MigrationSection = () => {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-4">
           <div className="ui-icon-tile size-11">
-            <DatabaseBackup size={20} strokeWidth={1.65} />
+            <DuotoneDatabase size={22} />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
