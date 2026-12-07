@@ -158,3 +158,74 @@ export const buildAccuracyStrokeStops = (
     color: interpolateAccuracyColor(value, isDark),
   }));
 };
+
+/**
+ * 为 Recharts Area 下方渐变填充生成按横轴各练习点精确映射的水平色标（低红 → 中琥珀 → 高绿）。
+ * 在相邻两点跨越阈值区间时自动插入中间锚点，避免红绿直接线性混合发灰。
+ */
+export const buildAccuracyHorizontalStops = (
+  values: number[],
+  isDark: boolean,
+): AccuracyGradientStop[] => {
+  const valid = values.filter((v) => Number.isFinite(v)).map(clampAccuracy);
+  if (valid.length === 0) {
+    const color = getAccuracyChartColor(0, isDark);
+    return [
+      { offset: '0%', color },
+      { offset: '100%', color },
+    ];
+  }
+  if (valid.length === 1) {
+    const color = interpolateAccuracyColor(valid[0], isDark);
+    return [
+      { offset: '0%', color },
+      { offset: '100%', color },
+    ];
+  }
+
+  const stops: AccuracyGradientStop[] = [];
+  const lastIndex = valid.length - 1;
+  const ascendingAnchors = [ACCURACY_GRADIENT_LOW, ACCURACY_GRADIENT_MID, ACCURACY_GRADIENT_HIGH];
+  const descendingAnchors = [ACCURACY_GRADIENT_HIGH, ACCURACY_GRADIENT_MID, ACCURACY_GRADIENT_LOW];
+
+  for (let i = 0; i < lastIndex; i++) {
+    const v0 = valid[i];
+    const v1 = valid[i + 1];
+    const x0 = i / lastIndex;
+    const x1 = (i + 1) / lastIndex;
+
+    stops.push({
+      offset: `${(x0 * 100).toFixed(2)}%`,
+      color: interpolateAccuracyColor(v0, isDark),
+    });
+
+    if (v1 > v0) {
+      for (const anchor of ascendingAnchors) {
+        if (anchor > v0 && anchor < v1) {
+          const x = x0 + ((anchor - v0) / (v1 - v0)) * (x1 - x0);
+          stops.push({
+            offset: `${(x * 100).toFixed(2)}%`,
+            color: interpolateAccuracyColor(anchor, isDark),
+          });
+        }
+      }
+    } else if (v1 < v0) {
+      for (const anchor of descendingAnchors) {
+        if (anchor < v0 && anchor > v1) {
+          const x = x0 + ((anchor - v0) / (v1 - v0)) * (x1 - x0);
+          stops.push({
+            offset: `${(x * 100).toFixed(2)}%`,
+            color: interpolateAccuracyColor(anchor, isDark),
+          });
+        }
+      }
+    }
+  }
+
+  stops.push({
+    offset: '100.00%',
+    color: interpolateAccuracyColor(valid[lastIndex], isDark),
+  });
+
+  return stops;
+};

@@ -3,6 +3,7 @@ import {
   SEMANTIC_CHART_COLORS,
   TYPE_CHART_COLORS,
   TYPE_CHART_COLORS_DARK,
+  buildAccuracyHorizontalStops,
   buildAccuracyStrokeStops,
   getAccuracyChartColor,
   getAccuracyLevel,
@@ -66,6 +67,29 @@ describe('semanticColors', () => {
     const flat = buildAccuracyStrokeStops([75, 75], false);
     expect(flat).toHaveLength(2);
     expect(flat[0].color).toBe(flat[1].color);
+  });
+
+  it('builds horizontal area stops with intermediate anchors across rising and falling segments', () => {
+    const riseAndFall = buildAccuracyHorizontalStops([40, 90, 45], false);
+    expect(riseAndFall[0]).toEqual({ offset: '0.00%', color: SEMANTIC_CHART_COLORS.light.low });
+    expect(riseAndFall[riseAndFall.length - 1]).toEqual({
+      offset: '100.00%',
+      color: SEMANTIC_CHART_COLORS.light.low,
+    });
+    expect(
+      riseAndFall.some(
+        (s) => s.offset === '50.00%' && s.color === SEMANTIC_CHART_COLORS.light.high,
+      ),
+    ).toBe(true);
+    expect(riseAndFall.filter((s) => s.color === SEMANTIC_CHART_COLORS.light.medium).length).toBe(
+      2,
+    );
+
+    const single = buildAccuracyHorizontalStops([88], true);
+    expect(single).toEqual([
+      { offset: '0%', color: SEMANTIC_CHART_COLORS.dark.high },
+      { offset: '100%', color: SEMANTIC_CHART_COLORS.dark.high },
+    ]);
   });
 
   it('exports 5 coordinated type chart colors for both themes', () => {

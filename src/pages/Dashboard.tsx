@@ -40,6 +40,7 @@ import { ThemeContext } from '../components/Layout';
 import { TYPE_LABELS } from '../lib/questionLabels';
 import { cn } from '../lib/utils';
 import {
+  buildAccuracyHorizontalStops,
   buildAccuracyStrokeStops,
   getAccuracyChartColor,
   getAccuracyTextClass,
@@ -178,6 +179,7 @@ const Dashboard = () => {
   const latestAccuracy = accuracyValues.length > 0 ? accuracyValues[accuracyValues.length - 1] : 0;
   const latestAccuracyColor = getAccuracyChartColor(latestAccuracy, isDark);
   const accuracyStrokeStops = buildAccuracyStrokeStops(accuracyValues, isDark);
+  const accuracyAreaStops = buildAccuracyHorizontalStops(accuracyValues, isDark);
 
   const renderAccuracyDot = (props: {
     cx?: number;
@@ -385,14 +387,49 @@ const Dashboard = () => {
                           />
                         ))}
                       </linearGradient>
-                      <linearGradient id="accuracyAreaFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop
-                          offset="0%"
-                          stopColor={latestAccuracyColor}
-                          stopOpacity={isDark ? 0.22 : 0.15}
-                        />
-                        <stop offset="100%" stopColor={latestAccuracyColor} stopOpacity={0} />
+                      <linearGradient id="accuracyAreaColor" x1="0" y1="0" x2="1" y2="0">
+                        {accuracyAreaStops.map((stop, idx) => (
+                          <stop
+                            key={`area-color-stop-${idx}-${stop.offset}`}
+                            offset={stop.offset}
+                            stopColor={stop.color}
+                          />
+                        ))}
                       </linearGradient>
+                      <linearGradient id="accuracyAreaFadeGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#FFFFFF" stopOpacity={isDark ? 0.3 : 0.24} />
+                        <stop offset="55%" stopColor="#FFFFFF" stopOpacity={isDark ? 0.16 : 0.12} />
+                        <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+                      </linearGradient>
+                      <mask
+                        id="accuracyAreaFadeMask"
+                        x="0"
+                        y="0"
+                        width="1"
+                        height="1"
+                        maskUnits="objectBoundingBox"
+                        maskContentUnits="objectBoundingBox"
+                      >
+                        <rect x="0" y="0" width="1" height="1" fill="url(#accuracyAreaFadeGrad)" />
+                      </mask>
+                      <pattern
+                        id="accuracyAreaFill"
+                        x="0"
+                        y="0"
+                        width="1"
+                        height="1"
+                        patternUnits="objectBoundingBox"
+                        patternContentUnits="objectBoundingBox"
+                      >
+                        <rect
+                          x="0"
+                          y="0"
+                          width="1"
+                          height="1"
+                          fill="url(#accuracyAreaColor)"
+                          mask="url(#accuracyAreaFadeMask)"
+                        />
+                      </pattern>
                     </defs>
                     <CartesianGrid stroke={gridColor} strokeDasharray="3 3" vertical={false} />
                     <XAxis
@@ -421,6 +458,7 @@ const Dashboard = () => {
                       stroke={isFlatAccuracyLine ? latestAccuracyColor : 'url(#accuracyLineStroke)'}
                       strokeWidth={2.25}
                       fill="url(#accuracyAreaFill)"
+                      fillOpacity={1}
                       isAnimationActive={false}
                       dot={renderAccuracyDot}
                       activeDot={renderAccuracyActiveDot}
