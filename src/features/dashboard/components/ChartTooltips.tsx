@@ -1,6 +1,3 @@
-import { cn } from '../../../lib/utils';
-import { getAccuracyTextClass } from '../../../lib/semanticColors';
-
 type TooltipEntry = {
   payload: {
     accuracy: number;
@@ -27,15 +24,16 @@ export function AccuracyTooltip({ active, payload }: TooltipProps) {
         {data.fullDate} {data.time}
       </p>
       <div className="mt-2 flex items-end gap-2">
-        <span className={cn('text-2xl font-extrabold', getAccuracyTextClass(data.accuracy))}>
-          {data.accuracy}%
-        </span>
+        <span className="text-2xl font-extrabold text-primary">{data.accuracy}%</span>
         <span className="pb-1 text-xs font-semibold text-gray-500">第 {data.index} 次练习</span>
       </div>
       {data.totalQuestions > 0 && (
         <p className="mt-2 text-xs text-gray-500">
-          答对 <span className="font-semibold text-success">{data.correctCount}</span> /{' '}
-          {data.totalQuestions} 题
+          答对{' '}
+          <span className="font-semibold text-gray-900 dark:text-gray-100">
+            {data.correctCount}
+          </span>{' '}
+          / {data.totalQuestions} 题
         </p>
       )}
     </div>

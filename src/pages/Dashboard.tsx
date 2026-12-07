@@ -38,12 +38,10 @@ import {
 import Dialog from '../components/Dialog';
 import { ThemeContext } from '../components/Layout';
 import { TYPE_LABELS } from '../lib/questionLabels';
-import { cn } from '../lib/utils';
 import {
   buildAccuracyHorizontalStops,
   buildAccuracyStrokeStops,
   getAccuracyChartColor,
-  getAccuracyTextClass,
 } from '../lib/semanticColors';
 import { AccuracyTooltip, PieTooltip } from '../features/dashboard/components/ChartTooltips';
 import {
@@ -138,8 +136,6 @@ const Dashboard = () => {
     {
       title: '平均正确率',
       value: overallAvgAccuracy !== null ? `${overallAvgAccuracy}%` : '—',
-      valueClassName:
-        overallAvgAccuracy !== null ? getAccuracyTextClass(overallAvgAccuracy) : undefined,
       icon: DuotoneTrendUp,
       trend: {
         label: latestPracticedBankName ? `最近：${latestPracticedBankName}` : '完成首轮练习后统计',
@@ -305,24 +301,14 @@ const Dashboard = () => {
                   <div className="hidden items-center gap-2 rounded-control border border-gray-200/80 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-500 dark:border-[#292929] dark:bg-[#161616] dark:text-gray-400 sm:inline-flex">
                     <span>
                       最近{' '}
-                      <strong
-                        className={cn(
-                          'font-semibold',
-                          getAccuracyTextClass(selectedBankSummary.latest),
-                        )}
-                      >
+                      <strong className="font-semibold text-gray-900 dark:text-gray-100">
                         {selectedBankSummary.latest}%
                       </strong>
                     </span>
                     <span className="text-gray-300 dark:text-gray-700">|</span>
                     <span>
                       均值{' '}
-                      <strong
-                        className={cn(
-                          'font-semibold',
-                          getAccuracyTextClass(selectedBankSummary.avg),
-                        )}
-                      >
+                      <strong className="font-semibold text-gray-900 dark:text-gray-100">
                         {selectedBankSummary.avg}%
                       </strong>
                     </span>
@@ -619,26 +605,12 @@ const Dashboard = () => {
                         <span>{formatNumber(bank.questionCount)} 题</span>
                         <span>·</span>
                         <span>
-                          {bank.avgAccuracy !== null ? (
-                            <>
-                              均分{' '}
-                              <span
-                                className={cn(
-                                  'font-medium',
-                                  getAccuracyTextClass(bank.avgAccuracy),
-                                )}
-                              >
-                                {bank.avgAccuracy}%
-                              </span>
-                            </>
-                          ) : (
-                            '待练习'
-                          )}
+                          {bank.avgAccuracy !== null ? `均分 ${bank.avgAccuracy}%` : '待练习'}
                         </span>
                         {bank.wrongCount > 0 && (
                           <>
                             <span>·</span>
-                            <span className="font-medium text-danger dark:text-red-400">
+                            <span className="font-medium text-gray-700 dark:text-gray-300">
                               {bank.wrongCount} 错题
                             </span>
                           </>

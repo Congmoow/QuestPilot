@@ -1,28 +1,25 @@
 /**
  * 全站统一的非黑白语义色与数据图表色板。
- * 保持极简克制的编辑风饱和度，确保红/琥珀/绿/静谧蓝在亮暗色模式下视觉一致。
+ * 保持极简克制的编辑风饱和度；正确率曲线与渐变区域仅使用红（低）和绿（高）两色。
  */
 
-export type AccuracyLevel = 'high' | 'medium' | 'low';
+export type AccuracyLevel = 'high' | 'low';
 
-export const ACCURACY_HIGH_THRESHOLD = 80;
-export const ACCURACY_MEDIUM_THRESHOLD = 60;
-
-const ACCURACY_GRADIENT_LOW = 55;
-const ACCURACY_GRADIENT_MID = 68;
-const ACCURACY_GRADIENT_HIGH = 80;
+export const ACCURACY_LOW_THRESHOLD = 60;
+export const ACCURACY_HIGH_THRESHOLD = 70;
+export const ACCURACY_MID_CUTOFF = 65;
 
 export const SEMANTIC_CHART_COLORS = {
   light: {
-    high: '#3A966E', // 森林鼠尾草绿（与 green-500 一致）
-    medium: '#C28833', // 暖赭琥珀（与 amber-500 一致）
+    high: '#3A8E6B', // 森林鼠尾草绿（与 green-500 一致）
+    medium: '#C28833', // 暖赭琥珀（与 amber-500 一致，仅用于题型分布）
     low: '#C54E4E', // 茜素砖红（与 red-500 一致）
     slate: '#3E6E96', // 静谧靛蓝（题型主色）
     slateSoft: '#739CBF', // 浅静谧蓝（题型同色系浅阶）
     neutral: '#9A9A9A', // 纯无色相中性灰
   },
   dark: {
-    high: '#52B289', // 与 green-400 一致
+    high: '#58A885', // 与 green-400 一致
     medium: '#D49E4B', // 与 amber-400 一致
     low: '#D66B6B', // 与 red-400 一致
     slate: '#699EC7',
@@ -81,17 +78,7 @@ const mixHex = (from: string, to: string, ratio: number): string => {
 };
 
 export const getAccuracyLevel = (accuracy: number): AccuracyLevel => {
-  const value = clampAccuracy(accuracy);
-  if (value >= ACCURACY_HIGH_THRESHOLD) return 'high';
-  if (value >= ACCURACY_MEDIUM_THRESHOLD) return 'medium';
-  return 'low';
-};
-
-export const getAccuracyTextClass = (accuracy: number): string => {
-  const level = getAccuracyLevel(accuracy);
-  if (level === 'high') return 'text-green-700 dark:text-green-400';
-  if (level === 'medium') return 'text-amber-700 dark:text-amber-400';
-  return 'text-red-700 dark:text-red-400';
+  return clampAccuracy(accuracy) >= ACCURACY_MID_CUTOFF ? 'high' : 'low';
 };
 
 export const getAccuracyChartColor = (accuracy: number, isDark: boolean): string => {
@@ -99,23 +86,20 @@ export const getAccuracyChartColor = (accuracy: number, isDark: boolean): string
   return palette[getAccuracyLevel(accuracy)];
 };
 
+/**
+ * 仅使用红/绿双色映射正确率：
+ * <= 60% 为红，>= 70% 为绿，60%–70% 区间由红向绿直接平滑过渡。
+ */
 export const interpolateAccuracyColor = (accuracy: number, isDark: boolean): string => {
   const value = clampAccuracy(accuracy);
   const palette = isDark ? SEMANTIC_CHART_COLORS.dark : SEMANTIC_CHART_COLORS.light;
 
-  if (value <= ACCURACY_GRADIENT_LOW) return palette.low;
-  if (value >= ACCURACY_GRADIENT_HIGH) return palette.high;
-  if (value < ACCURACY_GRADIENT_MID) {
-    return mixHex(
-      palette.low,
-      palette.medium,
-      (value - ACCURACY_GRADIENT_LOW) / (ACCURACY_GRADIENT_MID - ACCURACY_GRADIENT_LOW),
-    );
-  }
+  if (value <= ACCURACY_LOW_THRESHOLD) return palette.low;
+  if (value >= ACCURACY_HIGH_THRESHOLD) return palette.high;
   return mixHex(
-    palette.medium,
+    palette.low,
     palette.high,
-    (value - ACCURACY_GRADIENT_MID) / (ACCURACY_GRADIENT_HIGH - ACCURACY_GRADIENT_MID),
+    (value - ACCURACY_LOW_THRESHOLD) / (ACCURACY_HIGH_THRESHOLD - ACCURACY_LOW_THRESHOLD),
   );
 };
 
@@ -125,7 +109,7 @@ export type AccuracyGradientStop = {
 };
 
 /**
- * 为 Recharts Area 折线生成按纵轴数值精确映射的 SVG linearGradient 节点。
+ * 为 Recharts Area 折线生成按纵轴数值精确映射的 SVG linearGradient 节点（仅红/绿两色）。
  * SVG objectBoundingBox 的 y=0% 对应数据最大值，y=100% 对应数据最小值。
  */
 export const buildAccuracyStrokeStops = (
@@ -148,7 +132,7 @@ export const buildAccuracyStrokeStops = (
     ];
   }
 
-  const anchors = [ACCURACY_GRADIENT_HIGH, ACCURACY_GRADIENT_MID, ACCURACY_GRADIENT_LOW].filter(
+  const anchors = [ACCURACY_HIGH_THRESHOLD, ACCURACY_LOW_THRESHOLD].filter(
     (anchor) => anchor < max && anchor > min,
   );
   const points = [max, ...anchors, min];
@@ -160,8 +144,8 @@ export const buildAccuracyStrokeStops = (
 };
 
 /**
- * 为 Recharts Area 下方渐变填充生成按横轴各练习点精确映射的水平色标（低红 → 中琥珀 → 高绿）。
- * 在相邻两点跨越阈值区间时自动插入中间锚点，避免红绿直接线性混合发灰。
+ * 为 Recharts Area 下方渐变填充生成按横轴各练习点精确映射的红/绿双色水平色标。
+ * 跨越 60% / 70% 阈值区间时自动插入边界锚点，保证高区间纯绿、低区间纯红。
  */
 export const buildAccuracyHorizontalStops = (
   values: number[],
@@ -185,8 +169,8 @@ export const buildAccuracyHorizontalStops = (
 
   const stops: AccuracyGradientStop[] = [];
   const lastIndex = valid.length - 1;
-  const ascendingAnchors = [ACCURACY_GRADIENT_LOW, ACCURACY_GRADIENT_MID, ACCURACY_GRADIENT_HIGH];
-  const descendingAnchors = [ACCURACY_GRADIENT_HIGH, ACCURACY_GRADIENT_MID, ACCURACY_GRADIENT_LOW];
+  const ascendingAnchors = [ACCURACY_LOW_THRESHOLD, ACCURACY_HIGH_THRESHOLD];
+  const descendingAnchors = [ACCURACY_HIGH_THRESHOLD, ACCURACY_LOW_THRESHOLD];
 
   for (let i = 0; i < lastIndex; i++) {
     const v0 = valid[i];
