@@ -80,10 +80,11 @@ const MigrationSection = ({ embedded = false }: { embedded?: boolean }) => {
         </div>
       ) : (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-4">
-            <div className="ui-icon-tile size-11">
-              <DuotoneDatabase size={22} />
-            </div>
+          <div className="flex items-start gap-3">
+            <DuotoneDatabase
+              size={22}
+              className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">

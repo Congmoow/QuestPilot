@@ -37,15 +37,15 @@ export function ConfirmDialog({
 
   const typeStyles = {
     danger: {
-      icon: 'border border-red-200/80 bg-red-50 text-danger dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400',
+      icon: 'text-danger',
       button: 'danger' as const,
     },
     warning: {
-      icon: 'border border-gray-200 bg-gray-100 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200',
+      icon: 'text-gray-700 dark:text-gray-300',
       button: 'primary' as const,
     },
     primary: {
-      icon: 'border border-gray-200 bg-gray-100 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200',
+      icon: 'text-gray-700 dark:text-gray-300',
       button: 'primary' as const,
     },
   };
@@ -55,10 +55,8 @@ export function ConfirmDialog({
   return (
     <Dialog open={open} onClose={onClose} title={title}>
       <div className="space-y-4">
-        <div className="flex items-start gap-4">
-          <div className={`rounded-2xl p-3 ${styles.icon}`}>
-            <AlertTriangle size={24} />
-          </div>
+        <div className="flex items-start gap-3">
+          <AlertTriangle size={22} className={`mt-0.5 shrink-0 ${styles.icon}`} />
           <div className="flex-1">
             <p className="leading-7 text-gray-600 dark:text-gray-300">{message}</p>
           </div>

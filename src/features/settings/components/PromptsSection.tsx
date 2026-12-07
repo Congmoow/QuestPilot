@@ -73,10 +73,11 @@ const PromptsSection = ({ embedded = false }: { embedded?: boolean }) => {
         </div>
       ) : (
         <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex items-start gap-4">
-            <div className="ui-icon-tile size-11">
-              <DuotoneChatText size={22} />
-            </div>
+          <div className="flex items-start gap-3">
+            <DuotoneChatText
+              size={22}
+              className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400"
+            />
             <div>
               <h2 className="text-base font-bold text-gray-900 dark:text-white">AI Prompt 管理</h2>
               <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">

@@ -304,12 +304,12 @@ export function EmptyState({
       )}
     >
       {bareIcon ? (
-        <div className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-gray-200/90 bg-white text-gray-700 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-300">
-          <Icon size={34} />
+        <div className="mb-3.5 inline-flex items-center justify-center text-gray-500 dark:text-gray-400">
+          <Icon size={36} />
         </div>
       ) : (
-        <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-600 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-300">
-          <Icon size={26} strokeWidth={1.6} />
+        <div className="mb-3.5 inline-flex items-center justify-center text-gray-500 dark:text-gray-400">
+          <Icon size={28} strokeWidth={1.6} />
         </div>
       )}
       <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h3>

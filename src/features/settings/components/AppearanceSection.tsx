@@ -61,10 +61,11 @@ const AppearanceSection = ({ embedded = false }: { embedded?: boolean }) => {
         </div>
       ) : (
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-4">
-            <div className="ui-icon-tile size-11">
-              <DuotonePalette size={22} />
-            </div>
+          <div className="flex items-start gap-3">
+            <DuotonePalette
+              size={22}
+              className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400"
+            />
             <div>
               <h2 className="text-base font-bold text-gray-900 dark:text-white">外观</h2>
               <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">

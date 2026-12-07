@@ -237,8 +237,8 @@ export function AIChatWelcome({
   return (
     <div className="flex w-full max-w-[840px] flex-col items-center text-center">
       <div className="mb-7 flex flex-col items-center justify-center gap-3">
-        <div className="flex size-14 items-center justify-center rounded-2xl border border-gray-200/90 bg-surface text-gray-900 dark:border-gray-700/80 dark:bg-[#1c1c1c] dark:text-gray-100">
-          <AiProviderMonochromeIcon provider={provider} size={28} />
+        <div className="flex items-center justify-center text-gray-900 dark:text-gray-100">
+          <AiProviderMonochromeIcon provider={provider} size={34} />
         </div>
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-gray-100">
@@ -264,9 +264,10 @@ export function AIChatWelcome({
             const content = (
               <>
                 <div className="mb-3 flex items-center justify-between">
-                  <span className="inline-flex size-9 items-center justify-center rounded-lg border border-gray-200/90 bg-white text-gray-800 dark:border-[#2e2e2e] dark:bg-[#161616] dark:text-gray-200">
-                    <Icon size={19} />
-                  </span>
+                  <Icon
+                    size={20}
+                    className="shrink-0 text-gray-600 transition-colors group-hover:text-gray-900 dark:text-gray-400 dark:group-hover:text-gray-100"
+                  />
                   {clickable && (
                     <ArrowRight
                       size={14}

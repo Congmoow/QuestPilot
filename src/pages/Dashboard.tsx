@@ -594,9 +594,11 @@ const Dashboard = () => {
                     onClick={() => navigate(`/question-preview?bankId=${bank.id}`)}
                     className="group flex w-full items-center gap-3 rounded-xl border border-gray-200/85 bg-white px-3 py-2.5 text-left transition-colors hover:border-gray-300 hover:bg-gray-50/70 dark:border-[#292929] dark:bg-[#161616] dark:hover:border-[#3d3d3d] dark:hover:bg-[#202020]"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-200/80 bg-surface text-gray-700 dark:border-[#292929] dark:bg-[#1c1c1c] dark:text-gray-300">
-                      <BankGlyphIcon bankId={bank.id} size={16} />
-                    </span>
+                    <BankGlyphIcon
+                      bankId={bank.id}
+                      size={18}
+                      className="shrink-0 text-gray-500 transition-colors group-hover:text-gray-800 dark:text-gray-400 dark:group-hover:text-gray-200"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold text-gray-900 dark:text-gray-100">
                         {bank.name}

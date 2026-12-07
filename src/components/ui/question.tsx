@@ -55,10 +55,12 @@ export function QuestionBankCard({
         }
       }}
     >
-      <div className="flex items-start gap-3.5 px-5 pt-5">
-        <div className="ui-icon-tile size-11 shrink-0">
-          <BankGlyphIcon bankId={bank.id} size={22} />
-        </div>
+      <div className="flex items-start gap-3 px-5 pt-5">
+        <BankGlyphIcon
+          bankId={bank.id}
+          size={20}
+          className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400"
+        />
         <div className="min-w-0 flex-1">
           <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-gray-900 dark:text-gray-100">
             {bank.name}
@@ -117,10 +119,12 @@ export function PracticeCard({
       padding="p-0"
       onClick={onSelect}
     >
-      <div className="flex flex-1 items-start gap-3.5 px-5 pt-5">
-        <div className="ui-icon-tile size-11 shrink-0">
-          <BankGlyphIcon bankId={bank.id} size={22} />
-        </div>
+      <div className="flex flex-1 items-start gap-3 px-5 pt-5">
+        <BankGlyphIcon
+          bankId={bank.id}
+          size={20}
+          className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400"
+        />
         <div className="min-w-0 flex-1">
           <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-gray-900 dark:text-gray-100">
             {bank.name}
@@ -275,8 +279,8 @@ export function ResultSummary({
   return (
     <SurfaceCard className="mx-auto max-w-2xl text-center" padding="p-8">
       {Icon && (
-        <div className="ui-icon-tile mx-auto mb-5 size-16">
-          <Icon size={32} />
+        <div className="mx-auto mb-4 flex justify-center text-gray-700 dark:text-gray-300">
+          <Icon size={36} />
         </div>
       )}
       <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{title}</h2>

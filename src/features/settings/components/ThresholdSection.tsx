@@ -17,10 +17,11 @@ const ThresholdSection = ({ embedded = false }: { embedded?: boolean }) => {
           错题本会记录练习中答错的题目。答对次数达到阈值后，该题会自动从错题本移除。
         </p>
       ) : (
-        <div className="mb-4 flex items-start gap-4">
-          <div className="ui-icon-tile size-11">
-            <DuotoneBookBookmark size={22} />
-          </div>
+        <div className="mb-4 flex items-start gap-3">
+          <DuotoneBookBookmark
+            size={22}
+            className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400"
+          />
           <div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">错题本设置</h2>
             <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">

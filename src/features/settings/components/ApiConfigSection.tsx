@@ -53,10 +53,8 @@ const ApiConfigSection = ({ embedded = false }: { embedded?: boolean }) => {
         </div>
       ) : (
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-4">
-            <div className="ui-icon-tile size-11">
-              <DuotoneKey size={22} />
-            </div>
+          <div className="flex items-start gap-3">
+            <DuotoneKey size={22} className="mt-0.5 shrink-0 text-gray-600 dark:text-gray-400" />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">AI API 配置</h2>

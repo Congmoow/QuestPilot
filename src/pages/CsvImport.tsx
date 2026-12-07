@@ -106,9 +106,10 @@ const CsvImport = () => {
                 : 'border-gray-300 bg-white hover:border-gray-900 hover:bg-gray-50/80 dark:border-[#363636] dark:bg-[#161616] dark:hover:border-gray-400 dark:hover:bg-[#202020]',
             )}
           >
-            <div className="ui-icon-tile mb-4 size-14">
-              <DuotoneUploadSimple size={26} />
-            </div>
+            <DuotoneUploadSimple
+              size={30}
+              className="mb-3 text-gray-500 transition-colors group-hover:text-gray-800 dark:text-gray-400 dark:group-hover:text-gray-200"
+            />
             <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
               {draggingCsv ? '松开即可载入 CSV 文件' : '点击选择 CSV 文件'}
             </h3>
@@ -119,9 +120,7 @@ const CsvImport = () => {
         ) : (
           <div className="space-y-5">
             <div className="flex items-center gap-4 rounded-2xl border border-green-100 bg-green-50/60 p-4 dark:border-green-900/30 dark:bg-green-900/15">
-              <div className="ui-icon-tile size-11 bg-white text-success shadow-sm dark:bg-gray-800">
-                <FileText size={22} />
-              </div>
+              <FileText size={22} className="shrink-0 text-success" />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold text-gray-900 dark:text-gray-100">{file.name}</p>
                 <p className="text-sm text-gray-500 dark:text-gray-400">已选择文件</p>

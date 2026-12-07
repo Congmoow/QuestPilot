@@ -32,13 +32,13 @@ export function StatCard({
             {value}
           </p>
         </div>
-        <div className="ui-icon-tile size-9 shrink-0 rounded-lg">
+        <span className="shrink-0 pt-0.5 text-gray-500 transition-colors group-hover:text-gray-800 dark:text-gray-400 dark:group-hover:text-gray-200">
           {CustomIcon ? (
-            <CustomIcon size={18} />
+            <CustomIcon size={20} />
           ) : (
-            <DashboardStatIcon index={iconIndex} size={18} />
+            <DashboardStatIcon index={iconIndex} size={20} />
           )}
-        </div>
+        </span>
       </div>
       {trend && (
         <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-medium text-gray-500 dark:text-gray-400">

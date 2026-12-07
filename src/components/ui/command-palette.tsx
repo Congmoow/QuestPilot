@@ -175,9 +175,7 @@ export function CommandPalette({ open, onClose, onOpenSettings }: CommandPalette
                         'dark:aria-selected:bg-gray-800 dark:aria-selected:text-gray-100',
                       )}
                     >
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
-                        <Icon size={17} />
-                      </div>
+                      <Icon size={18} className="shrink-0 text-gray-600 dark:text-gray-400" />
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-gray-900 dark:text-white">{item.label}</p>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
