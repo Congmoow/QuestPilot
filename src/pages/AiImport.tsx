@@ -238,7 +238,7 @@ const AiImport = () => {
               value={currentInput}
               onChange={(e) => handleEditorChange(e.target.value)}
               placeholder={currentPlaceholder}
-              showLineNumbers={mode !== 'ai'}
+              monospace={mode !== 'ai'}
               headerExtra={
                 mode === 'toml' ? (
                   <ActionButton

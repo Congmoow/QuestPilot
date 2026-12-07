@@ -21,7 +21,8 @@ export function JsonEditorPanel({
   title = '输入 JSON 数据',
   supportText,
   headerExtra,
-  showLineNumbers = true,
+  showLineNumbers = false,
+  monospace = false,
   className,
 }: {
   value: string;
@@ -31,9 +32,12 @@ export function JsonEditorPanel({
   supportText?: ReactNode;
   headerExtra?: ReactNode;
   showLineNumbers?: boolean;
+  monospace?: boolean;
   className?: string;
 }) {
-  const lineCount = Math.max(18, String(value || placeholder || '').split('\n').length);
+  const lineCount = showLineNumbers
+    ? Math.max(18, String(value || placeholder || '').split('\n').length)
+    : 0;
   const lineNumbersRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -45,7 +49,7 @@ export function JsonEditorPanel({
 
   return (
     <SurfaceCard className={cn('overflow-hidden', className)} padding="p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/80 px-5 py-3.5 dark:border-gray-800">
+      <div className="flex min-h-[66px] flex-wrap items-center justify-between gap-2 border-b border-gray-200/80 px-5 py-3.5 dark:border-gray-800">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
           {supportText && (
@@ -57,7 +61,8 @@ export function JsonEditorPanel({
       <div
         className={cn(
           'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#131313] xl:h-[430px]',
-          showLineNumbers ? 'grid-cols-[48px_1fr] font-mono' : 'grid-cols-1 font-sans',
+          showLineNumbers ? 'grid-cols-[48px_1fr]' : 'grid-cols-1',
+          monospace || showLineNumbers ? 'font-mono' : 'font-sans',
         )}
       >
         {showLineNumbers && (
@@ -73,14 +78,14 @@ export function JsonEditorPanel({
         )}
         <textarea
           ref={textareaRef}
-          onScroll={handleScroll}
+          onScroll={showLineNumbers ? handleScroll : undefined}
           value={value}
           onChange={onChange}
           placeholder={placeholder}
           spellCheck={false}
           wrap={showLineNumbers ? 'off' : 'soft'}
           className={cn(
-            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-4 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100',
+            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-4 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500',
             showLineNumbers && 'whitespace-pre',
           )}
         />
