@@ -211,7 +211,7 @@ const ManualEntry = () => {
                         'flex cursor-pointer items-center gap-3 rounded-control border p-3.5 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-gray-400/40',
                         formData.answer === val
                           ? 'border-gray-900 bg-gray-100 text-gray-900 dark:border-gray-200 dark:bg-gray-800 dark:text-gray-100'
-                          : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-300 dark:hover:bg-gray-800/60',
+                          : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-300 dark:hover:bg-gray-800/60',
                       )}
                     >
                       <span

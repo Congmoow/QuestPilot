@@ -60,8 +60,8 @@ const AppearanceSection = () => {
               className={cn(
                 'flex items-center gap-3 rounded-card border p-3.5 text-left transition-colors',
                 active
-                  ? 'border-gray-900 bg-white text-gray-900 dark:border-gray-200 dark:bg-[#141417] dark:text-gray-100'
-                  : 'border-gray-200/90 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50/70 dark:border-[#27272d] dark:bg-[#141417] dark:text-gray-300 dark:hover:border-gray-600 dark:hover:bg-[#1d1d22]',
+                  ? 'border-gray-900 bg-white text-gray-900 dark:border-gray-200 dark:bg-[#161616] dark:text-gray-100'
+                  : 'border-gray-200/90 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50/70 dark:border-[#292929] dark:bg-[#161616] dark:text-gray-300 dark:hover:border-gray-600 dark:hover:bg-[#202020]',
               )}
             >
               <div

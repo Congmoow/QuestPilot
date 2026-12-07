@@ -153,7 +153,7 @@ const AiChat = () => {
               <button
                 type="button"
                 onClick={newChat}
-                className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
+                className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161616] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
               >
                 <MessageSquarePlus size={14} strokeWidth={1.7} />
                 新对话
@@ -274,7 +274,7 @@ const AiChat = () => {
             type="button"
             onClick={() => scrollToBottom('smooth')}
             aria-label="滚动到底部"
-            className="absolute bottom-28 right-8 z-20 inline-flex size-8 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-600 shadow-card backdrop-blur transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619]/95 dark:text-gray-300 dark:hover:bg-gray-800"
+            className="absolute bottom-28 right-8 z-20 inline-flex size-8 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-600 shadow-card backdrop-blur transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161616]/95 dark:text-gray-300 dark:hover:bg-gray-800"
           >
             <ArrowDown size={15} />
           </button>

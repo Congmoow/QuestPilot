@@ -38,7 +38,7 @@ const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 z-50 flex flex-col border-gray-200 bg-white shadow-popover dark:border-gray-800 dark:bg-[#161619]',
+        'fixed inset-y-0 z-50 flex flex-col border-gray-200 bg-white shadow-popover dark:border-gray-800 dark:bg-[#161616]',
         side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
         width,
         'data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right',

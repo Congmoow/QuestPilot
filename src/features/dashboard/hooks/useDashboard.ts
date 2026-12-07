@@ -6,8 +6,8 @@ import { useQuestionBanks } from '../../../contexts/QuestionBankContext';
 import { queryKeys } from '../../../api/queryKeys';
 
 export const TYPE_ORDER = ['single', 'multiple', 'boolean', 'fill', 'short'];
-export const TYPE_COLORS = ['#18181B', '#52525B', '#71717A', '#A1A1AA', '#D4D4D8'];
-export const TYPE_COLORS_DARK = ['#F4F4F5', '#D4D4D8', '#A1A1AA', '#71717A', '#52525B'];
+export const TYPE_COLORS = ['#171717', '#525252', '#737373', '#A3A3A3', '#D4D4D4'];
+export const TYPE_COLORS_DARK = ['#F5F5F5', '#D4D4D4', '#A3A3A3', '#737373', '#525252'];
 
 const normalizeDateString = (value: unknown): string => {
   if (!value) return '';

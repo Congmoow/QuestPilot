@@ -252,7 +252,7 @@ const AiImport = () => {
               }
               className={
                 draggingOverEditor
-                  ? 'ring-2 ring-gray-900/40 ring-offset-2 ring-offset-white dark:ring-gray-200/40 dark:ring-offset-[#0c0c0e]'
+                  ? 'ring-2 ring-gray-900/40 ring-offset-2 ring-offset-white dark:ring-gray-200/40 dark:ring-offset-[#161616]'
                   : undefined
               }
             />

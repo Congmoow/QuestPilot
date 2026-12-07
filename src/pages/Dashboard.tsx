@@ -123,13 +123,13 @@ const Dashboard = () => {
     chartData.length > 0 ? chartData : [{ name: '暂无数据', value: 1, type: 'empty' }];
   const currentTotalQuestions = typeDistribution.reduce((sum, item) => sum + item.count, 0);
 
-  const gridColor = isDark ? '#27272A' : '#E4E4E7';
-  const tickColor = isDark ? '#A1A1AA' : '#71717A';
-  const cursorColor = isDark ? '#52525B' : '#D4D4D8';
-  const lineStroke = isDark ? '#F4F4F5' : '#18181B';
-  const dotFill = isDark ? '#141417' : '#FFFFFF';
-  const pieStroke = isDark ? '#1A1A1F' : '#FAFAFA';
-  const emptyPieFill = isDark ? '#27272A' : '#E4E4E7';
+  const gridColor = isDark ? '#292929' : '#E5E5E5';
+  const tickColor = isDark ? '#A3A3A3' : '#737373';
+  const cursorColor = isDark ? '#525252' : '#D4D4D4';
+  const lineStroke = isDark ? '#F5F5F5' : '#171717';
+  const dotFill = isDark ? '#161616' : '#FFFFFF';
+  const pieStroke = isDark ? '#1C1C1C' : '#FAFAFA';
+  const emptyPieFill = isDark ? '#292929' : '#E5E5E5';
   const pieColors = isDark ? TYPE_COLORS_DARK : TYPE_COLORS;
 
   const todayText = new Date()
@@ -170,7 +170,7 @@ const Dashboard = () => {
         title="数据看板"
         subtitle="欢迎回来，查看今日题库概览"
         actions={
-          <div className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200/90 bg-surface px-3.5 text-xs font-medium text-gray-600 dark:border-[#27272d] dark:bg-[#1a1a1f] dark:text-gray-300">
+          <div className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200/90 bg-surface px-3.5 text-xs font-medium text-gray-600 dark:border-[#292929] dark:bg-[#1c1c1c] dark:text-gray-300">
             <CalendarDays
               size={15}
               strokeWidth={1.7}
@@ -349,7 +349,7 @@ const Dashboard = () => {
                   return (
                     <div
                       key={type}
-                      className="flex items-center gap-3 rounded-xl border border-gray-200/80 bg-white p-3 dark:border-[#27272d] dark:bg-[#141417]"
+                      className="flex items-center gap-3 rounded-xl border border-gray-200/80 bg-white p-3 dark:border-[#292929] dark:bg-[#161616]"
                     >
                       <span
                         className="size-2.5 shrink-0 rounded-full"
@@ -399,7 +399,7 @@ const Dashboard = () => {
               formatTime={formatOperationTime}
             />
           </div>
-          <div className="mt-4 rounded-control border border-gray-200/80 bg-white px-3.5 py-2.5 text-xs text-gray-600 dark:border-[#27272d] dark:bg-[#141417] dark:text-gray-300">
+          <div className="mt-4 rounded-control border border-gray-200/80 bg-white px-3.5 py-2.5 text-xs text-gray-600 dark:border-[#292929] dark:bg-[#161616] dark:text-gray-300">
             <div className="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-200">
               <Clock size={14} strokeWidth={1.7} />
               已显示最新 {operationLogs.length} 条记录

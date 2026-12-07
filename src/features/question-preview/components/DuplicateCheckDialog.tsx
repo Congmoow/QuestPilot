@@ -223,7 +223,7 @@ ${listText}
               <button
                 type="button"
                 onClick={() => void handleExactCheck()}
-                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
+                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
               >
                 <ScanSearch
                   className="size-6 text-gray-800 dark:text-gray-200"
@@ -238,7 +238,7 @@ ${listText}
               <button
                 type="button"
                 onClick={() => void handleAiCheck()}
-                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
+                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
               >
                 <Bot className="size-6 text-gray-800 dark:text-gray-200" strokeWidth={1.65} />
                 <span className="font-semibold text-gray-900 dark:text-gray-100">AI 模糊查重</span>

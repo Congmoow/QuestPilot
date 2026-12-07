@@ -134,7 +134,7 @@ export function PracticeCard({
         <button
           type="button"
           onClick={onStart}
-          className="flex w-full items-center justify-between gap-3 rounded-control border border-gray-200/90 bg-white px-3.5 py-2 text-left text-xs font-semibold text-gray-800 transition-colors hover:border-gray-900 hover:bg-gray-900 hover:text-white dark:border-[#2c2c34] dark:bg-[#141417] dark:text-gray-100 dark:hover:border-gray-100 dark:hover:bg-gray-100 dark:hover:text-gray-900"
+          className="flex w-full items-center justify-between gap-3 rounded-control border border-gray-200/90 bg-white px-3.5 py-2 text-left text-xs font-semibold text-gray-800 transition-colors hover:border-gray-900 hover:bg-gray-900 hover:text-white dark:border-[#2e2e2e] dark:bg-[#161616] dark:text-gray-100 dark:hover:border-gray-100 dark:hover:bg-gray-100 dark:hover:text-gray-900"
         >
           <span>开始练习</span>
           <ArrowRight size={15} strokeWidth={1.8} />
@@ -234,7 +234,7 @@ export function AnswerOptionCard({
 }) {
   const stateClass = {
     default:
-      'border-gray-200 bg-white text-gray-800 hover:border-gray-400 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800/70',
+      'border-gray-200 bg-white text-gray-800 hover:border-gray-400 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800/70',
     selected:
       'border-gray-900 bg-gray-100 text-gray-900 dark:border-gray-200 dark:bg-gray-800 dark:text-white',
     correct:

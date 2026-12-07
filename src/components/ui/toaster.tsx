@@ -40,11 +40,11 @@ export function Toaster() {
       toastOptions={{
         classNames: {
           toast:
-            'font-sans text-xs rounded-card border border-gray-200 bg-white text-gray-900 shadow-popover dark:border-gray-800 dark:bg-[#161619] dark:text-gray-100',
+            'font-sans text-xs rounded-card border border-gray-200 bg-white text-gray-900 shadow-popover dark:border-gray-800 dark:bg-[#161616] dark:text-gray-100',
           title: 'font-semibold text-gray-900 dark:text-gray-100',
           description: 'text-gray-500 dark:text-gray-400',
           success:
-            'border-gray-200 bg-white text-gray-900 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-100',
+            'border-gray-200 bg-white text-gray-900 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-100',
           warning:
             'border-amber-200/80 bg-amber-50/90 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-200',
           error:

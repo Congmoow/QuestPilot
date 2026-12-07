@@ -24,7 +24,7 @@ const PromptSelector = ({
     <button
       type="button"
       onClick={onToggle}
-      className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
+      className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161616] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
     >
       <span className="max-w-[160px] truncate">{selectedPrompt?.name || '默认提示词'}</span>
       <ChevronDown
@@ -33,7 +33,7 @@ const PromptSelector = ({
       />
     </button>
     {showDropdown && (
-      <div className="absolute right-0 z-30 mt-2 max-h-72 w-60 overflow-y-auto rounded-card border border-gray-200 bg-white p-1.5 shadow-popover dark:border-gray-800 dark:bg-[#161619]">
+      <div className="absolute right-0 z-30 mt-2 max-h-72 w-60 overflow-y-auto rounded-card border border-gray-200 bg-white p-1.5 shadow-popover dark:border-gray-800 dark:bg-[#161616]">
         {prompts.length === 0 ? (
           <div className="px-3 py-4 text-center text-xs text-gray-400">暂无自定义提示词</div>
         ) : (

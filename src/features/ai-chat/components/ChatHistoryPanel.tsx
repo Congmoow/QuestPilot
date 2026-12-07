@@ -59,7 +59,7 @@ const ChatHistoryPanel = ({
       <button
         type="button"
         onClick={onToggle}
-        className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
+        className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200 bg-white px-3.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161616] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
       >
         <History size={15} />
         历史记录
@@ -70,7 +70,7 @@ const ChatHistoryPanel = ({
         )}
       </button>
       {show && (
-        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-card border border-gray-200 bg-white shadow-popover dark:border-gray-800 dark:bg-[#161619]">
+        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-card border border-gray-200 bg-white shadow-popover dark:border-gray-800 dark:bg-[#161616]">
           <div className="flex items-center justify-between border-b border-gray-200/80 p-3.5 dark:border-gray-800">
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">历史对话</span>
             <button

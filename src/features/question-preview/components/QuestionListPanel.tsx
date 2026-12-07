@@ -205,7 +205,7 @@ const QuestionListPanel = ({
           tooltip={false}
           onClick={handleBackToList}
         />
-        <span className="rounded-control border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-200">
+        <span className="rounded-control border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-200">
           {isFiltered ? `匹配 ${total} / 共 ${bankTotal} 题` : `${bankTotal} 题`}
         </span>
       </div>

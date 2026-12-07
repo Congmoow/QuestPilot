@@ -16,7 +16,7 @@ const buttonVariants = {
   primary:
     'bg-primary text-primary-foreground shadow-soft hover:bg-primary-hover active:bg-primary-active disabled:opacity-45',
   secondary:
-    'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161619] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-white',
+    'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-[#161616] dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-white',
   ghost:
     'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100',
   danger: 'bg-danger text-white hover:bg-red-700 disabled:opacity-45',
@@ -304,11 +304,11 @@ export function EmptyState({
       )}
     >
       {bareIcon ? (
-        <div className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-gray-200/90 bg-white text-gray-700 dark:border-gray-800 dark:bg-[#141417] dark:text-gray-300">
+        <div className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-gray-200/90 bg-white text-gray-700 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-300">
           <Icon size={34} />
         </div>
       ) : (
-        <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-600 dark:border-gray-800 dark:bg-[#141417] dark:text-gray-300">
+        <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-600 dark:border-gray-800 dark:bg-[#161616] dark:text-gray-300">
           <Icon size={26} strokeWidth={1.6} />
         </div>
       )}
@@ -343,7 +343,7 @@ export function SegmentedTabs<T extends string = string>({
   return (
     <div
       className={cn(
-        'inline-flex rounded-control border border-gray-200 bg-gray-50 p-1 dark:border-gray-800 dark:bg-[#111114]',
+        'inline-flex rounded-control border border-gray-200 bg-gray-50 p-1 dark:border-gray-800 dark:bg-[#121212]',
         className,
       )}
     >

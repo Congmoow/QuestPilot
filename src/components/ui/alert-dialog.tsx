@@ -33,7 +33,7 @@ const AlertDialogContent = React.forwardRef<
       ref={ref}
       className={cn(
         'fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2',
-        'rounded-card border border-gray-200 bg-white p-6 shadow-popover dark:border-gray-800 dark:bg-[#161619]',
+        'rounded-card border border-gray-200 bg-white p-6 shadow-popover dark:border-gray-800 dark:bg-[#161616]',
         'data-[state=open]:animate-slide-in-bottom data-[state=closed]:animate-fade-out',
         className,
       )}

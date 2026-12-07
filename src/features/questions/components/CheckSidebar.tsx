@@ -14,7 +14,7 @@ type CheckSidebarProps = {
 };
 
 const CheckRow = ({ done, label, detail }: { done: boolean; label: string; detail: string }) => (
-  <div className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/70 bg-surface px-3.5 py-2.5 dark:border-[#27272d] dark:bg-[#1a1a1f]">
+  <div className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/70 bg-surface px-3.5 py-2.5 dark:border-[#292929] dark:bg-[#1c1c1c]">
     <span className="flex items-center gap-2 text-gray-600 dark:text-gray-300">
       {done ? (
         <CheckCircle2 size={15} className="shrink-0 text-success" />
@@ -39,7 +39,7 @@ const CheckSidebar = ({
   optionCount,
   blankCount,
 }: CheckSidebarProps) => (
-  <aside className="space-y-4 rounded-card border border-gray-200/90 bg-white p-5 dark:border-[#27272d] dark:bg-[#141417]">
+  <aside className="space-y-4 rounded-card border border-gray-200/90 bg-white p-5 dark:border-[#292929] dark:bg-[#161616]">
     <div>
       <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">录入检查清单</h3>
       <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
