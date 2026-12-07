@@ -2,6 +2,13 @@ import React, { useState, useEffect, useCallback, useRef, type FC } from 'react'
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '../lib/utils';
+import {
+  applyAppearancePreferences,
+  DEFAULT_APPEARANCE_PREFERENCES,
+  loadAppearancePreferences,
+  saveAppearancePreferences,
+  type AppearancePreferences,
+} from '../lib/appearance';
 import { getTheme, setTheme as setThemeApi } from '../api';
 import {
   SidebarAiChatIcon,
@@ -13,6 +20,7 @@ import {
   SidebarWrongBookIcon,
 } from './SidebarIcons';
 import { CommandPalette } from './ui';
+import SettingsDialog, { type SettingsTabId } from '../features/settings/components/SettingsDialog';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -20,12 +28,20 @@ type ThemeContextValue = {
   theme: Theme;
   resolvedTheme: 'light' | 'dark';
   setTheme: (t: Theme) => void;
+  appearance: AppearancePreferences;
+  updateAppearance: (patch: Partial<AppearancePreferences>) => void;
+  resetAppearance: () => void;
+  openSettings: (tab?: SettingsTabId) => void;
 };
 
 export const ThemeContext = React.createContext<ThemeContextValue>({
   theme: 'system',
   resolvedTheme: 'light',
   setTheme: () => {},
+  appearance: DEFAULT_APPEARANCE_PREFERENCES,
+  updateAppearance: () => {},
+  resetAppearance: () => {},
+  openSettings: () => {},
 });
 
 const SIDEBAR_COLLAPSE_WIDTH = 1040;
@@ -39,12 +55,22 @@ const Layout: FC = () => {
     typeof window !== 'undefined' ? window.innerWidth < SIDEBAR_COLLAPSE_WIDTH : false,
   );
   const [theme, setThemeState] = useState<Theme>('system');
+  const [appearance, setAppearance] = useState<AppearancePreferences>(() =>
+    loadAppearancePreferences(),
+  );
   const [systemDark, setSystemDark] = useState(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
       : false,
   );
   const [commandOpen, setCommandOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('appearance');
+
+  const openSettings = useCallback((tab: SettingsTabId = 'appearance') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   // 仅在跨越断点宽度时自动调整侧边栏，避免拖拽窗口高度或微调时覆盖用户的手动折叠状态
   useEffect(() => {
@@ -92,6 +118,23 @@ const Layout: FC = () => {
     }
   }, []);
 
+  const updateAppearance = useCallback((patch: Partial<AppearancePreferences>) => {
+    setAppearance((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppearancePreferences(next);
+      return next;
+    });
+  }, []);
+
+  const resetAppearance = useCallback(() => {
+    setAppearance(DEFAULT_APPEARANCE_PREFERENCES);
+    saveAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);
+  }, []);
+
+  useEffect(() => {
+    applyAppearancePreferences(appearance);
+  }, [appearance]);
+
   // 监听系统主题变化并同步 html.dark class
   useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -138,9 +181,31 @@ const Layout: FC = () => {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const isSettingsHighlighted = settingsOpen || location.pathname === '/settings';
+
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
-      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
+    <ThemeContext.Provider
+      value={{
+        theme,
+        resolvedTheme,
+        setTheme,
+        appearance,
+        updateAppearance,
+        resetAppearance,
+        openSettings,
+      }}
+    >
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onOpenSettings={() => openSettings('appearance')}
+      />
+      <SettingsDialog
+        open={settingsOpen}
+        activeTab={settingsTab}
+        onTabChange={setSettingsTab}
+        onClose={() => setSettingsOpen(false)}
+      />
       <div className="app-canvas flex h-full overflow-hidden">
         <aside
           style={{ width: isSidebarOpen ? 228 : 68 }}
@@ -217,18 +282,18 @@ const Layout: FC = () => {
           </nav>
 
           <div className="border-t border-black/[0.06] p-2.5 pb-3 dark:border-white/[0.06]">
-            <NavLink
-              to="/settings"
+            <button
+              type="button"
+              onClick={() => openSettings('appearance')}
               aria-label="系统设置"
-              className={({ isActive }) =>
-                cn(
-                  'group relative flex h-9 items-center gap-2.5 rounded-lg border px-3 text-[13px] transition-colors duration-150',
-                  isActive
-                    ? 'border-[#dedede] bg-[#eaeaea] font-medium text-gray-900 dark:border-[#323232] dark:bg-[#242424] dark:text-gray-100'
-                    : 'border-transparent font-medium text-gray-600 hover:bg-black/[0.04] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-100',
-                  !isSidebarOpen && 'justify-center px-0',
-                )
-              }
+              aria-expanded={isSettingsHighlighted}
+              className={cn(
+                'group relative flex h-9 w-full items-center gap-2.5 rounded-lg border px-3 text-[13px] transition-colors duration-150',
+                isSettingsHighlighted
+                  ? 'border-[#dedede] bg-[#eaeaea] font-medium text-gray-900 dark:border-[#323232] dark:bg-[#242424] dark:text-gray-100'
+                  : 'border-transparent font-medium text-gray-600 hover:bg-black/[0.04] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-100',
+                !isSidebarOpen && 'justify-center px-0',
+              )}
             >
               <SidebarSettingsIcon size={19} className="shrink-0" />
               {isSidebarOpen && <span className="whitespace-nowrap">系统设置</span>}
@@ -237,7 +302,7 @@ const Layout: FC = () => {
                   系统设置
                 </span>
               )}
-            </NavLink>
+            </button>
           </div>
         </aside>
 

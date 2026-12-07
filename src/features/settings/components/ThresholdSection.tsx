@@ -2,7 +2,7 @@ import { DuotoneBookBookmark } from '../../../components/MinimalIcons';
 import { ActionButton, Field, SurfaceCard, TextInput } from '../../../components/ui';
 import { useWrongBookThreshold } from '../hooks/useWrongBookThreshold';
 
-const ThresholdSection = () => {
+const ThresholdSection = ({ embedded = false }: { embedded?: boolean }) => {
   const {
     wrongBookThreshold,
     setWrongBookThreshold,
@@ -10,19 +10,25 @@ const ThresholdSection = () => {
     handleSaveWrongBookThreshold,
   } = useWrongBookThreshold();
 
-  return (
-    <SurfaceCard padding="p-6">
-      <div className="mb-4 flex items-start gap-4">
-        <div className="ui-icon-tile size-11">
-          <DuotoneBookBookmark size={22} />
+  const body = (
+    <>
+      {embedded ? (
+        <p className="mb-4 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          错题本会记录练习中答错的题目。答对次数达到阈值后，该题会自动从错题本移除。
+        </p>
+      ) : (
+        <div className="mb-4 flex items-start gap-4">
+          <div className="ui-icon-tile size-11">
+            <DuotoneBookBookmark size={22} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">错题本设置</h2>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">
+              错题本会记录练习中答错的题目。答对次数达到阈值后，该题会自动从错题本移除。
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-base font-bold text-gray-900 dark:text-white">错题本设置</h2>
-          <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">
-            错题本会记录练习中答错的题目。答对次数达到阈值后，该题会自动从错题本移除。
-          </p>
-        </div>
-      </div>
+      )}
 
       <div className="flex max-w-xl flex-wrap items-end gap-3">
         <div className="min-w-[200px] flex-1">
@@ -46,8 +52,10 @@ const ThresholdSection = () => {
           保存设置
         </ActionButton>
       </div>
-    </SurfaceCard>
+    </>
   );
+
+  return embedded ? <div>{body}</div> : <SurfaceCard padding="p-6">{body}</SurfaceCard>;
 };
 
 export default ThresholdSection;

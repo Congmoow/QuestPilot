@@ -15,7 +15,7 @@ import {
 import { cn } from '../../../lib/utils';
 import { usePrompts } from '../hooks/usePrompts';
 
-const PromptsSection = () => {
+const PromptsSection = ({ embedded = false }: { embedded?: boolean }) => {
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
   const {
     prompts,
@@ -53,30 +53,48 @@ const PromptsSection = () => {
     });
   };
 
-  return (
-    <SurfaceCard padding="p-6">
-      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-11">
-            <DuotoneChatText size={22} />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">AI Prompt 管理</h2>
-            <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">
-              自定义 AI 问答的系统提示词，可以让 AI 扮演不同角色或专注于特定领域。
-            </p>
-          </div>
+  const body = (
+    <>
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+            自定义 AI 问答的系统提示词，可以让 AI 扮演不同角色或专注于特定领域。
+          </p>
+          <ActionButton
+            size="sm"
+            icon={Plus}
+            onClick={() => {
+              resetPromptForm();
+              setShowPromptForm(true);
+            }}
+          >
+            新建 Prompt
+          </ActionButton>
         </div>
-        <ActionButton
-          icon={Plus}
-          onClick={() => {
-            resetPromptForm();
-            setShowPromptForm(true);
-          }}
-        >
-          新建 Prompt
-        </ActionButton>
-      </div>
+      ) : (
+        <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="ui-icon-tile size-11">
+              <DuotoneChatText size={22} />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">AI Prompt 管理</h2>
+              <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">
+                自定义 AI 问答的系统提示词，可以让 AI 扮演不同角色或专注于特定领域。
+              </p>
+            </div>
+          </div>
+          <ActionButton
+            icon={Plus}
+            onClick={() => {
+              resetPromptForm();
+              setShowPromptForm(true);
+            }}
+          >
+            新建 Prompt
+          </ActionButton>
+        </div>
+      )}
 
       <Dialog
         open={showPromptForm}
@@ -214,8 +232,10 @@ const PromptsSection = () => {
         type="danger"
         loading={deletingPromptLoading}
       />
-    </SurfaceCard>
+    </>
   );
+
+  return embedded ? <div>{body}</div> : <SurfaceCard padding="p-6">{body}</SurfaceCard>;
 };
 
 export default PromptsSection;

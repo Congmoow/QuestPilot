@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useContext, useState } from 'react';
 import {
   ArrowDown,
   Check,
@@ -11,6 +10,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { ThemeContext } from '../components/Layout';
 import { AiChatFeatureIcon } from '../components/MinimalIcons';
 import {
   ActionButton,
@@ -64,7 +64,7 @@ const features: AIChatWelcomeFeature[] = [
 ];
 
 const AiChat = () => {
-  const navigate = useNavigate();
+  const { openSettings } = useContext(ThemeContext);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const {
     messages,
@@ -171,7 +171,7 @@ const AiChat = () => {
               size="sm"
               variant="secondary"
               icon={Settings}
-              onClick={() => navigate('/settings')}
+              onClick={() => openSettings('api')}
             >
               前往配置
             </ActionButton>

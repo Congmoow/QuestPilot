@@ -19,9 +19,9 @@ import {
 } from '../../../components/ui';
 import { useMigration } from '../hooks/useMigration';
 
-const MigrationSection = () => {
+const MigrationSection = ({ embedded = false }: { embedded?: boolean }) => {
   const [pendingReplacePath, setPendingReplacePath] = useState<string | null>(null);
-  const [manualExpanded, setManualExpanded] = useState(false);
+  const [manualExpanded, setManualExpanded] = useState(embedded);
 
   const {
     migrationStatus,
@@ -57,24 +57,16 @@ const MigrationSection = () => {
     <StatusBadge variant="muted">检测中</StatusBadge>
   );
 
-  return (
-    <SurfaceCard padding="p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-11">
-            <DuotoneDatabase size={22} />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Tauri 数据迁移</h2>
-              {statusBadge}
-            </div>
-            <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
+  const body = (
+    <>
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {statusBadge}
+            <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
               用于从旧版 Electron 数据库迁移历史题库；当新旧库同时存在数据时，可先备份再显式替换。
             </p>
           </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <ActionButton
             variant="secondary"
             size="sm"
@@ -85,18 +77,49 @@ const MigrationSection = () => {
           >
             刷新状态
           </ActionButton>
-          {!needsExplicitReset && !migrationResult && !migrationError && (
-            <ActionButton
-              variant="ghost"
-              size="sm"
-              icon={isExpanded ? ChevronUp : ChevronDown}
-              onClick={() => setManualExpanded((prev) => !prev)}
-            >
-              {isExpanded ? '收起' : '展开详情'}
-            </ActionButton>
-          )}
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="ui-icon-tile size-11">
+              <DuotoneDatabase size={22} />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">
+                  Tauri 数据迁移
+                </h2>
+                {statusBadge}
+              </div>
+              <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
+                用于从旧版 Electron 数据库迁移历史题库；当新旧库同时存在数据时，可先备份再显式替换。
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              icon={RefreshCw}
+              onClick={loadMigrationStatus}
+              disabled={loadingMigrationStatus}
+              loading={loadingMigrationStatus}
+            >
+              刷新状态
+            </ActionButton>
+            {!needsExplicitReset && !migrationResult && !migrationError && (
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                icon={isExpanded ? ChevronUp : ChevronDown}
+                onClick={() => setManualExpanded((prev) => !prev)}
+              >
+                {isExpanded ? '收起' : '展开详情'}
+              </ActionButton>
+            )}
+          </div>
+        </div>
+      )}
 
       {isExpanded && (
         <div className="mt-4 space-y-4">
@@ -228,8 +251,10 @@ const MigrationSection = () => {
           )}
         </div>
       )}
-    </SurfaceCard>
+    </>
   );
+
+  return embedded ? <div>{body}</div> : <SurfaceCard padding="p-6">{body}</SurfaceCard>;
 };
 
 export default MigrationSection;

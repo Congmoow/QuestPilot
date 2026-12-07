@@ -12,7 +12,7 @@ import { cn } from '../../../lib/utils';
 import { useApiConfig } from '../hooks/useApiConfig';
 import { AI_PROVIDERS } from '../utils/providers';
 
-const ApiConfigSection = () => {
+const ApiConfigSection = ({ embedded = false }: { embedded?: boolean }) => {
   const {
     provider,
     apiKey,
@@ -37,29 +37,43 @@ const ApiConfigSection = () => {
 
   const canResetUrl = Boolean(currentProvider.url && apiUrl.trim() !== currentProvider.url);
 
-  return (
-    <SurfaceCard padding="p-6">
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-11">
-            <DuotoneKey size={22} />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">AI API 配置</h2>
-              {isDirty && (
-                <span className="rounded-chip border border-gray-300 bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                  有未保存更改
-                </span>
-              )}
+  const body = (
+    <>
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
+            支持 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱等主流 AI 服务，配置后可使用 AI
+            智能识别、查重和问答功能。
+          </p>
+          {isDirty && (
+            <span className="rounded-chip border border-gray-300 bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+              有未保存更改
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-4">
+            <div className="ui-icon-tile size-11">
+              <DuotoneKey size={22} />
             </div>
-            <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
-              支持 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱等主流 AI 服务，配置后可使用 AI
-              智能识别、查重和问答功能。
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">AI API 配置</h2>
+                {isDirty && (
+                  <span className="rounded-chip border border-gray-300 bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                    有未保存更改
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
+                支持 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱等主流 AI 服务，配置后可使用 AI
+                智能识别、查重和问答功能。
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="grid gap-4">
         <Field
@@ -196,11 +210,14 @@ const ApiConfigSection = () => {
           </ActionButton>
         </div>
         <p className="text-xs text-gray-400 dark:text-gray-500">
-          提示：「测试连接」仅用当前表单参数发起探测，不会覆盖已保存配置；验证通过后请点击「保存配置」。
+          提示：「测试连接」仅用当前表单参数发起探测，不会覆盖已保存配置；API Key
+          优先保存在系统密钥库中，不会上传到第三方服务器。
         </p>
       </div>
-    </SurfaceCard>
+    </>
   );
+
+  return embedded ? <div>{body}</div> : <SurfaceCard padding="p-6">{body}</SurfaceCard>;
 };
 
 export default ApiConfigSection;

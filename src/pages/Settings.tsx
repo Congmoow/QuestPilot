@@ -1,23 +1,41 @@
-import { PageHeader } from '../components/ui';
-import ApiConfigSection from '../features/settings/components/ApiConfigSection';
-import AppearanceSection from '../features/settings/components/AppearanceSection';
-import MigrationSection from '../features/settings/components/MigrationSection';
-import PromptsSection from '../features/settings/components/PromptsSection';
-import ThresholdSection from '../features/settings/components/ThresholdSection';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import SettingsDialog, { type SettingsTabId } from '../features/settings/components/SettingsDialog';
+import { useMigration } from '../features/settings/hooks/useMigration';
+import Dashboard from './Dashboard';
 
-const Settings = () => (
-  <div className="space-y-6">
-    <PageHeader title="系统设置" subtitle="配置外观主题、AI 服务与练习偏好" />
-    <AppearanceSection />
-    <ApiConfigSection />
-    <ThresholdSection />
-    <PromptsSection />
-    <MigrationSection />
-    <p className="text-xs text-gray-400 dark:text-gray-500">
-      说明：API Key
-      优先保存在系统密钥库中，并在本地数据库中保留回退存储，不会上传到任何第三方托管服务器。
-    </p>
-  </div>
-);
+/**
+ * 兼容直接访问 /#/settings 路由：
+ * 后台展示首页工作区，并以悬浮弹窗形式打开系统设置。
+ */
+const Settings = () => {
+  const navigate = useNavigate();
+  const { needsExplicitReset } = useMigration();
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('api');
+  const [userSelectedTab, setUserSelectedTab] = useState(false);
+
+  useEffect(() => {
+    if (!userSelectedTab && needsExplicitReset) {
+      setActiveTab('migration');
+    }
+  }, [needsExplicitReset, userSelectedTab]);
+
+  const handleTabChange = (tab: SettingsTabId) => {
+    setUserSelectedTab(true);
+    setActiveTab(tab);
+  };
+
+  return (
+    <>
+      <Dashboard />
+      <SettingsDialog
+        open
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        onClose={() => navigate('/dashboard', { replace: true })}
+      />
+    </>
+  );
+};
 
 export default Settings;

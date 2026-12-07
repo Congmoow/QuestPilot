@@ -19,6 +19,7 @@ import { cn } from '../../lib/utils';
 type CommandPaletteProps = {
   open: boolean;
   onClose: () => void;
+  onOpenSettings?: () => void;
 };
 
 const NAV_ITEMS = [
@@ -87,15 +88,19 @@ const NAV_ITEMS = [
   },
 ];
 
-export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, onClose, onOpenSettings }: CommandPaletteProps) {
   const navigate = useNavigate();
 
   const handleSelect = useCallback(
     (path: string) => {
-      navigate(path);
       onClose();
+      if (path === '/settings' && onOpenSettings) {
+        onOpenSettings();
+        return;
+      }
+      navigate(path);
     },
-    [navigate, onClose],
+    [navigate, onClose, onOpenSettings],
   );
 
   useEffect(() => {

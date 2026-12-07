@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ElementType } from 'react';
+import { useContext, useEffect, useRef, useState, type ElementType } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Code, File, FolderOpen, Save, Settings, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { ThemeContext } from '../components/Layout';
 import {
   DuotoneBracketsCurly,
   DuotoneFileText,
@@ -112,6 +113,7 @@ answer = "..."`;
 
 const AiImport = () => {
   const navigate = useNavigate();
+  const { openSettings } = useContext(ThemeContext);
   const editorRef = useRef<HTMLDivElement>(null);
   const [editingDraft, setEditingDraft] = useState<ParsedQuestionDraft | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
@@ -220,7 +222,7 @@ const AiImport = () => {
                 size="sm"
                 variant="secondary"
                 icon={Settings}
-                onClick={() => navigate('/settings')}
+                onClick={() => openSettings('api')}
               >
                 前往配置
               </ActionButton>

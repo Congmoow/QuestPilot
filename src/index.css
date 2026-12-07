@@ -63,6 +63,10 @@
     --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.45);
   }
 
+  html {
+    font-size: var(--app-root-font-size, 16px);
+  }
+
   html,
   body,
   #root {
@@ -72,7 +76,24 @@
   body {
     @apply text-gray-800 antialiased;
     font-variant-numeric: tabular-nums;
-    font-size: 14px;
+    font-size: 0.875rem;
+  }
+
+  html[data-font-family='serif'] body {
+    font-family: 'Georgia', 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  }
+
+  html[data-font-family='mono'] body {
+    font-family: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', 'Consolas', monospace;
+  }
+
+  html.reduce-motion *,
+  html.reduce-motion *::before,
+  html.reduce-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 
   .dark body {
@@ -170,7 +191,7 @@
 
   .ui-title {
     color: var(--color-text-main);
-    font-size: 18px;
+    font-size: 1.125rem;
     line-height: 1.35;
     font-weight: 600;
     letter-spacing: -0.015em;
@@ -179,7 +200,7 @@
 
   .ui-subtitle {
     color: var(--color-text-secondary);
-    font-size: 13px;
+    font-size: 0.8125rem;
     line-height: 1.5;
     text-wrap: pretty;
   }
