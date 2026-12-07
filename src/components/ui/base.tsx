@@ -76,7 +76,10 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={cn('flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between', className)}
+      className={cn(
+        'flex flex-col gap-4 border-b border-gray-200/80 pb-4 dark:border-gray-800/80 sm:flex-row sm:items-start sm:justify-between',
+        className,
+      )}
     >
       <div className="min-w-0">
         <h1 className="ui-title">{title}</h1>
@@ -99,7 +102,7 @@ export function PageHeaderNoTitle({
   return (
     <header
       className={cn(
-        'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-4 border-b border-gray-200/80 pb-4 dark:border-gray-800/80 sm:flex-row sm:items-center sm:justify-between',
         className,
       )}
     >
@@ -301,11 +304,11 @@ export function EmptyState({
       )}
     >
       {bareIcon ? (
-        <div className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-gray-200/90 bg-gray-50 text-gray-700 dark:border-gray-800 dark:bg-gray-800/70 dark:text-gray-300">
+        <div className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-gray-200/90 bg-white text-gray-700 dark:border-gray-800 dark:bg-[#141417] dark:text-gray-300">
           <Icon size={34} />
         </div>
       ) : (
-        <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-300">
+        <div className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-600 dark:border-gray-800 dark:bg-[#141417] dark:text-gray-300">
           <Icon size={26} strokeWidth={1.6} />
         </div>
       )}

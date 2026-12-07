@@ -56,14 +56,14 @@ export function JsonEditorPanel({
       </div>
       <div
         className={cn(
-          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#161619] xl:h-[430px]',
+          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#121215] xl:h-[430px]',
           showLineNumbers ? 'grid-cols-[48px_1fr] font-mono' : 'grid-cols-1 font-sans',
         )}
       >
         {showLineNumbers && (
           <div
             ref={lineNumbersRef}
-            className="select-none overflow-y-hidden border-r border-gray-200/80 bg-gray-50 px-3 py-4 text-right text-xs leading-7 text-gray-400 dark:border-gray-800 dark:bg-[#111114]"
+            className="select-none overflow-y-hidden border-r border-gray-200/80 bg-gray-50 px-3 py-4 text-right text-xs leading-7 text-gray-400 dark:border-gray-800 dark:bg-[#18181d]"
           >
             {Array.from({ length: lineCount }).map((_, i) => (
               <div key={i}>{i + 1}</div>
@@ -232,7 +232,7 @@ export function AIChatWelcome({
   return (
     <div className="flex w-full max-w-[840px] flex-col items-center text-center">
       <div className="mb-7 flex flex-col items-center justify-center gap-3">
-        <div className="flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100">
+        <div className="flex size-14 items-center justify-center rounded-2xl border border-gray-200/90 bg-surface text-gray-900 dark:border-gray-700/80 dark:bg-[#1a1a1f] dark:text-gray-100">
           <AiProviderMonochromeIcon provider={provider} size={28} />
         </div>
         <div>
@@ -251,15 +251,15 @@ export function AIChatWelcome({
             const Icon = feature.icon || Sparkles;
             const clickable = Boolean(onFeatureClick);
             const cardClassName = cn(
-              'group relative flex flex-col rounded-card border border-gray-200/90 bg-white p-4 text-left transition-colors duration-150 dark:border-gray-800 dark:bg-[#161619]',
+              'group relative flex flex-col rounded-card border border-gray-200/90 bg-surface p-4 text-left transition-colors duration-150 dark:border-[#27272d] dark:bg-[#1a1a1f]',
               clickable &&
-                'cursor-pointer hover:border-gray-400 hover:bg-gray-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/40 dark:hover:border-gray-600 dark:hover:bg-gray-800/60',
+                'cursor-pointer hover:border-gray-300 hover:bg-gray-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/40 dark:hover:border-[#3c3c45] dark:hover:bg-[#222228]',
             );
 
             const content = (
               <>
                 <div className="mb-3 flex items-center justify-between">
-                  <span className="inline-flex size-9 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                  <span className="inline-flex size-9 items-center justify-center rounded-lg border border-gray-200/90 bg-white text-gray-800 dark:border-[#2c2c34] dark:bg-[#141417] dark:text-gray-200">
                     <Icon size={19} />
                   </span>
                   {clickable && (
@@ -334,7 +334,7 @@ export function ChatMessageBubble({
             'min-w-0 max-w-full break-words rounded-2xl px-4 py-3 text-sm leading-7',
             isUser
               ? 'rounded-tr-sm bg-primary text-primary-foreground'
-              : 'rounded-tl-sm border border-gray-200/90 bg-white text-gray-800 dark:border-gray-800 dark:bg-[#161619] dark:text-gray-100',
+              : 'rounded-tl-sm border border-gray-200/90 bg-surface text-gray-800 dark:border-[#27272d] dark:bg-[#1a1a1f] dark:text-gray-100',
           )}
         >
           {children}
@@ -375,7 +375,7 @@ export function ChatComposer({
   }, [value, resolvedRef]);
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-colors focus-within:border-gray-400 dark:border-gray-700 dark:bg-[#161619] dark:focus-within:border-gray-500">
+    <div className="rounded-2xl border border-gray-200/90 bg-white p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] transition-colors focus-within:border-gray-400 dark:border-[#2d2d35] dark:bg-[#1a1a1f] dark:focus-within:border-gray-500">
       <textarea
         ref={resolvedRef}
         value={value}

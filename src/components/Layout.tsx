@@ -149,22 +149,22 @@ const Layout: FC = () => {
       <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
       <div className="app-canvas flex h-full overflow-hidden">
         <aside
-          style={{ width: isSidebarOpen ? 236 : 68 }}
-          className="relative z-20 flex shrink-0 flex-col overflow-visible border-r border-gray-200/90 bg-white transition-[width] duration-200 dark:border-gray-800 dark:bg-[#111114]"
+          style={{ width: isSidebarOpen ? 228 : 64 }}
+          className="relative z-20 flex shrink-0 flex-col overflow-visible bg-transparent transition-[width] duration-200"
         >
-          <div className={cn('px-3 pt-3.5', !isSidebarOpen && 'flex justify-center px-2')}>
+          <div className={cn('px-3 pt-1.5', !isSidebarOpen && 'flex justify-center px-2')}>
             {isSidebarOpen ? (
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
-                className="flex h-9 w-full items-center justify-between gap-2 rounded-control border border-gray-200 bg-gray-50 px-3 text-xs font-medium text-gray-500 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-400 dark:hover:border-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+                className="flex h-9 w-full items-center justify-between gap-2 rounded-control border border-black/[0.08] bg-white/85 px-3 text-xs font-medium text-gray-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-black/[0.14] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#16161a] dark:text-gray-400 dark:hover:border-white/[0.14] dark:hover:bg-[#1d1d22] dark:hover:text-gray-100"
                 title="快速跳转页面 (Ctrl+K)"
               >
                 <span className="flex items-center gap-2 truncate">
                   <Search size={14} strokeWidth={1.7} className="shrink-0" />
                   快速导航...
                 </span>
-                <kbd className="rounded border border-gray-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500">
+                <kbd className="rounded border border-gray-200/90 bg-gray-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500">
                   Ctrl K
                 </kbd>
               </button>
@@ -174,14 +174,14 @@ const Layout: FC = () => {
                 onClick={() => setCommandOpen(true)}
                 aria-label="快速导航 (Ctrl+K)"
                 title="快速导航 (Ctrl+K)"
-                className="flex size-9 items-center justify-center rounded-control border border-gray-200 bg-gray-50 text-gray-500 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+                className="flex size-9 items-center justify-center rounded-control border border-black/[0.08] bg-white/85 text-gray-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-black/[0.14] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#16161a] dark:text-gray-400 dark:hover:bg-[#1d1d22] dark:hover:text-gray-100"
               >
                 <Search size={15} strokeWidth={1.7} />
               </button>
             )}
           </div>
 
-          <nav className="flex-1 space-y-1 px-2.5 py-3.5">
+          <nav className="flex-1 space-y-1 px-2.5 py-3">
             {navItems.map((item) => {
               const isMatchedSubroute = item.matchPaths?.includes(location.pathname) ?? false;
               return (
@@ -193,8 +193,8 @@ const Layout: FC = () => {
                     return cn(
                       'group relative flex h-10 items-center gap-2.5 rounded-control px-3 text-[13px] transition-colors duration-150',
                       active
-                        ? 'bg-gray-100 font-semibold text-gray-900 dark:bg-gray-800 dark:text-gray-100'
-                        : 'font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800/60 dark:hover:text-gray-100',
+                        ? 'bg-white font-semibold text-gray-900 shadow-[0_1px_2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06] dark:bg-[#1d1d22] dark:text-gray-100 dark:ring-white/[0.08]'
+                        : 'font-medium text-gray-600 hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-100',
                       !isSidebarOpen && 'justify-center px-0',
                     );
                   }}
@@ -215,14 +215,14 @@ const Layout: FC = () => {
             })}
           </nav>
 
-          <div className="space-y-1.5 border-t border-gray-200/80 p-2.5 dark:border-gray-800">
+          <div className="space-y-1.5 border-t border-black/[0.06] p-2.5 pb-3 dark:border-white/[0.06]">
             <button
               type="button"
               onClick={handleToggleTheme}
               aria-label={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
               title={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
               className={cn(
-                'group relative flex h-10 w-full items-center justify-between rounded-control px-3 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100',
+                'group relative flex h-10 w-full items-center justify-between rounded-control px-3 text-sm font-medium text-gray-600 transition-colors hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-100',
                 !isSidebarOpen && 'justify-center px-0',
               )}
             >
@@ -243,7 +243,7 @@ const Layout: FC = () => {
                 <span
                   className={cn(
                     'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
-                    isDarkActive ? 'bg-gray-200' : 'bg-gray-200',
+                    isDarkActive ? 'bg-gray-200' : 'bg-black/[0.12]',
                   )}
                 >
                   <span
@@ -269,7 +269,7 @@ const Layout: FC = () => {
             <button
               type="button"
               onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className="flex h-8 w-full items-center justify-center rounded-control text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+              className="flex h-8 w-full items-center justify-center rounded-control text-gray-400 transition-colors hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-500 dark:hover:bg-white/[0.06] dark:hover:text-gray-100"
               aria-label={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
               title={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
             >
@@ -282,9 +282,9 @@ const Layout: FC = () => {
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="min-h-0 flex-1 overflow-auto px-6 py-7 [scrollbar-gutter:stable] lg:px-9 lg:py-8">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden pb-3 pr-3">
+          <main className="app-sheet flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="min-h-0 flex-1 overflow-auto px-6 py-6 [scrollbar-gutter:stable] lg:px-8 lg:py-7">
               <Outlet />
             </div>
           </main>

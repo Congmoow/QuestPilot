@@ -19,7 +19,6 @@ import {
   ChatComposer,
   ChatMessageBubble,
   PageHeaderNoTitle,
-  SurfaceCard,
   type AIChatWelcomeFeature,
 } from '../components/ui';
 import AiIcon from '../features/ai-chat/components/AiIcon';
@@ -180,11 +179,11 @@ const AiChat = () => {
         </AlertBanner>
       )}
 
-      <SurfaceCard className="relative flex min-h-0 flex-1 flex-col overflow-hidden" padding="p-0">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3"
+          className="min-h-0 flex-1 overflow-y-auto px-2 pb-6 pt-3 sm:px-4"
         >
           {messages.length === 0 ? (
             <div className="flex min-h-full items-center justify-center py-4">
@@ -312,7 +311,7 @@ const AiChat = () => {
           </div>
         )}
 
-        <div className="p-5 pt-2">
+        <div className="mx-auto w-full max-w-4xl pt-2">
           <ChatComposer
             inputRef={inputRef}
             value={input}
@@ -324,7 +323,7 @@ const AiChat = () => {
             placeholder="输入你的问题..."
           />
         </div>
-      </SurfaceCard>
+      </div>
     </div>
   );
 };

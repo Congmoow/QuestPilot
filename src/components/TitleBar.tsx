@@ -123,7 +123,7 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
       data-tauri-drag-region
       onDoubleClick={handleMaximize}
       className={cn(
-        'app-drag flex h-12 shrink-0 select-none items-center justify-between overflow-hidden border-b border-gray-200/90 bg-white dark:border-gray-800 dark:bg-[#111114]',
+        'app-drag flex h-12 shrink-0 select-none items-center justify-between overflow-hidden bg-transparent',
         !isMaximized && 'rounded-t-xl',
       )}
     >
@@ -143,7 +143,7 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
         <button
           type="button"
           onClick={handleMinimize}
-          className="flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+          className="flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-black/[0.06] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
           title="最小化"
           aria-label="最小化窗口"
         >
@@ -152,7 +152,7 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
         <button
           type="button"
           onClick={handleMaximize}
-          className="flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+          className="flex h-full items-center justify-center px-4 text-gray-500 transition-colors hover:bg-black/[0.06] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
           title={isMaximized ? '还原' : '最大化'}
           aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
         >

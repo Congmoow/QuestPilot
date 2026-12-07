@@ -142,7 +142,7 @@ const PromptsSection = () => {
             return (
               <div
                 key={prompt.id}
-                className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+                className="rounded-xl border border-gray-200/85 bg-white p-4 dark:border-[#27272d] dark:bg-[#141417]"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">

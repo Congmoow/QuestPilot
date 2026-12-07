@@ -5,29 +5,34 @@
 @layer base {
   :root {
     color-scheme: light;
-    /* 极简黑白单色设计令牌（Antigravity 风格） */
+    /* 极简黑白单色设计令牌（Antigravity 四周灰框 + 中央大白卡风格） */
     --color-primary: #18181b;
     --color-primary-foreground: #ffffff;
     --color-primary-hover: #27272a;
     --color-primary-active: #09090b;
     --color-primary-secondary: #52525b;
     --color-primary-soft: #f4f4f5;
-    --color-canvas: #fafafa;
-    --color-canvas-strong: #f4f4f5;
-    --color-card: #ffffff;
-    --color-card-muted: #fafafa;
+    --color-shell: #f1f2f4;
+    --color-canvas: #f1f2f4;
+    --color-canvas-strong: #e8eaee;
+    --color-sheet: #ffffff;
+    --color-sheet-border: rgba(0, 0, 0, 0.08);
+    --color-sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 16px rgba(0, 0, 0, 0.025);
+    --color-card: #fafafa;
+    --color-card-muted: #f4f4f6;
+    --color-control-bg: #ffffff;
     --color-text-main: #18181b;
     --color-text-secondary: #71717a;
     --color-text-muted: #a1a1aa;
-    --color-border: #e4e4e7;
+    --color-border: #e5e5e8;
     --color-border-strong: #d4d4d8;
     --color-success: #15803d;
     --color-warning: #b45309;
     --color-danger: #dc2626;
-    --radius-card: 14px;
+    --radius-card: 12px;
     --radius-control: 10px;
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
-    --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.05);
+    --shadow-card: none;
+    --shadow-card-hover: 0 2px 8px rgba(0, 0, 0, 0.04);
     --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
   }
 
@@ -39,17 +44,22 @@
     --color-primary-active: #e4e4e7;
     --color-primary-secondary: #a1a1aa;
     --color-primary-soft: #27272a;
-    --color-canvas: #0c0c0e;
+    --color-shell: #0a0a0c;
+    --color-canvas: #0a0a0c;
     --color-canvas-strong: #111114;
-    --color-card: #161619;
-    --color-card-muted: #1c1c20;
+    --color-sheet: #141417;
+    --color-sheet-border: rgba(255, 255, 255, 0.085);
+    --color-sheet-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+    --color-card: #1a1a1f;
+    --color-card-muted: #222228;
+    --color-control-bg: #121215;
     --color-text-main: #f4f4f5;
     --color-text-secondary: #a1a1aa;
     --color-text-muted: #71717a;
-    --color-border: #27272a;
-    --color-border-strong: #3f3f46;
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
-    --shadow-card-hover: 0 4px 14px rgba(0, 0, 0, 0.35);
+    --color-border: #27272d;
+    --color-border-strong: #3c3c45;
+    --shadow-card: none;
+    --shadow-card-hover: 0 2px 10px rgba(0, 0, 0, 0.3);
     --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.45);
   }
 
@@ -97,13 +107,20 @@
 
 @layer components {
   .app-canvas {
-    background: var(--color-canvas);
+    background: var(--color-shell);
     color: var(--color-text-main);
   }
 
   .dark .app-canvas {
-    background: var(--color-canvas);
+    background: var(--color-shell);
     color: var(--color-text-main);
+  }
+
+  .app-sheet {
+    background: var(--color-sheet);
+    border: 1px solid var(--color-sheet-border);
+    border-radius: 16px;
+    box-shadow: var(--color-sheet-shadow);
   }
 
   .ui-card {
@@ -133,7 +150,7 @@
     min-height: 42px;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-control);
-    background: var(--color-card);
+    background: var(--color-control-bg);
     color: var(--color-text-main);
     transition:
       border-color 140ms ease-out,
@@ -173,7 +190,7 @@
     justify-content: center;
     border-radius: 10px;
     border: 1px solid var(--color-border);
-    background: var(--color-card-muted);
+    background: var(--color-control-bg);
     color: var(--color-text-main);
   }
 

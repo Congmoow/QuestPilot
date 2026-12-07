@@ -45,6 +45,8 @@ export default {
           soft: 'var(--color-primary-soft)',
         },
         canvas: 'var(--color-canvas)',
+        shell: 'var(--color-shell)',
+        sheet: 'var(--color-sheet)',
         surface: 'var(--color-card)',
         accent: '#52525B',
         success: '#15803D',
@@ -64,7 +66,7 @@ export default {
         },
       },
       borderRadius: {
-        card: '14px',
+        card: '12px',
         control: '10px',
         chip: '6px',
       },

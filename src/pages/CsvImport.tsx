@@ -102,8 +102,8 @@ const CsvImport = () => {
             className={cn(
               'group flex min-h-[240px] w-full flex-col items-center justify-center rounded-card border border-dashed p-8 text-center transition-colors',
               draggingCsv
-                ? 'border-gray-900 bg-gray-100 dark:border-gray-200 dark:bg-gray-800'
-                : 'border-gray-300 bg-gray-50/60 hover:border-gray-900 hover:bg-gray-100/60 dark:border-gray-700 dark:bg-[#111114] dark:hover:border-gray-400 dark:hover:bg-gray-800/50',
+                ? 'border-gray-900 bg-gray-100 dark:border-gray-200 dark:bg-[#222228]'
+                : 'border-gray-300 bg-white hover:border-gray-900 hover:bg-gray-50/80 dark:border-[#32323a] dark:bg-[#141417] dark:hover:border-gray-400 dark:hover:bg-[#1c1c22]',
             )}
           >
             <div className="ui-icon-tile mb-4 size-14">

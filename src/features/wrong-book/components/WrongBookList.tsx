@@ -149,7 +149,7 @@ const WrongBookList = ({
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="rounded-control border border-gray-200/80 bg-gray-50 px-3.5 py-2 text-xs font-medium text-gray-600 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-300">
+          <div className="rounded-control border border-gray-200/80 bg-white px-3.5 py-2 text-xs font-medium text-gray-600 dark:border-[#27272d] dark:bg-[#141417] dark:text-gray-300">
             当前筛选：
             <span className="font-semibold text-gray-900 dark:text-gray-100">
               {currentBankName}
@@ -254,10 +254,10 @@ const WrongBookList = ({
                                 <div
                                   key={opt.id}
                                   className={cn(
-                                    'rounded-2xl border px-4 py-2.5 text-sm',
+                                    'rounded-xl border px-4 py-2.5 text-sm',
                                     correct
                                       ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/25 dark:text-green-300'
-                                      : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-300',
+                                      : 'border-gray-200/85 bg-white text-gray-700 dark:border-[#27272d] dark:bg-[#141417] dark:text-gray-300',
                                   )}
                                 >
                                   <div className="flex gap-2">

@@ -134,7 +134,7 @@ export function PracticeCard({
         <button
           type="button"
           onClick={onStart}
-          className="flex w-full items-center justify-between gap-3 rounded-control border border-gray-200 bg-gray-50 px-3.5 py-2 text-left text-xs font-semibold text-gray-800 transition-colors hover:border-gray-900 hover:bg-gray-900 hover:text-white dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-100 dark:hover:border-gray-100 dark:hover:bg-gray-100 dark:hover:text-gray-900"
+          className="flex w-full items-center justify-between gap-3 rounded-control border border-gray-200/90 bg-white px-3.5 py-2 text-left text-xs font-semibold text-gray-800 transition-colors hover:border-gray-900 hover:bg-gray-900 hover:text-white dark:border-[#2c2c34] dark:bg-[#141417] dark:text-gray-100 dark:hover:border-gray-100 dark:hover:bg-gray-100 dark:hover:text-gray-900"
         >
           <span>开始练习</span>
           <ArrowRight size={15} strokeWidth={1.8} />
