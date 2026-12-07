@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { isValidElement, useState, type ReactNode } from 'react';
+import { Check, Copy } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -9,59 +10,128 @@ import { preprocessLatex } from '../utils/latex';
 type MarkdownComponentProps = {
   children?: ReactNode;
   href?: string;
-  inline?: boolean;
+  className?: string;
+};
+
+const extractText = (node: ReactNode): string => {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractText).join('');
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return '';
+};
+
+const extractLanguage = (node: ReactNode): string | null => {
+  if (isValidElement<{ className?: string }>(node)) {
+    const match = /language-([^\s]+)/.exec(node.props.className || '');
+    return match ? match[1] : null;
+  }
+  return null;
+};
+
+const CodeBlockPre = ({ children }: MarkdownComponentProps) => {
+  const [copied, setCopied] = useState(false);
+  const language = extractLanguage(children);
+
+  const handleCopy = async () => {
+    const text = extractText(children).replace(/\n$/, '');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // 忽略剪贴板权限受限
+    }
+  };
+
+  return (
+    <div className="my-3 overflow-hidden rounded-xl border border-gray-200 bg-slate-50 dark:border-gray-600 dark:bg-slate-900/80">
+      <div className="flex items-center justify-between border-b border-gray-200/80 bg-gray-100/80 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-slate-800/80 dark:text-gray-400">
+        <span className="font-mono">{language || 'code'}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
+        >
+          {copied ? (
+            <>
+              <Check size={13} className="text-success" />
+              已复制
+            </>
+          ) : (
+            <>
+              <Copy size={13} />
+              复制
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-6 text-gray-800 dark:text-gray-100 [&_code]:block [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-inherit">
+        {children}
+      </pre>
+    </div>
+  );
 };
 
 const markdownComponents = {
   p: ({ children }: MarkdownComponentProps) => <p className="mb-2 last:mb-0">{children}</p>,
-  ul: ({ children }: MarkdownComponentProps) => <ul className="mb-2 list-disc pl-4">{children}</ul>,
+  ul: ({ children }: MarkdownComponentProps) => (
+    <ul className="mb-2 list-disc space-y-1 pl-5">{children}</ul>
+  ),
   ol: ({ children }: MarkdownComponentProps) => (
-    <ol className="mb-2 list-decimal pl-4">{children}</ol>
+    <ol className="mb-2 list-decimal space-y-1 pl-5">{children}</ol>
   ),
-  li: ({ children }: MarkdownComponentProps) => <li className="mb-1">{children}</li>,
-  code: ({ inline, children }: MarkdownComponentProps) =>
-    inline ? (
-      <code className="rounded bg-gray-100 px-1 py-0.5 text-sm dark:bg-gray-600">{children}</code>
-    ) : (
-      <code className="block overflow-x-auto rounded-xl bg-gray-100 p-3 text-sm dark:bg-gray-600">
-        {children}
-      </code>
-    ),
-  pre: ({ children }: MarkdownComponentProps) => (
-    <pre className="mb-2 overflow-x-auto rounded-xl bg-gray-100 p-3 dark:bg-gray-600">
+  li: ({ children }: MarkdownComponentProps) => <li className="leading-7">{children}</li>,
+  code: ({ children, className }: MarkdownComponentProps) => (
+    <code
+      className={
+        className ||
+        'rounded-md bg-gray-100 px-1.5 py-0.5 font-mono text-[0.875em] text-gray-800 dark:bg-gray-800 dark:text-gray-100'
+      }
+    >
       {children}
-    </pre>
+    </code>
   ),
+  pre: CodeBlockPre,
   table: ({ children }: MarkdownComponentProps) => (
-    <table className="my-2 w-full border-collapse border border-gray-200 text-sm dark:border-gray-500">
-      {children}
-    </table>
+    <div className="my-2 overflow-x-auto">
+      <table className="w-full border-collapse border border-gray-200 text-sm dark:border-gray-600">
+        {children}
+      </table>
+    </div>
   ),
   th: ({ children }: MarkdownComponentProps) => (
-    <th className="border border-gray-200 bg-gray-100 px-2 py-1 dark:border-gray-500 dark:bg-gray-600">
+    <th className="border border-gray-200 bg-gray-100 px-2.5 py-1.5 text-left font-semibold dark:border-gray-600 dark:bg-gray-800">
       {children}
     </th>
   ),
   td: ({ children }: MarkdownComponentProps) => (
-    <td className="border border-gray-200 px-2 py-1 dark:border-gray-500">{children}</td>
+    <td className="border border-gray-200 px-2.5 py-1.5 dark:border-gray-600">{children}</td>
   ),
   h1: ({ children }: MarkdownComponentProps) => (
-    <h1 className="mb-2 text-xl font-bold">{children}</h1>
+    <h1 className="mb-2 mt-3 text-lg font-bold first:mt-0">{children}</h1>
   ),
   h2: ({ children }: MarkdownComponentProps) => (
-    <h2 className="mb-2 text-lg font-bold">{children}</h2>
+    <h2 className="mb-2 mt-3 text-base font-bold first:mt-0">{children}</h2>
   ),
   h3: ({ children }: MarkdownComponentProps) => (
-    <h3 className="mb-1 text-base font-bold">{children}</h3>
+    <h3 className="mb-1.5 mt-2.5 text-sm font-bold first:mt-0">{children}</h3>
   ),
   blockquote: ({ children }: MarkdownComponentProps) => (
-    <blockquote className="my-2 border-l-4 border-blue-200 pl-3 italic">{children}</blockquote>
+    <blockquote className="my-2 border-l-4 border-blue-200 pl-3 italic text-gray-600 dark:border-blue-500/50 dark:text-gray-300">
+      {children}
+    </blockquote>
   ),
-  hr: () => <hr className="my-3 border-gray-200 dark:border-gray-500" />,
+  hr: () => <hr className="my-3 border-gray-200 dark:border-gray-600" />,
   a: ({ href, children }: MarkdownComponentProps) => (
     <a
       href={href}
-      className="text-primary hover:underline"
+      className="text-primary hover:underline dark:text-blue-300"
       target="_blank"
       rel="noopener noreferrer"
     >
@@ -75,7 +145,7 @@ type MessageRendererProps = {
 };
 
 const MessageRenderer = ({ content }: MessageRendererProps) => (
-  <div className="prose prose-sm max-w-none dark:prose-invert">
+  <div className="min-w-0 max-w-none break-words text-sm leading-7 text-gray-800 dark:text-gray-100 [&_.katex-display]:my-2 [&_.katex-display]:overflow-x-auto [&_.katex-display]:py-1">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
       rehypePlugins={[rehypeKatex]}

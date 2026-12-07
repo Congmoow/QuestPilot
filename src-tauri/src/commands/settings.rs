@@ -95,12 +95,49 @@ pub fn settings_set_api_config(
     Ok(serde_json::json!({ "success": true }))
 }
 
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TestApiConfigInput {
+    pub api_key: String,
+    pub api_url: String,
+    pub model_id: String,
+    pub provider: String,
+}
+
+pub fn merge_test_api_config(
+    saved: database::ApiConfig,
+    override_cfg: Option<TestApiConfigInput>,
+) -> database::ApiConfig {
+    let Some(override_cfg) = override_cfg else {
+        return saved;
+    };
+    let pick = |override_val: String, fallback: String| {
+        let trimmed = override_val.trim();
+        if trimmed.is_empty() {
+            fallback
+        } else {
+            trimmed.to_string()
+        }
+    };
+    database::ApiConfig {
+        api_key: pick(override_cfg.api_key, saved.api_key),
+        api_url: pick(override_cfg.api_url, saved.api_url),
+        model_id: pick(override_cfg.model_id, saved.model_id),
+        provider: pick(override_cfg.provider, saved.provider),
+    }
+}
+
 #[tauri::command(rename_all = "camelCase")]
-#[tracing::instrument(skip(app), err)]
-pub async fn settings_test_api_connection(app: AppHandle) -> Result<serde_json::Value, AppError> {
-    // SettingsService 临时值在语句末析构，确保 !Send 类型不跨越 .await
-    let config = SettingsService::new(open_store(&app)?).get_api_config()?;
-    crate::ai::test_connection(&ai_config_from_database(config))
+#[tracing::instrument(skip(app, config), err)]
+pub async fn settings_test_api_connection(
+    app: AppHandle,
+    config: Option<TestApiConfigInput>,
+) -> Result<serde_json::Value, AppError> {
+    // SettingsService 临时值在语句末析构，确保 !Send 类型不跨越 .await；
+    // 测试连接不落库、不修改已有密钥，仅基于已保存配置与表单临时覆盖值发起探测。
+    let saved = SettingsService::new(open_store(&app)?).get_api_config()?;
+    let effective = merge_test_api_config(saved, config);
+    crate::ai::test_connection(&ai_config_from_database(effective))
         .await
         .map_err(AppError::Ai)
 }
@@ -156,5 +193,59 @@ mod tests {
         assert!(!public_config.api_key_preview.contains(raw_key.as_str()));
         assert!(public_config.api_key_preview.starts_with("toke"));
         assert!(public_config.api_key_preview.ends_with("cdef"));
+    }
+
+    #[test]
+    fn merge_test_api_config_keeps_saved_key_when_override_key_is_blank() {
+        let saved = database::ApiConfig {
+            api_key: "saved-secret-key".to_string(),
+            api_url: "https://api.openai.com".to_string(),
+            model_id: "gpt-4o-mini".to_string(),
+            provider: "openai".to_string(),
+        };
+
+        let merged = merge_test_api_config(
+            saved.clone(),
+            Some(TestApiConfigInput {
+                api_key: "   ".to_string(),
+                api_url: "https://api.deepseek.com".to_string(),
+                model_id: "deepseek-chat".to_string(),
+                provider: "deepseek".to_string(),
+            }),
+        );
+
+        assert_eq!(merged.api_key, "saved-secret-key");
+        assert_eq!(merged.api_url, "https://api.deepseek.com");
+        assert_eq!(merged.model_id, "deepseek-chat");
+        assert_eq!(merged.provider, "deepseek");
+
+        let untouched = merge_test_api_config(saved, None);
+        assert_eq!(untouched.api_url, "https://api.openai.com");
+        assert_eq!(untouched.model_id, "gpt-4o-mini");
+    }
+
+    #[test]
+    fn merge_test_api_config_prefers_non_empty_override_key() {
+        let saved = database::ApiConfig {
+            api_key: "saved-secret-key".to_string(),
+            api_url: "https://api.openai.com".to_string(),
+            model_id: "gpt-4o".to_string(),
+            provider: "openai".to_string(),
+        };
+
+        let merged = merge_test_api_config(
+            saved,
+            Some(TestApiConfigInput {
+                api_key: "  temp-test-key  ".to_string(),
+                api_url: "".to_string(),
+                model_id: "".to_string(),
+                provider: "".to_string(),
+            }),
+        );
+
+        assert_eq!(merged.api_key, "temp-test-key");
+        assert_eq!(merged.api_url, "https://api.openai.com");
+        assert_eq!(merged.model_id, "gpt-4o");
+        assert_eq!(merged.provider, "openai");
     }
 }

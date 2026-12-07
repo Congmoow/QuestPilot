@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import api from '../../../api';
 import type { Prompt } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
+
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
 
 export const usePrompts = () => {
   const qc = useQueryClient();
@@ -13,7 +17,12 @@ export const usePrompts = () => {
   const [deletePromptDialogOpen, setDeletePromptDialogOpen] = useState(false);
   const [deletingPrompt, setDeletingPrompt] = useState<Prompt | null>(null);
 
-  const { data: prompts = [] } = useQuery({
+  const {
+    data: prompts = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: queryKeys.prompts.all(),
     queryFn: () => api.prompt.getAll(),
   });
@@ -51,14 +60,17 @@ export const usePrompts = () => {
       if (editingPrompt) {
         await updateMutation({
           id: editingPrompt.id,
-          data: { name: promptName, content: promptContent },
+          data: { name: promptName.trim(), content: promptContent.trim() },
         });
+        toast.success('Prompt 已更新');
       } else {
-        await createMutation({ name: promptName, content: promptContent });
+        await createMutation({ name: promptName.trim(), content: promptContent.trim() });
+        toast.success('Prompt 已创建');
       }
       resetPromptForm();
     } catch (error) {
       console.error('保存 Prompt 失败:', error);
+      toast.error(errorMessage(error, '保存 Prompt 失败'));
     }
   };
 
@@ -87,14 +99,18 @@ export const usePrompts = () => {
         resetPromptForm();
       }
       handleCloseDeletePromptDialog();
+      toast.success('Prompt 已删除');
     } catch (error) {
-      alert(error instanceof Error ? error.message : '删除失败');
+      toast.error(errorMessage(error, '删除 Prompt 失败'));
       throw error;
     }
   };
 
   return {
     prompts,
+    isLoading,
+    isError,
+    refetch,
     editingPrompt,
     promptName,
     setPromptName,

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import api from '../../../api';
 import type { AiMessage, ChatHistory, Prompt } from '../../../api';
 import type { AiConfigView } from '../utils/providers';
@@ -19,6 +20,7 @@ export const useAiChat = () => {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [lastFailedInput, setLastFailedInput] = useState('');
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [selectedPrompt, setSelectedPrompt] = useState<Prompt | null>(null);
   const [showPromptDropdown, setShowPromptDropdown] = useState(false);
@@ -26,19 +28,38 @@ export const useAiChat = () => {
   const [currentChatId, setCurrentChatId] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [aiConfig, setAiConfig] = useState<AiConfigView>({ provider: 'custom', modelId: '' });
+  const [hasApiKey, setHasApiKey] = useState(true);
+  const [apiConfigLoaded, setApiConfigLoaded] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
+  const requestIdRef = useRef(0);
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(false);
+
+  const loadChatHistory = useCallback(async () => {
+    try {
+      const list = await api.chatHistory.getAll(50);
+      setChatHistoryList(list);
+    } catch (err) {
+      console.error('加载聊天记录失败:', err);
+    }
+  }, []);
 
   useEffect(() => {
     const loadAiConfig = async () => {
       try {
         const config = await api.settings.getApiConfig();
         setAiConfig({ provider: config.provider || 'custom', modelId: config.modelId || '' });
+        setHasApiKey(Boolean(config.hasApiKey || config.apiKey));
       } catch (err) {
         console.error('加载 AI 配置失败:', err);
+      } finally {
+        setApiConfigLoaded(true);
       }
     };
     loadAiConfig();
@@ -62,11 +83,34 @@ export const useAiChat = () => {
 
   useEffect(() => {
     loadChatHistory();
+  }, [loadChatHistory]);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    messagesEndRef.current?.scrollIntoView({ behavior });
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
   }, []);
 
+  const handleScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 120;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollBottom(!nearBottom && messages.length > 0);
+  }, [messages.length]);
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (messages.length === 0) {
+      setShowScrollBottom(false);
+      isNearBottomRef.current = true;
+      return;
+    }
+    if (forceScrollRef.current || isNearBottomRef.current) {
+      forceScrollRef.current = false;
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, loading]);
 
   useEffect(() => {
     const handleClickOutside = (e: globalThis.MouseEvent) => {
@@ -82,78 +126,117 @@ export const useAiChat = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const loadChatHistory = async () => {
-    try {
-      const list = await api.chatHistory.getAll(50);
-      setChatHistoryList(list);
-    } catch (err) {
-      console.error('加载聊天记录失败:', err);
-    }
-  };
-
-  const saveChatToHistory = async (msgs: AiMessage[]) => {
+  const saveChatToHistory = async (
+    msgs: AiMessage[],
+    chatIdAtSend: number | null,
+    promptIdAtSend?: number,
+  ) => {
     try {
       const firstUserMsg = msgs.find((m) => m.role === 'user');
       const title = firstUserMsg
         ? firstUserMsg.content.slice(0, 30) + (firstUserMsg.content.length > 30 ? '...' : '')
         : '新对话';
 
-      if (currentChatId) {
-        await api.chatHistory.update(currentChatId, msgs);
+      if (chatIdAtSend) {
+        await api.chatHistory.update(chatIdAtSend, msgs);
       } else {
         const saved = await api.chatHistory.save({
           title,
           messages: msgs,
-          promptId: selectedPrompt?.id,
+          promptId: promptIdAtSend,
         });
         setCurrentChatId(saved.id);
       }
       await loadChatHistory();
     } catch (err) {
       console.error('保存聊天记录失败:', err);
+      toast.error('保存对话记录失败');
     }
   };
 
-  const handleSend = async () => {
-    if (!input.trim() || loading) return;
+  const sendContent = async (rawContent: string) => {
+    const trimmed = rawContent.trim();
+    if (!trimmed || loading) return;
 
-    const userMessage: AiMessage = { role: 'user', content: input.trim() };
-    const newMessages = [...messages, userMessage];
+    const reqId = ++requestIdRef.current;
+    const chatIdAtSend = currentChatId;
+    const promptIdAtSend = selectedPrompt?.id;
+    const baseMessages = messages;
+    const userMessage: AiMessage = { role: 'user', content: trimmed };
+    const newMessages = [...baseMessages, userMessage];
+
+    forceScrollRef.current = true;
     setMessages(newMessages);
     setInput('');
     setError('');
+    setLastFailedInput('');
     setLoading(true);
 
     try {
-      const result = await api.ai.chat(newMessages, selectedPrompt?.id);
+      const result = await api.ai.chat(newMessages, promptIdAtSend);
+      if (requestIdRef.current !== reqId) return;
+
       const assistantMessage: AiMessage = {
         role: 'assistant',
         content: result.message || result.content || '抱歉，我无法理解您的问题。',
       };
       const finalMessages = [...newMessages, assistantMessage];
       setMessages(finalMessages);
-      await saveChatToHistory(finalMessages);
+      await saveChatToHistory(finalMessages, chatIdAtSend, promptIdAtSend);
     } catch (err) {
-      setError(errorMessage(err, 'AI 回复失败，请重试'));
-      setMessages(messages);
-      setInput(userMessage.content);
+      if (requestIdRef.current !== reqId) return;
+      setError(errorMessage(err, 'AI 回复失败，请检查配置或网络后重试'));
+      setLastFailedInput(trimmed);
+      setMessages(baseMessages);
+      setInput(trimmed);
     } finally {
-      setLoading(false);
-      inputRef.current?.focus();
+      if (requestIdRef.current === reqId) {
+        setLoading(false);
+        inputRef.current?.focus();
+      }
     }
+  };
+
+  const handleSend = () => sendContent(input);
+
+  const handleRetry = () => {
+    if (!lastFailedInput || loading) return;
+    void sendContent(lastFailedInput);
+  };
+
+  const dismissError = () => {
+    setError('');
+    setLastFailedInput('');
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
     }
   };
 
+  const applyPromptTemplate = (template: string) => {
+    setInput(template);
+    setError('');
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(template.length, template.length);
+    });
+  };
+
   const loadChat = async (chatId: number) => {
+    requestIdRef.current += 1;
+    setLoading(false);
+    setError('');
+    setLastFailedInput('');
     try {
       const chat = await api.chatHistory.getById(chatId);
       if (chat) {
+        forceScrollRef.current = true;
         setMessages(normalizeHistoryMessages(chat.messages));
         setCurrentChatId(chat.id);
         if (chat.promptId && prompts.length > 0) {
@@ -164,33 +247,39 @@ export const useAiChat = () => {
       setShowHistory(false);
     } catch (err) {
       console.error('加载聊天记录失败:', err);
+      toast.error('加载历史对话失败');
     }
   };
 
-  const deleteChat = async (chatId: number, e: MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
+  const deleteChat = async (chatId: number) => {
     try {
       await api.chatHistory.delete(chatId);
       await loadChatHistory();
       if (chatId === currentChatId) {
+        requestIdRef.current += 1;
+        setLoading(false);
         setMessages([]);
         setCurrentChatId(null);
+        setError('');
+        setLastFailedInput('');
       }
+      toast.success('已删除历史对话');
     } catch (err) {
       console.error('删除聊天记录失败:', err);
+      toast.error(errorMessage(err, '删除历史对话失败'));
+      throw err;
     }
   };
 
   const newChat = () => {
+    requestIdRef.current += 1;
+    setLoading(false);
     setMessages([]);
     setCurrentChatId(null);
     setError('');
-  };
-
-  const clearChat = () => {
-    setMessages([]);
-    setCurrentChatId(null);
-    setError('');
+    setLastFailedInput('');
+    setShowHistory(false);
+    inputRef.current?.focus();
   };
 
   return {
@@ -199,6 +288,7 @@ export const useAiChat = () => {
     setInput,
     loading,
     error,
+    lastFailedInput,
     prompts,
     selectedPrompt,
     setSelectedPrompt,
@@ -209,15 +299,23 @@ export const useAiChat = () => {
     showHistory,
     setShowHistory,
     aiConfig,
+    hasApiKey,
+    apiConfigLoaded,
+    showScrollBottom,
     messagesEndRef,
+    scrollContainerRef,
     inputRef,
     dropdownRef,
     historyRef,
     handleSend,
+    handleRetry,
+    dismissError,
     handleKeyDown,
+    handleScroll,
+    scrollToBottom,
+    applyPromptTemplate,
     loadChat,
     deleteChat,
     newChat,
-    clearChat,
   };
 };

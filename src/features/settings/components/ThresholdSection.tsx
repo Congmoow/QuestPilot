@@ -1,5 +1,5 @@
 import { BookOpen } from 'lucide-react';
-import { ActionButton, AlertBanner, Field, SurfaceCard, TextInput } from '../../../components/ui';
+import { ActionButton, Field, SurfaceCard, TextInput } from '../../../components/ui';
 import { useWrongBookThreshold } from '../hooks/useWrongBookThreshold';
 
 const ThresholdSection = () => {
@@ -7,14 +7,13 @@ const ThresholdSection = () => {
     wrongBookThreshold,
     setWrongBookThreshold,
     savingWrongBook,
-    savedWrongBook,
     handleSaveWrongBookThreshold,
   } = useWrongBookThreshold();
 
   return (
     <SurfaceCard padding="p-6">
       <div className="mb-4 flex items-start gap-4">
-        <div className="ui-icon-tile size-12 bg-primary-soft text-primary">
+        <div className="ui-icon-tile size-12 bg-primary-soft text-primary dark:bg-blue-950/50 dark:text-blue-300">
           <BookOpen size={24} />
         </div>
         <div>
@@ -25,18 +24,19 @@ const ThresholdSection = () => {
         </div>
       </div>
 
-      <div className="max-w-xl space-y-4">
-        <Field label="自动移除阈值（答对次数）">
-          <TextInput
-            type="number"
-            min={1}
-            max={999}
-            value={wrongBookThreshold}
-            onChange={(e) => setWrongBookThreshold(e.target.value)}
-          />
-        </Field>
-
-        {savedWrongBook && <AlertBanner type="success">阈值已保存</AlertBanner>}
+      <div className="flex max-w-xl flex-wrap items-end gap-3">
+        <div className="min-w-[200px] flex-1">
+          <Field label="自动移除阈值（1–999 整数，单位：答对次数）">
+            <TextInput
+              type="number"
+              min={1}
+              max={999}
+              step={1}
+              value={wrongBookThreshold}
+              onChange={(e) => setWrongBookThreshold(e.target.value)}
+            />
+          </Field>
+        </div>
 
         <ActionButton
           onClick={handleSaveWrongBookThreshold}

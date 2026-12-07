@@ -278,7 +278,7 @@ const QuestionListPanel = ({
         {!questionsLoading && questions.length > 0 && (
           <div className="space-y-4">
             <SurfaceCard padding="px-5 py-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex min-h-[36px] items-center justify-between">
                 <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-semibold text-gray-500 dark:text-gray-300">
                   <input
                     type="checkbox"
@@ -290,15 +290,16 @@ const QuestionListPanel = ({
                   />
                   全选本页
                 </label>
-                <ActionButton
-                  variant="danger"
-                  size="sm"
-                  icon={Trash2}
-                  onClick={() => setDeleteQuestionsDialogOpen(true)}
-                  className={selectedIds.length === 0 ? 'invisible' : ''}
-                >
-                  删除 ({selectedIds.length})
-                </ActionButton>
+                {selectedIds.length > 0 && (
+                  <ActionButton
+                    variant="danger"
+                    size="sm"
+                    icon={Trash2}
+                    onClick={() => setDeleteQuestionsDialogOpen(true)}
+                  >
+                    删除 ({selectedIds.length})
+                  </ActionButton>
+                )}
               </div>
             </SurfaceCard>
 

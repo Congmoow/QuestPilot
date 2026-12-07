@@ -96,6 +96,7 @@ export function QuestionBankDialog({
       <form onSubmit={handleSubmit} className="space-y-5">
         <Field label="题库名称" required error={errors.name} hint={`${name.length}/50`}>
           <TextInput
+            autoFocus
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}

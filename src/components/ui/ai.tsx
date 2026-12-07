@@ -1,4 +1,5 @@
 import React, {
+  useEffect,
   useRef,
   useCallback,
   useState,
@@ -8,7 +9,7 @@ import React, {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ChevronDown, ChevronUp, Edit3, Paperclip, Send, Sparkles, ArrowRight } from 'lucide-react';
+import { ChevronDown, ChevronUp, Edit3, Send, Sparkles, ArrowRight } from 'lucide-react';
 import { getPublicAssetPath } from '../../lib/assets';
 import { cn } from '../../lib/utils';
 import { EmptyState, SurfaceCard } from './base';
@@ -208,33 +209,38 @@ export function ParsedQuestionItem({
   );
 }
 
+export type AIChatWelcomeFeature = {
+  title: string;
+  description: string;
+  prompt?: string;
+  icon?: ElementType;
+  iconSrc?: string;
+  iconClass?: string;
+};
+
 export function AIChatWelcome({
   features,
+  onFeatureClick,
   heroImageSrc = '/ai-bot.webp',
   heroImageAlt = 'AI 助手',
   heroImageClassName = 'h-56',
   heroImageLabel,
 }: {
-  features?: Array<{
-    title: string;
-    description: string;
-    icon?: ElementType;
-    iconSrc?: string;
-    iconClass?: string;
-  }>;
+  features?: AIChatWelcomeFeature[];
+  onFeatureClick?: (feature: AIChatWelcomeFeature) => void;
   heroImageSrc?: string;
   heroImageAlt?: string;
   heroImageClassName?: string;
   heroImageLabel?: string | null;
 }) {
   return (
-    <div className="flex flex-col items-center text-center w-full max-w-[880px]">
+    <div className="flex w-full max-w-[880px] flex-col items-center text-center">
       <div className="relative mb-2 flex flex-col items-center justify-center gap-2">
         {/* AI 助手主图 */}
         <img
           src={getPublicAssetPath(heroImageSrc)}
           alt={heroImageAlt}
-          className={cn('relative w-auto object-contain', heroImageClassName)}
+          className={cn('relative max-h-36 w-auto object-contain xl:max-h-48', heroImageClassName)}
         />
         {heroImageLabel && (
           <div className="text-sm font-semibold text-gray-600 dark:text-gray-300">
@@ -244,41 +250,67 @@ export function AIChatWelcome({
       </div>
 
       {features && (
-        <div className={cn('grid w-full grid-cols-4 gap-4', heroImageLabel ? 'mt-6' : 'mt-2')}>
+        <div
+          className={cn(
+            'grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-4',
+            heroImageLabel ? 'mt-5' : 'mt-2',
+          )}
+        >
           {features.map((feature) => {
             const Icon = feature.icon || Sparkles;
-            return (
-              <div
-                key={feature.title}
-                className="group relative overflow-hidden rounded-[20px] border border-gray-100 bg-white text-left transition-all duration-200 hover:border-blue-200 hover:shadow-lg hover:shadow-blue-100/50 dark:border-gray-700 dark:bg-gray-800"
-              >
+            const clickable = Boolean(onFeatureClick);
+            const cardClassName = cn(
+              'group relative overflow-hidden rounded-[20px] border border-gray-100 bg-white text-left transition-all duration-200 dark:border-gray-700 dark:bg-gray-800',
+              clickable &&
+                'cursor-pointer hover:border-blue-200 hover:shadow-lg hover:shadow-blue-100/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:hover:border-blue-500/50 dark:hover:bg-gray-700/60 dark:hover:shadow-none',
+            );
+
+            const content = (
+              <>
                 {feature.iconSrc ? (
                   <img
                     src={getPublicAssetPath(feature.iconSrc)}
                     alt=""
-                    className="h-24 w-full object-contain object-left"
+                    className="h-20 w-full object-contain object-left"
                   />
                 ) : (
                   <div
                     className={cn(
-                      'flex h-28 items-center justify-center',
+                      'flex h-20 items-center justify-center',
                       feature.iconClass || 'bg-primary-soft text-primary',
                     )}
                   >
-                    <Icon size={56} />
+                    <Icon size={44} />
                   </div>
                 )}
-                <div className="px-5 pb-5 pt-3">
+                <div className="px-4 pb-4 pt-2.5 pr-11">
                   <h3 className="text-[15px] font-bold text-gray-900 dark:text-white">
                     {feature.title}
                   </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-[13px] leading-[1.7] text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 whitespace-pre-line text-[13px] leading-[1.6] text-gray-500 dark:text-gray-400">
                     {feature.description}
                   </p>
                 </div>
-                <div className="absolute bottom-5 right-5 flex size-7 items-center justify-center rounded-full bg-gray-50 text-gray-400 transition-colors group-hover:bg-primary-soft group-hover:text-primary dark:bg-gray-700">
-                  <ArrowRight size={14} />
-                </div>
+                {clickable && (
+                  <div className="absolute bottom-4 right-4 flex size-7 items-center justify-center rounded-full bg-gray-50 text-gray-400 transition-colors group-hover:bg-primary-soft group-hover:text-primary dark:bg-gray-700 dark:group-hover:text-blue-300">
+                    <ArrowRight size={14} />
+                  </div>
+                )}
+              </>
+            );
+
+            return clickable ? (
+              <button
+                key={feature.title}
+                type="button"
+                onClick={() => onFeatureClick?.(feature)}
+                className={cardClassName}
+              >
+                {content}
+              </button>
+            ) : (
+              <div key={feature.title} className={cardClassName}>
+                {content}
               </div>
             );
           })}
@@ -292,11 +324,13 @@ export function ChatMessageBubble({
   role,
   children,
   avatar,
+  actions,
   className,
 }: {
   role: string;
   children?: ReactNode;
   avatar?: ReactNode;
+  actions?: ReactNode;
   className?: string;
 }) {
   const isUser = role === 'user';
@@ -312,15 +346,18 @@ export function ChatMessageBubble({
           {avatar}
         </div>
       )}
-      <div
-        className={cn(
-          'max-w-[82%] rounded-3xl px-5 py-4 text-sm leading-7 shadow-sm',
-          isUser
-            ? 'rounded-tr-md bg-primary text-white'
-            : 'rounded-tl-md bg-white text-gray-800 dark:bg-gray-700 dark:text-gray-100',
-        )}
-      >
-        {children}
+      <div className={cn('flex min-w-0 max-w-[82%] flex-col gap-1.5', isUser && 'items-end')}>
+        <div
+          className={cn(
+            'min-w-0 max-w-full break-words rounded-3xl px-5 py-4 text-sm leading-7 shadow-sm',
+            isUser
+              ? 'rounded-tr-md bg-primary text-white'
+              : 'rounded-tl-md bg-white text-gray-800 dark:bg-gray-700 dark:text-gray-100',
+          )}
+        >
+          {children}
+        </div>
+        {actions && <div className="flex items-center gap-1 px-1">{actions}</div>}
       </div>
     </div>
   );
@@ -345,38 +382,39 @@ export function ChatComposer({
   inputRef?: RefObject<HTMLTextAreaElement>;
   placeholder?: string;
 }) {
+  const localRef = useRef<HTMLTextAreaElement>(null);
+  const resolvedRef = inputRef || localRef;
+
+  useEffect(() => {
+    const el = resolvedRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [value, resolvedRef]);
+
   return (
     <div className="rounded-[20px] border border-blue-200/60 bg-white p-4 shadow-[0_2px_16px_rgba(37,99,235,0.06)] dark:border-gray-700 dark:bg-gray-800">
       <textarea
-        ref={inputRef}
+        ref={resolvedRef}
         value={value}
         onChange={onChange}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         rows={1}
-        className="min-h-[24px] w-full resize-none border-0 bg-transparent p-0 text-[15px] text-gray-900 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-white"
+        className="max-h-40 min-h-[24px] w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-[15px] leading-6 text-gray-900 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-white"
       />
       <div className="mt-3 flex items-center justify-between gap-3">
+        <span className="text-[12px] text-gray-400">按 Enter 发送，Shift + Enter 换行</span>
         <button
           type="button"
-          className="inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-blue-50 hover:text-primary dark:text-gray-400 dark:hover:bg-gray-700"
-          title="上传文件"
+          onClick={onSend}
+          disabled={disabled || loading}
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-md shadow-blue-500/25 transition-all hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-primary/40"
+          aria-label="发送问题"
+          title="发送问题"
         >
-          <Paperclip size={16} />
+          {loading ? <Sparkles size={18} className="animate-pulse" /> : <Send size={18} />}
         </button>
-        <div className="flex items-center gap-3">
-          <span className="text-[12px] text-gray-400">按 Enter 发送，Shift + Enter 换行</span>
-          <button
-            type="button"
-            onClick={onSend}
-            disabled={disabled || loading}
-            className="inline-flex size-10 items-center justify-center rounded-full bg-primary text-white shadow-md shadow-blue-500/25 transition-all hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-primary/40"
-            aria-label="发送问题"
-            title="发送问题"
-          >
-            {loading ? <Sparkles size={18} className="animate-pulse" /> : <Send size={18} />}
-          </button>
-        </div>
       </div>
     </div>
   );

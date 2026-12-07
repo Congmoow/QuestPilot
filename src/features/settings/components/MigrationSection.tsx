@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { DatabaseBackup, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, DatabaseBackup, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   ActionButton,
   AlertBanner,
@@ -12,12 +13,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  StatusBadge,
   SurfaceCard,
 } from '../../../components/ui';
 import { useMigration } from '../hooks/useMigration';
 
 const MigrationSection = () => {
   const [pendingReplacePath, setPendingReplacePath] = useState<string | null>(null);
+  const [manualExpanded, setManualExpanded] = useState(false);
 
   const {
     migrationStatus,
@@ -31,146 +34,199 @@ const MigrationSection = () => {
     handleBackupAndReplace,
   } = useMigration();
 
+  const isExpanded =
+    manualExpanded || needsExplicitReset || Boolean(migrationResult) || Boolean(migrationError);
+
+  const handleCopyBackupPath = async (backupPath: string) => {
+    try {
+      await navigator.clipboard.writeText(backupPath);
+      toast.success('已复制备份路径');
+    } catch {
+      toast.error('复制失败，请手动选中复制');
+    }
+  };
+
+  const statusBadge = needsExplicitReset ? (
+    <StatusBadge variant="warning">检测到旧库冲突</StatusBadge>
+  ) : migrationStatus ? (
+    <StatusBadge variant="success">
+      {migrationStatus.recommendedAction === 'auto_migrate' ? '自动迁移就绪' : '无旧库冲突'}
+    </StatusBadge>
+  ) : (
+    <StatusBadge variant="muted">检测中</StatusBadge>
+  );
+
   return (
     <SurfaceCard padding="p-6">
-      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-4">
-          <div className="ui-icon-tile size-12 bg-amber-50 text-amber-600">
+          <div className="ui-icon-tile size-12 bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-300">
             <DatabaseBackup size={24} />
           </div>
           <div>
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">Tauri 数据迁移</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">Tauri 数据迁移</h2>
+              {statusBadge}
+            </div>
             <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
-              当当前 Tauri 数据库已有数据时，旧 Electron
-              数据库不会被自动覆盖；如需切换旧库，必须先备份当前库再显式替换。
+              用于从旧版 Electron 数据库迁移历史题库；当新旧库同时存在数据时，可先备份再显式替换。
             </p>
           </div>
         </div>
-        <ActionButton
-          variant="secondary"
-          icon={RefreshCw}
-          onClick={loadMigrationStatus}
-          disabled={loadingMigrationStatus}
-          loading={loadingMigrationStatus}
-        >
-          刷新状态
-        </ActionButton>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            icon={RefreshCw}
+            onClick={loadMigrationStatus}
+            disabled={loadingMigrationStatus}
+            loading={loadingMigrationStatus}
+          >
+            刷新状态
+          </ActionButton>
+          {!needsExplicitReset && !migrationResult && !migrationError && (
+            <ActionButton
+              variant="ghost"
+              size="sm"
+              icon={isExpanded ? ChevronUp : ChevronDown}
+              onClick={() => setManualExpanded((prev) => !prev)}
+            >
+              {isExpanded ? '收起' : '展开详情'}
+            </ActionButton>
+          )}
+        </div>
       </div>
 
-      <div className="space-y-4">
-        {migrationError && (
-          <AlertBanner type="danger" title="迁移状态异常">
-            {migrationError}
-          </AlertBanner>
-        )}
+      {isExpanded && (
+        <div className="mt-4 space-y-4">
+          {migrationError && (
+            <AlertBanner type="danger" title="迁移状态异常">
+              {migrationError}
+            </AlertBanner>
+          )}
 
-        {migrationResult && (
-          <AlertBanner type="success" title="已备份并使用旧库替换">
-            当前数据库已替换；备份路径：{migrationResult.backupPath || '无旧库备份'}
-            。请重启应用确认数据。
-          </AlertBanner>
-        )}
+          {migrationResult && (
+            <AlertBanner type="success" title="已备份并使用旧库替换">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  当前数据库已替换；备份路径：{migrationResult.backupPath || '无旧库备份'}
+                  。请重启应用确认数据。
+                </span>
+                {migrationResult.backupPath && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyBackupPath(migrationResult.backupPath!)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800 transition-colors hover:bg-green-200 dark:bg-green-900/50 dark:text-green-200"
+                  >
+                    <Copy size={12} />
+                    复制路径
+                  </button>
+                )}
+              </div>
+            </AlertBanner>
+          )}
 
-        {migrationStatus ? (
-          <>
-            {needsExplicitReset ? (
-              <AlertBanner type="warning" title="检测到旧库数据">
-                当前 Tauri
-                数据库和旧数据库都包含用户数据，系统不会自动覆盖。请确认后选择一个旧库执行备份替换。
-              </AlertBanner>
-            ) : (
-              <AlertBanner
-                type={migrationStatus.recommendedAction === 'auto_migrate' ? 'info' : 'success'}
-              >
-                {migrationStatus.recommendedAction === 'auto_migrate'
-                  ? '检测到旧库数据，当前目标库为空或缺失时会自动迁移。'
-                  : '未检测到需要人工处置的旧库冲突。'}
-              </AlertBanner>
-            )}
-
-            <div className="grid gap-3">
-              {legacyCandidatesWithData.length === 0 ? (
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  暂无包含用户数据的旧数据库候选。
-                </p>
+          {migrationStatus ? (
+            <>
+              {needsExplicitReset ? (
+                <AlertBanner type="warning" title="检测到旧库数据">
+                  当前 Tauri
+                  数据库和旧数据库都包含用户数据，系统不会自动覆盖。请确认后选择一个旧库执行备份替换。
+                </AlertBanner>
               ) : (
-                legacyCandidatesWithData.map((candidate) => {
-                  const fileName = candidate.path.split(/[/\\]/).pop() || candidate.path;
-                  const isReplacing = replacingLegacyPath === candidate.path;
-                  return (
-                    <div
-                      key={candidate.path}
-                      className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 dark:border-gray-700 dark:bg-gray-800/70"
-                    >
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-gray-900 dark:text-white">
-                            {fileName}
-                          </p>
-                          <p
-                            className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400"
-                            title={candidate.path}
-                          >
-                            {candidate.path}
-                          </p>
-                          {candidate.inspectError && (
-                            <p className="mt-2 text-xs text-danger">{candidate.inspectError}</p>
-                          )}
-                        </div>
-                        <AlertDialog
-                          open={pendingReplacePath === candidate.path}
-                          onOpenChange={(open) => !open && setPendingReplacePath(null)}
-                        >
-                          <AlertDialogTrigger asChild>
-                            <ActionButton
-                              variant="danger"
-                              onClick={() => setPendingReplacePath(candidate.path)}
-                              disabled={!needsExplicitReset || isReplacing}
-                              loading={isReplacing}
-                            >
-                              备份并使用旧库替换
-                            </ActionButton>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>危险操作确认</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                将备份当前 Tauri 数据库并替换为旧库：
-                                <br />
-                                <code className="mt-2 block rounded-lg bg-gray-100 px-2 py-1 text-xs dark:bg-gray-700">
-                                  {candidate.path}
-                                </code>
-                                <br />
-                                此操作不可撤销，请确认后再继续。
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel onClick={() => setPendingReplacePath(null)}>
-                                取消
-                              </AlertDialogCancel>
-                              <AlertDialogAction
-                                variant="danger"
-                                onClick={() => {
-                                  setPendingReplacePath(null);
-                                  handleBackupAndReplace(candidate.path);
-                                }}
-                              >
-                                确认替换
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </div>
-                    </div>
-                  );
-                })
+                <AlertBanner
+                  type={migrationStatus.recommendedAction === 'auto_migrate' ? 'info' : 'success'}
+                >
+                  {migrationStatus.recommendedAction === 'auto_migrate'
+                    ? '检测到旧库数据，当前目标库为空或缺失时会自动迁移。'
+                    : '未检测到需要人工处置的旧库冲突。'}
+                </AlertBanner>
               )}
-            </div>
-          </>
-        ) : (
-          <AlertBanner type="info">正在读取旧库迁移状态...</AlertBanner>
-        )}
-      </div>
+
+              <div className="grid gap-3">
+                {legacyCandidatesWithData.length === 0 ? (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    暂无包含用户数据的旧数据库候选。
+                  </p>
+                ) : (
+                  legacyCandidatesWithData.map((candidate) => {
+                    const fileName = candidate.path.split(/[/\\]/).pop() || candidate.path;
+                    const isReplacing = replacingLegacyPath === candidate.path;
+                    return (
+                      <div
+                        key={candidate.path}
+                        className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 dark:border-gray-700 dark:bg-gray-800/70"
+                      >
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-gray-900 dark:text-white">
+                              {fileName}
+                            </p>
+                            <p
+                              className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400"
+                              title={candidate.path}
+                            >
+                              {candidate.path}
+                            </p>
+                            {candidate.inspectError && (
+                              <p className="mt-2 text-xs text-danger">{candidate.inspectError}</p>
+                            )}
+                          </div>
+                          <AlertDialog
+                            open={pendingReplacePath === candidate.path}
+                            onOpenChange={(open) => !open && setPendingReplacePath(null)}
+                          >
+                            <AlertDialogTrigger asChild>
+                              <ActionButton
+                                variant="danger"
+                                onClick={() => setPendingReplacePath(candidate.path)}
+                                disabled={!needsExplicitReset || isReplacing}
+                                loading={isReplacing}
+                              >
+                                备份并使用旧库替换
+                              </ActionButton>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>危险操作确认</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  将先备份当前 Tauri 数据库，再替换为选中的旧库：
+                                  <br />
+                                  <code className="mt-2 block break-all rounded-lg bg-gray-100 px-2 py-1 text-xs dark:bg-gray-700">
+                                    {candidate.path}
+                                  </code>
+                                  <br />
+                                  替换后建议重启应用继续使用，请确认后再继续。
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel onClick={() => setPendingReplacePath(null)}>
+                                  取消
+                                </AlertDialogCancel>
+                                <AlertDialogAction
+                                  variant="danger"
+                                  onClick={() => {
+                                    setPendingReplacePath(null);
+                                    handleBackupAndReplace(candidate.path);
+                                  }}
+                                >
+                                  确认替换
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <AlertBanner type="info">正在读取旧库迁移状态...</AlertBanner>
+          )}
+        </div>
+      )}
     </SurfaceCard>
   );
 };

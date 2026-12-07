@@ -118,6 +118,29 @@ describe('Tauri-only API 门面', () => {
     expect(invokeMock).toHaveBeenCalledWith('settings_get_api_config', {});
   });
 
+  it('测试 API 连接支持无参兼容与传入临时表单配置', async () => {
+    const { testApiConnection } = await import('../../../src/api');
+    invokeMock.mockResolvedValue({ success: true, message: 'OK' });
+
+    await testApiConnection();
+    expect(invokeMock).toHaveBeenLastCalledWith('settings_test_api_connection', {});
+
+    await testApiConnection({
+      apiKey: 'temp-key',
+      apiUrl: 'https://api.example.com',
+      modelId: 'gpt-4o',
+      provider: 'openai',
+    });
+    expect(invokeMock).toHaveBeenLastCalledWith('settings_test_api_connection', {
+      config: {
+        apiKey: 'temp-key',
+        apiUrl: 'https://api.example.com',
+        modelId: 'gpt-4o',
+        provider: 'openai',
+      },
+    });
+  });
+
   it('AI 问答传递消息与 promptId', async () => {
     const { chatWithAI } = await import('../../../src/api');
     invokeMock.mockResolvedValueOnce({ success: true, content: '回答' });

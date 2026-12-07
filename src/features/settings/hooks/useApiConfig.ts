@@ -1,42 +1,78 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import api from '../../../api';
-import type { ApiConnectionResult } from '../../../api';
+import { queryKeys } from '../../../api/queryKeys';
 import { AI_PROVIDERS } from '../utils/providers';
-
-type TestResult = ApiConnectionResult & { message: string };
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
+const isValidHttpUrl = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+type SavedSnapshot = {
+  provider: string;
+  apiUrl: string;
+  modelId: string;
+};
+
 export const useApiConfig = () => {
-  const [provider, setProvider] = useState('custom');
+  const qc = useQueryClient();
+  const [provider, setProvider] = useState('openai');
   const [apiKey, setApiKey] = useState('');
   const [apiKeyPreview, setApiKeyPreview] = useState('');
   const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
-  const [apiUrl, setApiUrl] = useState('https://api.newcoin.top');
-  const [modelId, setModelId] = useState('minimax-m2');
+  const [apiUrl, setApiUrl] = useState('https://api.openai.com');
+  const [modelId, setModelId] = useState('gpt-4o-mini');
   const [showApiKey, setShowApiKey] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<SavedSnapshot>({
+    provider: 'openai',
+    apiUrl: 'https://api.openai.com',
+    modelId: 'gpt-4o-mini',
+  });
 
   useEffect(() => {
     const loadConfig = async () => {
       try {
         const config = await api.settings.getApiConfig();
+        const loadedProvider = config.provider || 'custom';
+        const loadedUrl = config.apiUrl || '';
+        const loadedModel = config.modelId || '';
         setApiKey('');
         setApiKeyPreview(config.apiKeyPreview || '');
         setHasSavedApiKey(Boolean(config.hasApiKey || config.apiKey));
-        setApiUrl(config.apiUrl || 'https://api.newcoin.top');
-        setModelId(config.modelId || 'minimax-m2');
-        setProvider(config.provider || 'custom');
+        setApiUrl(loadedUrl);
+        setModelId(loadedModel);
+        setProvider(loadedProvider);
+        setSavedSnapshot({
+          provider: loadedProvider,
+          apiUrl: loadedUrl,
+          modelId: loadedModel,
+        });
       } catch (error) {
         console.error('加载 API 配置失败:', error);
+        toast.error(errorMessage(error, '加载 API 配置失败'));
       }
     };
     loadConfig();
   }, []);
+
+  const currentProvider = AI_PROVIDERS.find((p) => p.id === provider) || AI_PROVIDERS[0];
+
+  const isDirty =
+    Boolean(apiKey.trim()) ||
+    provider !== savedSnapshot.provider ||
+    apiUrl.trim() !== savedSnapshot.apiUrl.trim() ||
+    modelId.trim() !== savedSnapshot.modelId.trim();
 
   const handleProviderChange = (providerId: string) => {
     setProvider(providerId);
@@ -47,23 +83,51 @@ export const useApiConfig = () => {
         setModelId(selected.models[0]);
       }
     }
-    setTestResult(null);
+  };
+
+  const handleResetProviderUrl = () => {
+    if (currentProvider.url) {
+      setApiUrl(currentProvider.url);
+    }
   };
 
   const handleSaveApiConfig = async () => {
+    const trimmedUrl = apiUrl.trim();
+    if (!trimmedUrl || !isValidHttpUrl(trimmedUrl)) {
+      toast.error('请输入有效的 API 地址（需以 http:// 或 https:// 开头）');
+      return;
+    }
+
+    const resolvedModelId = modelId.trim() || currentProvider.models[0] || '';
+
     setSaving(true);
-    setSaved(false);
-    setTestResult(null);
     try {
-      await api.settings.setApiConfig({ apiKey: apiKey.trim(), apiUrl, modelId, provider });
+      await api.settings.setApiConfig({
+        apiKey: apiKey.trim(),
+        apiUrl: trimmedUrl,
+        modelId: resolvedModelId,
+        provider,
+      });
       const config = await api.settings.getApiConfig();
+      const nextUrl = config.apiUrl || trimmedUrl;
+      const nextModel = config.modelId || resolvedModelId;
+      const nextProvider = config.provider || provider;
       setApiKey('');
       setApiKeyPreview(config.apiKeyPreview || '');
       setHasSavedApiKey(Boolean(config.hasApiKey || config.apiKey));
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
+      setApiUrl(nextUrl);
+      setModelId(nextModel);
+      setProvider(nextProvider);
+      setSavedSnapshot({
+        provider: nextProvider,
+        apiUrl: nextUrl,
+        modelId: nextModel,
+      });
+      await qc.invalidateQueries({ queryKey: queryKeys.settings.apiConfig() });
+      toast.success('API 配置已保存');
     } catch (error) {
       console.error('保存 API 配置失败:', error);
+      toast.error(errorMessage(error, '保存 API 配置失败'));
     } finally {
       setSaving(false);
     }
@@ -71,27 +135,32 @@ export const useApiConfig = () => {
 
   const handleTestConnection = async () => {
     if (!apiKey.trim() && !hasSavedApiKey) {
-      setTestResult({ success: false, message: '请先输入 API Key' });
+      toast.error('请先输入 API Key');
       return;
     }
+    const trimmedUrl = apiUrl.trim();
+    if (!trimmedUrl || !isValidHttpUrl(trimmedUrl)) {
+      toast.error('请先输入有效的 API 地址（需以 http:// 或 https:// 开头）');
+      return;
+    }
+
+    const resolvedModelId = modelId.trim() || currentProvider.models[0] || '';
+
     setTesting(true);
-    setTestResult(null);
     try {
-      await api.settings.setApiConfig({ apiKey: apiKey.trim(), apiUrl, modelId, provider });
-      const result = await api.settings.testApiConnection();
-      const config = await api.settings.getApiConfig();
-      setApiKey('');
-      setApiKeyPreview(config.apiKeyPreview || '');
-      setHasSavedApiKey(Boolean(config.hasApiKey || config.apiKey));
-      setTestResult({ success: true, message: result.message || 'API 连接成功' });
+      const result = await api.settings.testApiConnection({
+        apiKey: apiKey.trim(),
+        apiUrl: trimmedUrl,
+        modelId: resolvedModelId,
+        provider,
+      });
+      toast.success(result.message || 'API 连接测试成功');
     } catch (error) {
-      setTestResult({ success: false, message: errorMessage(error, 'API 连接失败') });
+      toast.error(errorMessage(error, 'API 连接测试失败'));
     } finally {
       setTesting(false);
     }
   };
-
-  const currentProvider = AI_PROVIDERS.find((p) => p.id === provider) || AI_PROVIDERS[0];
 
   return {
     provider,
@@ -106,11 +175,11 @@ export const useApiConfig = () => {
     showApiKey,
     setShowApiKey,
     testing,
-    testResult,
     saving,
-    saved,
+    isDirty,
     currentProvider,
     handleProviderChange,
+    handleResetProviderUrl,
     handleSaveApiConfig,
     handleTestConnection,
   };

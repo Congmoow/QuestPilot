@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import api from '../../../api';
 import type {
   LegacyDatabaseCandidate,
@@ -34,20 +35,18 @@ export const useMigration = () => {
   };
 
   const handleBackupAndReplace = async (legacyPath: string) => {
-    const confirmed = window.confirm(
-      '此操作会先备份当前 Tauri 数据库，然后使用选中的旧数据库替换当前数据库。替换后建议重启应用继续使用。是否继续？',
-    );
-    if (!confirmed) return;
-
     setReplacingLegacyPath(legacyPath);
     setMigrationError('');
     setMigrationResult(null);
     try {
       const result = await api.migration.backupAndReplaceFromLegacy(legacyPath);
       setMigrationResult(result);
+      toast.success('已完成备份并使用旧库替换，建议重启应用确认数据');
       await loadMigrationStatus();
     } catch (error) {
-      setMigrationError(errorMessage(error, '备份并替换旧库失败'));
+      const msg = errorMessage(error, '备份并替换旧库失败');
+      setMigrationError(msg);
+      toast.error(msg);
     } finally {
       setReplacingLegacyPath(null);
     }

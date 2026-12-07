@@ -283,8 +283,12 @@ export const setApiConfig = async (
   config: Pick<ApiConfig, 'apiKey' | 'apiUrl' | 'modelId' | 'provider'>,
 ): Promise<{ success: boolean }> => invokeTauriCommand('settings_set_api_config', { config });
 
-export const testApiConnection = async (): Promise<ApiConnectionResult> =>
-  invokeTauriCommand('settings_test_api_connection');
+export const testApiConnection = async (
+  config?: Partial<Pick<ApiConfig, 'apiKey' | 'apiUrl' | 'modelId' | 'provider'>>,
+): Promise<ApiConnectionResult> =>
+  config
+    ? invokeTauriCommand('settings_test_api_connection', { config })
+    : invokeTauriCommand('settings_test_api_connection');
 
 // ==================== 数据迁移 API ====================
 

@@ -1,6 +1,4 @@
-import { useEffect } from 'react';
-import { Cpu, Globe, Key, TestTube } from 'lucide-react';
-import { toast } from 'sonner';
+import { Cpu, Globe, Key, RotateCcw, TestTube } from 'lucide-react';
 import {
   ActionButton,
   Field,
@@ -9,6 +7,7 @@ import {
   SurfaceCard,
   TextInput,
 } from '../../../components/ui';
+import { cn } from '../../../lib/utils';
 import { useApiConfig } from '../hooks/useApiConfig';
 import { AI_PROVIDERS } from '../utils/providers';
 
@@ -26,43 +25,38 @@ const ApiConfigSection = () => {
     showApiKey,
     setShowApiKey,
     testing,
-    testResult,
     saving,
-    saved,
+    isDirty,
     currentProvider,
     handleProviderChange,
+    handleResetProviderUrl,
     handleSaveApiConfig,
     handleTestConnection,
   } = useApiConfig();
 
-  useEffect(() => {
-    if (saved) {
-      toast.success('配置已保存');
-    }
-  }, [saved]);
-
-  useEffect(() => {
-    if (testResult) {
-      if (testResult.success) {
-        toast.success(testResult.message || 'API 连接成功');
-      } else {
-        toast.error(testResult.message || 'API 连接失败');
-      }
-    }
-  }, [testResult]);
+  const canResetUrl = Boolean(currentProvider.url && apiUrl.trim() !== currentProvider.url);
 
   return (
     <SurfaceCard padding="p-6">
-      <div className="mb-4 flex items-start gap-4">
-        <div className="ui-icon-tile size-12 bg-violet-50 text-violet-600">
-          <Key size={24} />
-        </div>
-        <div>
-          <h2 className="text-base font-bold text-gray-900 dark:text-white">AI API 配置</h2>
-          <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
-            支持 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱等主流 AI 服务，配置后可使用 AI
-            智能识别和问答功能。
-          </p>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-4">
+          <div className="ui-icon-tile size-12 bg-violet-50 text-violet-600 dark:bg-violet-950/50 dark:text-violet-300">
+            <Key size={24} />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">AI API 配置</h2>
+              {isDirty && (
+                <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                  有未保存更改
+                </span>
+              )}
+            </div>
+            <p className="mt-1 max-w-4xl text-xs leading-5 text-gray-500 dark:text-gray-400">
+              支持 OpenAI、Claude、Gemini、DeepSeek、通义千问、智谱等主流 AI 服务，配置后可使用 AI
+              智能识别、查重和问答功能。
+            </p>
+          </div>
         </div>
       </div>
 
@@ -86,18 +80,33 @@ const ApiConfigSection = () => {
 
         <Field
           label={
-            <span className="inline-flex items-center gap-2">
-              <Globe size={16} />
-              API 地址
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2">
+                <Globe size={16} />
+                API 地址
+              </span>
+              {canResetUrl && (
+                <button
+                  type="button"
+                  onClick={handleResetProviderUrl}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline dark:text-blue-300"
+                >
+                  <RotateCcw size={12} />
+                  恢复默认地址
+                </button>
+              )}
+            </div>
           }
-          hint={provider === 'custom' ? '支持 OpenAI 兼容的 API 地址' : undefined}
+          hint={
+            provider === 'custom'
+              ? '支持 OpenAI 兼容的 API 基础地址（如 https://api.example.com）'
+              : '已预填该服务商默认地址，如有代理或中转地址可直接修改'
+          }
         >
           <TextInput
             value={apiUrl}
             onChange={(e) => setApiUrl(e.target.value)}
-            placeholder={currentProvider.placeholder || 'https://api.openai.com'}
-            disabled={provider !== 'custom'}
+            placeholder={currentProvider.urlPlaceholder}
           />
         </Field>
 
@@ -120,9 +129,7 @@ const ApiConfigSection = () => {
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={
-              hasSavedApiKey
-                ? '留空则保留已保存 Key'
-                : currentProvider.placeholder || '输入 API Key'
+              hasSavedApiKey ? '留空则保留已保存 Key' : currentProvider.apiKeyPlaceholder
             }
           />
         </Field>
@@ -131,42 +138,48 @@ const ApiConfigSection = () => {
           label={
             <span className="inline-flex items-center gap-2">
               <Cpu size={16} />
-              模型名称（可选）
+              模型名称
             </span>
           }
+          hint={
+            currentProvider.models.length > 0
+              ? '可直接点击下方推荐模型快速填入，或手动输入其他模型 ID'
+              : '请输入目标服务支持的模型 ID，如 gpt-4o'
+          }
         >
-          {currentProvider.models.length > 0 ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              <SelectInput
-                value={currentProvider.models.includes(modelId) ? modelId : ''}
-                onChange={(e) => setModelId(e.target.value)}
-              >
-                {currentProvider.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-                {!currentProvider.models.includes(modelId) && modelId && (
-                  <option value={modelId}>{modelId} (自定义)</option>
-                )}
-              </SelectInput>
-              <TextInput
-                value={modelId}
-                onChange={(e) => setModelId(e.target.value)}
-                placeholder="或输入自定义模型 ID"
-              />
-            </div>
-          ) : (
+          <div className="space-y-2.5">
             <TextInput
               value={modelId}
               onChange={(e) => setModelId(e.target.value)}
-              placeholder="gpt-3.5-turbo"
+              placeholder={currentProvider.models[0] || '输入模型 ID，如 gpt-4o'}
             />
-          )}
+            {currentProvider.models.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {currentProvider.models.map((model) => {
+                  const selected = modelId.trim() === model;
+                  return (
+                    <button
+                      key={model}
+                      type="button"
+                      onClick={() => setModelId(model)}
+                      className={cn(
+                        'rounded-chip border px-2.5 py-1 text-xs font-medium transition-colors',
+                        selected
+                          ? 'border-primary/40 bg-primary-soft text-primary dark:border-blue-500/50 dark:text-blue-300'
+                          : 'border-gray-200 bg-gray-50 text-gray-600 hover:border-blue-200 hover:bg-blue-50/60 hover:text-primary dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-blue-500/40 dark:hover:text-blue-300',
+                      )}
+                    >
+                      {model}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </Field>
       </div>
 
-      <div className="mt-5 space-y-3">
+      <div className="mt-5 space-y-2.5">
         <div className="flex flex-wrap gap-3">
           <ActionButton onClick={handleSaveApiConfig} disabled={saving} loading={saving}>
             保存配置
@@ -181,6 +194,9 @@ const ApiConfigSection = () => {
             测试连接
           </ActionButton>
         </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500">
+          提示：「测试连接」仅用当前表单参数发起探测，不会覆盖已保存配置；验证通过后请点击「保存配置」。
+        </p>
       </div>
     </SurfaceCard>
   );
