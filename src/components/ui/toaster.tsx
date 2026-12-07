@@ -35,6 +35,7 @@ export function Toaster() {
     <SonnerToaster
       theme={theme}
       position="top-right"
+      offset={{ top: 56, right: 16 }}
       richColors
       closeButton
       toastOptions={{

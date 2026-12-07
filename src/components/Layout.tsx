@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, type FC } from 'react';
-import { Outlet, NavLink } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Moon, Sun } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef, type FC } from 'react';
+import { Outlet, NavLink, useLocation } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Moon, Search, Sun } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { getTheme, setTheme as setThemeApi } from '../api';
 import {
@@ -18,30 +18,43 @@ type Theme = 'light' | 'dark' | 'system';
 
 type ThemeContextValue = {
   theme: Theme;
+  resolvedTheme: 'light' | 'dark';
   setTheme: (t: Theme) => void;
 };
 
 export const ThemeContext = React.createContext<ThemeContextValue>({
   theme: 'system',
+  resolvedTheme: 'light',
   setTheme: () => {},
 });
 
+const SIDEBAR_COLLAPSE_WIDTH = 1040;
+
 const Layout: FC = () => {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const location = useLocation();
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= SIDEBAR_COLLAPSE_WIDTH : true,
+  );
+  const wasCompactRef = useRef(
+    typeof window !== 'undefined' ? window.innerWidth < SIDEBAR_COLLAPSE_WIDTH : false,
+  );
   const [theme, setThemeState] = useState<Theme>('system');
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false,
+  );
   const [commandOpen, setCommandOpen] = useState(false);
 
-  // 处理侧边栏响应式展开状态
+  // 仅在跨越断点宽度时自动调整侧边栏，避免拖拽窗口高度或微调时覆盖用户的手动折叠状态
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth < 1040) {
-        setIsSidebarOpen(false);
-      } else {
-        setIsSidebarOpen(true);
+      const isCompact = window.innerWidth < SIDEBAR_COLLAPSE_WIDTH;
+      if (isCompact !== wasCompactRef.current) {
+        wasCompactRef.current = isCompact;
+        setIsSidebarOpen(!isCompact);
       }
     };
-
-    handleResize();
 
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
@@ -57,7 +70,6 @@ const Layout: FC = () => {
         }
       } catch (error) {
         console.error('加载主题设置失败:', error);
-        // 如果数据库读取失败，尝试从 localStorage 读取作为后备
         const stored = localStorage.getItem('theme');
         if (stored === 'light' || stored === 'dark' || stored === 'system') {
           setThemeState(stored);
@@ -65,13 +77,12 @@ const Layout: FC = () => {
       }
     };
 
-    loadTheme();
+    void loadTheme();
   }, []);
 
   // 设置主题并持久化到数据库
   const setTheme = useCallback(async (newTheme: Theme) => {
     setThemeState(newTheme);
-    // 同时保存到 localStorage 作为后备
     localStorage.setItem('theme', newTheme);
 
     try {
@@ -81,41 +92,35 @@ const Layout: FC = () => {
     }
   }, []);
 
-  // 根据主题更新 html 的 dark class，并在“跟随系统”模式下监听系统主题变化
+  // 监听系统主题变化并同步 html.dark class
   useEffect(() => {
-    const root = document.documentElement;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemDark(mediaQuery.matches);
 
-    const applyTheme = () => {
-      // 先移除 dark class，再根据条件添加
-      root.classList.remove('dark');
-
-      if (theme === 'dark') {
-        root.classList.add('dark');
-      } else if (theme === 'system' && mediaQuery.matches) {
-        root.classList.add('dark');
-      }
-      // theme === 'light' 时不添加 dark class
-    };
-
-    applyTheme();
-
-    const handleChange = () => {
-      if (theme === 'system') {
-        root.classList.remove('dark');
-        if (mediaQuery.matches) {
-          root.classList.add('dark');
-        }
-      }
+    const handleChange = (e: MediaQueryListEvent) => {
+      setSystemDark(e.matches);
     };
 
     mediaQuery.addEventListener('change', handleChange);
     return () => mediaQuery.removeEventListener('change', handleChange);
-  }, [theme]);
+  }, []);
+
+  const resolvedTheme: 'light' | 'dark' =
+    theme === 'dark' || (theme === 'system' && systemDark) ? 'dark' : 'light';
+  const isDarkActive = resolvedTheme === 'dark';
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkActive);
+  }, [isDarkActive]);
 
   const navItems = [
     { path: '/dashboard', label: '首页', icon: SidebarDashboardIcon },
-    { path: '/question-preview', label: '题库预览', icon: SidebarQuestionBankIcon },
+    {
+      path: '/question-preview',
+      label: '题库预览',
+      icon: SidebarQuestionBankIcon,
+      matchPaths: ['/question-preview', '/manual-entry', '/csv-import'],
+    },
     { path: '/practice', label: '随机练题', icon: SidebarPracticeIcon },
     { path: '/wrong-book', label: '错题本', icon: SidebarWrongBookIcon },
     { path: '/ai-import', label: 'AI智能录入', icon: SidebarAiImportIcon },
@@ -125,7 +130,7 @@ const Layout: FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
       }
@@ -134,109 +139,138 @@ const Layout: FC = () => {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const lightModeActive = theme !== 'dark';
-
   const handleToggleTheme = () => {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
+    void setTheme(isDarkActive ? 'light' : 'dark');
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
       <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
       <div className="app-canvas flex h-full overflow-hidden">
         <aside
-          style={{ width: isSidebarOpen ? 264 : 76 }}
-          className="relative z-20 flex shrink-0 flex-col overflow-visible border-r border-gray-200/80 bg-white shadow-[8px_0_28px_rgba(15,23,42,0.04)] transition-all duration-300 dark:border-gray-800 dark:bg-gray-800"
+          style={{ width: isSidebarOpen ? 248 : 76 }}
+          className="relative z-20 flex shrink-0 flex-col overflow-visible border-r border-gray-200/80 bg-white shadow-[8px_0_28px_rgba(15,23,42,0.04)] transition-[width] duration-200 dark:border-gray-800 dark:bg-gray-900"
         >
-          <div
-            className={cn('flex h-20 items-center px-6', !isSidebarOpen && 'justify-center px-0')}
-          >
-            {isSidebarOpen && (
-              <div className="min-w-0">
-                <div>
-                  <p className="text-base font-semibold text-gray-600 dark:text-gray-300">
-                    你的专属题库管理与学习助手
-                  </p>
-                  <p className="mt-0.5 text-xs font-medium text-gray-400 dark:text-gray-500">
-                    QuestPilot 智能题库与学习助手
-                  </p>
-                </div>
-              </div>
+          <div className={cn('px-3 pt-4', !isSidebarOpen && 'flex justify-center px-2')}>
+            {isSidebarOpen ? (
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-gray-200/80 bg-gray-50/80 px-3 text-xs font-medium text-gray-500 transition-colors hover:border-primary-secondary/60 hover:bg-primary-soft/60 hover:text-primary dark:border-gray-700/80 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:border-primary-secondary/50 dark:hover:text-blue-300"
+                title="快速跳转页面 (Ctrl+K)"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Search size={14} className="shrink-0" />
+                  快速导航...
+                </span>
+                <kbd className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500">
+                  Ctrl K
+                </kbd>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="快速导航 (Ctrl+K)"
+                title="快速导航 (Ctrl+K)"
+                className="flex size-10 items-center justify-center rounded-xl border border-gray-200/80 bg-gray-50/80 text-gray-500 transition-colors hover:border-primary-secondary/60 hover:bg-primary-soft/60 hover:text-primary dark:border-gray-700/80 dark:bg-gray-800/80 dark:text-gray-400 dark:hover:text-blue-300"
+              >
+                <Search size={16} />
+              </button>
             )}
           </div>
 
-          <nav className="flex-1 space-y-2 px-3 py-4">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                className={({ isActive }) =>
-                  cn(
-                    'group relative flex h-12 items-center gap-3 rounded-2xl px-4 text-sm font-semibold transition-all duration-200',
-                    isActive
-                      ? 'bg-primary-soft text-primary shadow-sm'
-                      : 'text-gray-700 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-200 dark:hover:bg-gray-700 dark:hover:text-white',
-                    !isSidebarOpen && 'justify-center px-0',
-                  )
-                }
-              >
-                {() => (
-                  <>
-                    <item.icon size={21} className="min-w-[21px]" />
-                    {isSidebarOpen && (
-                      <span className="animate-fade-in whitespace-nowrap">{item.label}</span>
-                    )}
-                    {!isSidebarOpen && (
-                      <span className="pointer-events-none absolute left-full ml-3 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100">
-                        {item.label}
-                      </span>
-                    )}
-                  </>
-                )}
-              </NavLink>
-            ))}
+          <nav className="flex-1 space-y-1.5 px-3 py-4">
+            {navItems.map((item) => {
+              const isMatchedSubroute = item.matchPaths?.includes(location.pathname) ?? false;
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  className={({ isActive }) => {
+                    const active = isActive || isMatchedSubroute;
+                    return cn(
+                      'group relative flex h-11 items-center gap-3 rounded-2xl px-4 text-sm font-semibold transition-all duration-200',
+                      active
+                        ? 'bg-primary-soft text-primary shadow-sm dark:text-blue-300'
+                        : 'text-gray-700 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white',
+                      !isSidebarOpen && 'justify-center px-0',
+                    );
+                  }}
+                >
+                  {() => (
+                    <>
+                      <item.icon size={20} className="min-w-[20px]" />
+                      {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
+                      {!isSidebarOpen && (
+                        <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-xl bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:bg-gray-700">
+                          {item.label}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
           </nav>
 
-          <div className="space-y-4 border-t border-gray-100 p-4 dark:border-gray-700">
+          <div className="space-y-2 border-t border-gray-100 p-3 dark:border-gray-800">
             <button
               type="button"
               onClick={handleToggleTheme}
+              aria-label={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
+              title={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
               className={cn(
-                'flex h-12 w-full items-center rounded-2xl px-3 text-gray-700 transition-colors hover:bg-blue-50 dark:text-gray-200 dark:hover:bg-gray-700',
+                'group relative flex h-11 w-full items-center justify-between rounded-2xl px-3 text-sm font-medium text-gray-700 transition-colors hover:bg-primary-soft/60 hover:text-primary dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-blue-300',
                 !isSidebarOpen && 'justify-center px-0',
               )}
             >
-              {lightModeActive ? (
-                <Sun size={20} className="shrink-0" />
-              ) : (
-                <Moon size={20} className="shrink-0" />
-              )}
+              <span className="flex items-center gap-2.5">
+                {isDarkActive ? (
+                  <Moon size={18} className="shrink-0 text-blue-300" />
+                ) : (
+                  <Sun size={18} className="shrink-0 text-amber-500" />
+                )}
+                {isSidebarOpen && (
+                  <span className="whitespace-nowrap text-xs font-semibold">
+                    {isDarkActive ? '深色模式' : '浅色模式'}
+                  </span>
+                )}
+              </span>
+
               {isSidebarOpen && (
                 <span
                   className={cn(
-                    'relative ml-3 inline-flex h-6 w-11 items-center rounded-full transition-colors',
-                    lightModeActive ? 'bg-primary' : 'bg-gray-300',
+                    'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
+                    isDarkActive ? 'bg-primary' : 'bg-gray-200 dark:bg-gray-700',
                   )}
                 >
                   <span
                     className={cn(
-                      'inline-flex size-5 translate-x-5 items-center justify-center rounded-full bg-white text-primary shadow-sm transition-transform',
-                      !lightModeActive && 'translate-x-1 text-gray-500',
+                      'inline-flex size-5 items-center justify-center rounded-full bg-white text-gray-600 shadow-sm transition-transform',
+                      isDarkActive ? 'translate-x-5 text-primary' : 'translate-x-0.5',
                     )}
                   >
-                    {lightModeActive ? <Sun size={13} /> : <Moon size={13} />}
+                    {isDarkActive ? <Moon size={12} /> : <Sun size={12} />}
                   </span>
+                </span>
+              )}
+
+              {!isSidebarOpen && (
+                <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-xl bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:bg-gray-700">
+                  {isDarkActive ? '切换为浅色模式' : '切换为深色模式'}
                 </span>
               )}
             </button>
 
             <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="flex h-10 w-full items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+              type="button"
+              onClick={() => setIsSidebarOpen((prev) => !prev)}
+              className="flex h-9 w-full items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
               aria-label={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
               title={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
             >
-              {isSidebarOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
+              {isSidebarOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
             </button>
           </div>
         </aside>

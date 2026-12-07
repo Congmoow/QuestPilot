@@ -1,71 +1,43 @@
 import type { ReactNode } from 'react';
 import { cn } from '../lib/utils';
+import { parseCodeSegments } from '../lib/codeSegments';
 
 type CodeAwareTextProps = {
   text?: ReactNode;
   className?: string;
 };
 
-const isProbablyCode = (text: unknown): boolean => {
-  if (!text) return false;
-
-  const t = String(text);
-  if (t.includes('```')) return true;
-  if (t.includes('\n')) {
-    if (/\n\s{2,}\S/.test(t)) return true;
-    if (/[{}();<>]/.test(t) && /\n/.test(t)) return true;
-  }
-
-  if (
-    /\b(class|def|import|from|function|const|let|var|public|private|protected|return|async|await)\b/.test(
-      t,
-    )
-  ) {
-    return true;
-  }
-
-  if (/\b(console\.log|System\.out\.println|printf)\b/i.test(t)) {
-    return true;
-  }
-
-  if (/^\s*(SELECT|INSERT|UPDATE|DELETE)\b(?!\s*\()/i.test(t)) {
-    return true;
-  }
-
-  if (/\b(INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|SELECT\s+.+\s+FROM)\b/i.test(t)) {
-    return true;
-  }
-
-  return false;
-};
-
 const CodeAwareText = ({ text, className }: CodeAwareTextProps) => {
   if (text == null || text === '') return null;
 
   const value = String(text);
-  const isCode = isProbablyCode(value);
+  const segments = parseCodeSegments(value);
 
-  if (isCode) {
-    const content = value.includes('```')
-      ? value.replace(/^```[a-zA-Z0-9_-]*\n?/, '').replace(/\n?```\s*$/, '')
-      : value;
-
+  if (segments.length === 1 && segments[0].kind === 'text') {
     return (
-      <pre
-        className={cn(
-          'm-0 w-full min-w-0 overflow-x-auto whitespace-pre font-mono text-sm leading-relaxed rounded-lg bg-gray-100/60 dark:bg-gray-700/60 p-3',
-          className,
-        )}
-      >
-        <code>{content}</code>
-      </pre>
+      <span className={cn('whitespace-pre-wrap break-words leading-relaxed', className)}>
+        {segments[0].content}
+      </span>
     );
   }
 
   return (
-    <span className={cn('whitespace-pre-wrap break-words leading-relaxed', className)}>
-      {value}
-    </span>
+    <div className={cn('min-w-0 max-w-full space-y-2', className)}>
+      {segments.map((segment, index) =>
+        segment.kind === 'code' ? (
+          <pre
+            key={index}
+            className="m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-gray-100/80 p-3 font-mono text-sm leading-relaxed text-gray-800 dark:bg-gray-900/60 dark:text-gray-100"
+          >
+            <code>{segment.content}</code>
+          </pre>
+        ) : (
+          <p key={index} className="whitespace-pre-wrap break-words leading-relaxed">
+            {segment.content}
+          </p>
+        ),
+      )}
+    </div>
   );
 };
 

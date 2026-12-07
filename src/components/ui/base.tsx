@@ -6,6 +6,7 @@ import React, {
 } from 'react';
 import { AlertCircle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
 type IconComponent = ElementType;
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
@@ -15,15 +16,15 @@ const buttonVariants = {
   primary:
     'bg-primary text-white shadow-soft hover:bg-primary-hover active:bg-primary-active disabled:bg-primary/45',
   secondary:
-    'border border-gray-200 bg-white text-gray-700 hover:border-blue-200 hover:bg-blue-50 hover:text-primary dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700',
+    'border border-gray-200 bg-white text-gray-700 hover:border-primary-secondary hover:bg-primary-soft hover:text-primary dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-primary-secondary/60 dark:hover:bg-gray-700 dark:hover:text-blue-300',
   ghost:
-    'text-gray-600 hover:bg-blue-50 hover:text-primary dark:text-gray-300 dark:hover:bg-gray-700',
+    'text-gray-600 hover:bg-primary-soft hover:text-primary dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-blue-300',
   danger: 'bg-danger text-white shadow-sm hover:bg-red-600 disabled:bg-danger/45',
   success: 'bg-success text-white shadow-sm hover:bg-green-700 disabled:bg-success/45',
 };
 
 const badgeVariants = {
-  primary: 'bg-primary-soft text-primary',
+  primary: 'bg-primary-soft text-primary dark:text-blue-300',
   success: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300',
   warning: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
   danger: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300',
@@ -182,27 +183,31 @@ export function IconButton({
   className?: string;
   tooltip?: boolean;
 }) {
-  return (
-    <div className="group relative inline-flex">
-      <button
-        type={type}
-        aria-label={label}
-        className={cn(
-          'inline-flex size-10 items-center justify-center rounded-control transition-all duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60',
-          buttonVariants[variant] || buttonVariants.ghost,
-          className,
-        )}
-        {...props}
-      >
-        {Icon && <Icon size={18} />}
-      </button>
-      {tooltip && label && (
-        <span className="pointer-events-none absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 dark:bg-gray-700">
-          {label}
-          <span className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-gray-900 dark:bg-gray-700" />
-        </span>
+  const button = (
+    <button
+      type={type}
+      aria-label={label}
+      title={!tooltip ? label : props.title}
+      className={cn(
+        'inline-flex size-10 items-center justify-center rounded-control transition-all duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60',
+        buttonVariants[variant] || buttonVariants.ghost,
+        className,
       )}
-    </div>
+      {...props}
+    >
+      {Icon && <Icon size={18} />}
+    </button>
+  );
+
+  if (!tooltip || !label) {
+    return button;
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -218,7 +223,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold',
+        'inline-flex items-center rounded-chip px-2.5 py-1 text-xs font-semibold',
         badgeVariants[variant] || badgeVariants.primary,
         className,
       )}
@@ -245,13 +250,13 @@ export function AlertBanner({
   return (
     <div
       className={cn(
-        'flex items-start gap-3 rounded-2xl border px-4 py-3 text-xs',
+        'flex items-start gap-3 rounded-card border px-4 py-3 text-xs',
         config.className,
         className,
       )}
     >
       <Icon size={16} className="mt-0.5 shrink-0" />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className={cn(title && 'mt-1')}>{children}</div>}
       </div>
@@ -287,9 +292,9 @@ export function EmptyState({
         </div>
       ) : (
         <div className="relative mb-5">
-          <div className="absolute -left-4 top-3 size-3 rounded-full bg-blue-200/70" />
-          <div className="absolute -right-5 bottom-2 size-2 rounded-full bg-primary/40" />
-          <div className="ui-icon-tile size-24 bg-gradient-to-br from-blue-50 to-blue-100 text-primary">
+          <div className="absolute -left-4 top-3 size-3 rounded-full bg-blue-200/70 dark:bg-blue-800/60" />
+          <div className="absolute -right-5 bottom-2 size-2 rounded-full bg-primary/40 dark:bg-blue-500/40" />
+          <div className="ui-icon-tile size-24 bg-gradient-to-br from-blue-50 to-blue-100 text-primary dark:from-blue-950/60 dark:to-blue-900/40 dark:text-blue-300">
             <Icon size={44} strokeWidth={1.8} />
           </div>
         </div>
@@ -325,7 +330,7 @@ export function SegmentedTabs<T extends string = string>({
   return (
     <div
       className={cn(
-        'inline-flex rounded-2xl border border-gray-200 bg-white p-1 shadow-sm dark:border-gray-700 dark:bg-gray-800',
+        'inline-flex rounded-card border border-gray-200 bg-white p-1 shadow-sm dark:border-gray-700 dark:bg-gray-800',
         className,
       )}
     >
@@ -340,9 +345,9 @@ export function SegmentedTabs<T extends string = string>({
             disabled={tab.disabled}
             title={tab.title}
             className={cn(
-              'inline-flex h-9 items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50',
+              'inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50',
               active
-                ? 'bg-primary-soft text-primary shadow-sm'
+                ? 'bg-primary-soft text-primary shadow-sm dark:text-blue-300'
                 : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white',
             )}
           >

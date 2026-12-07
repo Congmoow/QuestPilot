@@ -4,10 +4,13 @@
 
 @layer base {
   :root {
-    --color-primary: #2563eb;
+    color-scheme: light;
+    /* 蓝色层级：3 档语义 */
+    --color-primary: #2563eb; /* 主色：实心按钮、主行动、激活态 */
     --color-primary-hover: #1d4ed8;
     --color-primary-active: #1e40af;
-    --color-primary-soft: #eaf2ff;
+    --color-primary-secondary: #60a5fa; /* 次级：描边/图标强调、hover 提示 */
+    --color-primary-soft: #eaf2ff; /* 浅底：次级背景、徽章底 */
     --color-canvas: #f3f7fc;
     --color-canvas-strong: #eef4fb;
     --color-card: #ffffff;
@@ -28,17 +31,21 @@
   }
 
   .dark {
-    --color-canvas: #111827;
-    --color-canvas-strong: #0f172a;
-    --color-card: #1f2937;
+    color-scheme: dark;
+    --color-primary-secondary: #60a5fa;
+    --color-primary-soft: rgba(59, 130, 246, 0.2);
+    --color-canvas: #0f172a;
+    --color-canvas-strong: #111827;
+    --color-card: #1e293b;
     --color-card-muted: #263244;
     --color-text-main: #f8fafc;
     --color-text-secondary: #cbd5e1;
     --color-text-muted: #94a3b8;
     --color-border: #334155;
     --color-border-strong: #475569;
-    --shadow-card: 0 18px 48px rgba(0, 0, 0, 0.22);
-    --shadow-card-hover: 0 24px 60px rgba(0, 0, 0, 0.32);
+    --shadow-card: 0 18px 48px rgba(0, 0, 0, 0.28);
+    --shadow-card-hover: 0 24px 60px rgba(0, 0, 0, 0.38);
+    --shadow-popover: 0 18px 48px rgba(0, 0, 0, 0.42);
   }
 
   html,
@@ -57,16 +64,11 @@
     @apply text-gray-100;
   }
 
-  input, textarea, select, button {
+  input,
+  textarea,
+  select,
+  button {
     @apply outline-none;
-  }
-
-  input:focus, textarea:focus, select:focus {
-    @apply border-gray-400 bg-white;
-  }
-
-  .dark input:focus, .dark textarea:focus, .dark select:focus {
-    @apply border-gray-500 bg-gray-700;
   }
 
   button:focus-visible,
@@ -74,44 +76,9 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.42);
+    outline: 2px solid rgba(37, 99, 235, 0.48);
     outline-offset: 2px;
   }
-}
-
-/* 手动 Dark Mode 规则 - Kiro 风格暗色主题 */
-.dark .bg-white {
-  background-color: #2D2D2D !important; /* gray-800 Kiro 面板色 */
-}
-
-.dark .bg-gray-50,
-.dark .bg-gray-50\/50 {
-  background-color: #1F1F1F !important; /* gray-900 Kiro 主背景 */
-}
-
-.dark .bg-gray-100 {
-  background-color: #3C3C3C !important; /* Kiro 输入框/卡片背景 */
-}
-
-.dark .border-gray-200,
-.dark .border-gray-100 {
-  border-color: #3C3C3C !important; /* gray-700 Kiro 边框色 */
-}
-
-.dark .text-gray-900 {
-  color: #F7F8FA !important; /* gray-50 */
-}
-
-.dark .text-gray-800 {
-  color: #F2F3F5 !important; /* gray-100 */
-}
-
-.dark .text-gray-700 {
-  color: #C9CDD4 !important; /* gray-300 */
-}
-
-.dark .text-gray-500 {
-  color: #86909C !important; /* gray-400 */
 }
 
 @layer components {
@@ -122,21 +89,35 @@
     color: var(--color-text-main);
   }
 
+  .dark .app-canvas {
+    background:
+      radial-gradient(circle at 8% 0%, rgba(37, 99, 235, 0.14), transparent 28rem),
+      linear-gradient(135deg, var(--color-canvas), var(--color-canvas-strong));
+    color: var(--color-text-main);
+  }
+
   .ui-card {
     background: var(--color-card);
-    border: 1px solid rgba(226, 232, 240, 0.86);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-card);
   }
 
   .ui-card-hover {
-    transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+    transition:
+      transform 180ms ease-out,
+      box-shadow 180ms ease-out,
+      border-color 180ms ease-out;
   }
 
   .ui-card-hover:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2px);
     box-shadow: var(--shadow-card-hover);
-    border-color: rgba(191, 219, 254, 0.92);
+    border-color: rgba(147, 197, 253, 0.85);
+  }
+
+  .dark .ui-card-hover:hover {
+    border-color: rgba(96, 165, 250, 0.45);
   }
 
   .ui-control {
@@ -145,12 +126,20 @@
     border-radius: var(--radius-control);
     background: var(--color-card);
     color: var(--color-text-main);
-    transition: border-color 160ms ease-out, box-shadow 160ms ease-out, background-color 160ms ease-out;
+    transition:
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out,
+      background-color 160ms ease-out;
   }
 
   .ui-control:focus {
-    border-color: var(--color-border-strong);
-    box-shadow: none;
+    border-color: var(--color-primary-secondary);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+
+  .dark .ui-control:focus {
+    border-color: rgba(96, 165, 250, 0.7);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
   }
 
   .ui-title {
@@ -173,12 +162,18 @@
     align-items: center;
     justify-content: center;
     border-radius: 16px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 14px 30px rgba(37, 99, 235, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.84),
+      0 14px 30px rgba(37, 99, 235, 0.14);
+  }
+
+  .dark .ui-icon-tile {
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
   }
 
   .ui-muted-panel {
     background: var(--color-card-muted);
-    border: 1px solid rgba(226, 232, 240, 0.78);
+    border: 1px solid var(--color-border);
     border-radius: 18px;
   }
 }
@@ -194,23 +189,22 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #C9CDD4;
+  background: #cbd5e1;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #86909C;
+  background: #94a3b8;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #4E5969;
+  background: #475569;
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #6B7785;
+  background: #64748b;
 }
 
-/* 隐藏滚动条但保持滚动功能（可选） */
 .scrollbar-thin::-webkit-scrollbar {
   width: 6px;
 }
@@ -219,19 +213,24 @@
   display: none;
 }
 
- .scrollbar-hidden {
-   -ms-overflow-style: none;
-   scrollbar-width: none;
- }
+.scrollbar-hidden {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
 
-/* Custom Animations */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.4s ease-out forwards;
+  animation: fadeIn 0.3s ease-out forwards;
 }
 
 /* 自定义标题栏拖动区域 */
@@ -241,9 +240,4 @@
 
 .app-no-drag {
   -webkit-app-region: no-drag;
-}
-
-html.file-dragging,
-html.file-dragging * {
-  cursor: none !important;
 }

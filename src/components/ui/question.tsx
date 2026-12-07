@@ -61,32 +61,40 @@ export function QuestionBankCard({
     <SurfaceCard
       hover
       as="article"
-      className="group cursor-pointer overflow-hidden hover:shadow-none [&:hover]:border-transparent"
+      role="button"
+      tabIndex={0}
+      className="group flex h-full cursor-pointer flex-col overflow-hidden"
       padding="p-0"
       onClick={onClick}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+          e.preventDefault();
+          onClick?.();
+        }
+      }}
     >
       <div className="flex items-start gap-4">
-        <div className="size-[72px] shrink-0">
-          <img src={iconSrc} alt="" className="h-full w-full object-cover" />
+        <div className="size-[72px] shrink-0 overflow-hidden rounded-br-2xl bg-gray-50 dark:bg-gray-900/40">
+          <img src={iconSrc} alt="" className="h-full w-full object-cover dark:opacity-90" />
         </div>
         <div className="min-w-0 flex-1 py-4 pr-4">
           <h3 className="line-clamp-2 text-sm font-extrabold leading-5 text-gray-900 dark:text-white">
             {bank.name}
           </h3>
-          <p className="mt-1 text-xs font-semibold text-primary">
+          <p className="mt-1 text-xs font-semibold text-primary dark:text-blue-300">
             {bank.questionCount || 0} 道题目
           </p>
         </div>
       </div>
-      <p className="mt-3 line-clamp-2 min-h-[36px] px-5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+      <p className="mt-3 line-clamp-2 min-h-[40px] flex-1 px-5 text-xs leading-5 text-gray-500 dark:text-gray-400">
         {bank.description || '暂无描述'}
       </p>
-      <div className="mt-4 flex items-center justify-between border-t border-gray-100 px-5 pt-3 dark:border-gray-700">
-        <span className="inline-flex items-center gap-2 text-xs text-gray-400">
+      <div className="mt-4 flex items-center justify-between border-t border-gray-100 px-5 py-3 dark:border-gray-700/80">
+        <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
           <CalendarDays size={13} />
           创建于 {formatDate ? formatDate(bank.createdAt) : bank.createdAt}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           <IconButton label="编辑题库" icon={Edit3} onClick={onEdit} />
           <IconButton
             label="删除题库"
@@ -122,15 +130,15 @@ export function PracticeCard({
       hover
       as="article"
       className={cn(
-        'group cursor-pointer overflow-hidden hover:shadow-none [&:hover]:border-transparent',
-        selected && 'ring-2 ring-primary/30',
+        'group flex h-full cursor-pointer flex-col overflow-hidden',
+        selected && 'ring-2 ring-primary/40',
       )}
       padding="p-0"
       onClick={onSelect}
     >
-      <div className="flex items-center gap-4">
-        <div className="size-[72px] shrink-0">
-          <img src={iconSrc} alt="" className="h-full w-full object-cover" />
+      <div className="flex flex-1 items-center gap-4">
+        <div className="size-[72px] shrink-0 overflow-hidden rounded-br-2xl bg-gray-50 dark:bg-gray-900/40">
+          <img src={iconSrc} alt="" className="h-full w-full object-cover dark:opacity-90" />
         </div>
         <div className="min-w-0 flex-1 py-4 pr-4">
           <h3 className="line-clamp-2 text-sm font-extrabold text-gray-900 dark:text-white">
@@ -141,17 +149,17 @@ export function PracticeCard({
           </p>
         </div>
       </div>
-      <div className="mx-5 mb-5 mt-3 flex items-center gap-3 rounded-2xl bg-blue-50 p-2 dark:bg-gray-700">
+      <div className="mx-5 mb-5 mt-3">
         <button
           type="button"
           onClick={onStart}
-          className="flex-1 rounded-xl px-4 py-2.5 text-left text-sm font-bold text-primary transition-colors hover:bg-white dark:hover:bg-gray-800"
+          className="flex w-full items-center justify-between gap-3 rounded-2xl bg-primary-soft p-2 pl-4 text-left text-sm font-bold text-primary transition-colors hover:bg-blue-100/90 dark:text-blue-300 dark:hover:bg-blue-900/40"
         >
-          开始练习
+          <span>开始练习</span>
+          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-primary shadow-sm dark:bg-gray-800 dark:text-blue-300">
+            <ArrowRight size={17} />
+          </span>
         </button>
-        <span className="inline-flex size-10 items-center justify-center rounded-full bg-white text-primary shadow-sm dark:bg-gray-800">
-          <ArrowRight size={18} />
-        </span>
       </div>
     </SurfaceCard>
   );
@@ -190,13 +198,13 @@ export function QuizShell({
   return (
     <div className={cn('mx-auto max-w-3xl space-y-5', className)}>
       <div>
-        <div className="mb-2 flex justify-between text-sm font-semibold text-gray-500">
+        <div className="mb-2 flex justify-between text-sm font-semibold text-gray-500 dark:text-gray-400">
           <span>
             第 {current} 题 / 共 {total} 题
           </span>
           <span>{progress}%</span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-blue-100">
+        <div className="h-2 overflow-hidden rounded-full bg-blue-100 dark:bg-gray-700">
           <div
             className="h-full rounded-full bg-primary transition-all duration-200"
             style={{ width: `${progress}%` }}
@@ -228,12 +236,13 @@ export function AnswerOptionCard({
 }) {
   const stateClass = {
     default:
-      'border-gray-200 bg-white hover:border-primary hover:bg-blue-50/60 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700',
-    selected: 'border-primary bg-primary-soft text-primary',
+      'border-gray-200 bg-white text-gray-900 hover:border-primary hover:bg-blue-50/60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:border-blue-500/70 dark:hover:bg-gray-700/80',
+    selected:
+      'border-primary bg-primary-soft text-primary dark:border-blue-400 dark:bg-primary-soft dark:text-blue-200',
     correct:
-      'border-green-300 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300',
+      'border-green-300 bg-green-50 text-green-800 dark:border-green-700 dark:bg-green-900/30 dark:text-green-200',
     wrong:
-      'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300',
+      'border-red-300 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-900/30 dark:text-red-200',
   };
   return (
     <button
@@ -268,7 +277,7 @@ export function ResultSummary({
   return (
     <SurfaceCard className="mx-auto max-w-2xl text-center" padding="p-8">
       {Icon && (
-        <div className="ui-icon-tile mx-auto mb-6 size-20 bg-primary-soft text-primary">
+        <div className="ui-icon-tile mx-auto mb-6 size-20 bg-primary-soft text-primary dark:text-blue-300">
           <Icon size={38} />
         </div>
       )}
@@ -287,8 +296,8 @@ export function ResultSummary({
       </div>
       {score != null && (
         <div className="mb-8">
-          <p className="text-6xl font-extrabold text-primary">{score}%</p>
-          <p className="mt-2 text-gray-500">正确率</p>
+          <p className="text-6xl font-extrabold text-primary dark:text-blue-400">{score}%</p>
+          <p className="mt-2 text-gray-500 dark:text-gray-400">正确率</p>
         </div>
       )}
       {actions && <div className="flex flex-wrap justify-center gap-3">{actions}</div>}

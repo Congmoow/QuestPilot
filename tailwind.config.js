@@ -43,10 +43,11 @@ export default {
           DEFAULT: '#2563EB',
           hover: '#1D4ED8',
           active: '#1E40AF',
-          soft: '#EAF2FF',
+          secondary: 'var(--color-primary-secondary)',
+          soft: 'var(--color-primary-soft)',
         },
-        canvas: '#F3F7FC',
-        surface: '#FFFFFF',
+        canvas: 'var(--color-canvas)',
+        surface: 'var(--color-card)',
         accent: '#F97316',
         success: '#16A34A',
         warning: '#F59E0B',
@@ -67,6 +68,7 @@ export default {
       borderRadius: {
         card: '20px',
         control: '14px',
+        chip: '8px',
       },
       boxShadow: {
         card: '0 18px 48px rgba(15, 23, 42, 0.08)',

@@ -20,14 +20,69 @@ type CommandPaletteProps = {
 };
 
 const NAV_ITEMS = [
-  { path: '/dashboard', label: '首页', description: '查看统计数据与操作日志', icon: BarChart2 },
-  { path: '/question-preview', label: '题库预览', description: '浏览和管理题目', icon: BookOpen },
-  { path: '/practice', label: '随机练题', description: '开始随机刷题练习', icon: Brain },
-  { path: '/wrong-book', label: '错题本', description: '复习做错的题目', icon: FileText },
-  { path: '/ai-import', label: 'AI 智能录入', description: 'AI 解析题目并批量导入', icon: Wand2 },
-  { path: '/manual-entry', label: '手动录入', description: '手动添加单道题目', icon: Upload },
-  { path: '/ai-chat', label: 'AI 问答', description: '与 AI 进行题目问答', icon: MessageSquare },
-  { path: '/settings', label: '系统设置', description: '配置 AI 与应用偏好', icon: Settings },
+  {
+    path: '/dashboard',
+    label: '首页',
+    description: '查看统计数据与操作日志',
+    keywords: 'dashboard home 看板 统计',
+    icon: BarChart2,
+  },
+  {
+    path: '/question-preview',
+    label: '题库预览',
+    description: '浏览和管理题目',
+    keywords: 'bank question 题库 题目 列表',
+    icon: BookOpen,
+  },
+  {
+    path: '/practice',
+    label: '随机练题',
+    description: '开始随机刷题练习',
+    keywords: 'practice quiz 刷题 练习 测验',
+    icon: Brain,
+  },
+  {
+    path: '/wrong-book',
+    label: '错题本',
+    description: '复习做错的题目',
+    keywords: 'wrong book 错题 复习',
+    icon: FileText,
+  },
+  {
+    path: '/ai-import',
+    label: 'AI 智能录入',
+    description: 'AI 解析题目、JSON 与 TOML 批量导入',
+    keywords: 'ai json toml import 导入 解析',
+    icon: Wand2,
+  },
+  {
+    path: '/csv-import',
+    label: 'CSV 批量导入',
+    description: '下载 CSV 模板并批量导入题目',
+    keywords: 'csv template import 模板 导入 表格',
+    icon: Upload,
+  },
+  {
+    path: '/manual-entry',
+    label: '手动录入',
+    description: '手动添加单道题目',
+    keywords: 'manual entry add 新建 录题',
+    icon: Upload,
+  },
+  {
+    path: '/ai-chat',
+    label: 'AI 问答',
+    description: '与 AI 进行题目问答',
+    keywords: 'ai chat 问答 对话 助手',
+    icon: MessageSquare,
+  },
+  {
+    path: '/settings',
+    label: '系统设置',
+    description: '配置 AI、主题与应用偏好',
+    keywords: 'settings config api theme key 设置 主题',
+    icon: Settings,
+  },
 ];
 
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
@@ -114,14 +169,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   return (
                     <Command.Item
                       key={item.path}
-                      value={`${item.label} ${item.description}`}
+                      value={`${item.label} ${item.description} ${item.keywords}`}
                       onSelect={() => handleSelect(item.path)}
                       className={cn(
                         'flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5',
                         'text-sm transition-colors',
                         'aria-selected:bg-primary-soft aria-selected:text-primary',
                         'hover:bg-gray-50 dark:hover:bg-gray-700',
-                        'dark:aria-selected:bg-primary/20 dark:aria-selected:text-primary',
+                        'dark:aria-selected:bg-primary-soft dark:aria-selected:text-blue-300',
                       )}
                     >
                       <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">

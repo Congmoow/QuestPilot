@@ -121,12 +121,19 @@ const PracticeQuiz = ({
                       disabled={submitted}
                     >
                       <div className="flex items-start gap-3">
-                        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold shadow-sm dark:bg-gray-800">
+                        <span
+                          className={cn(
+                            'inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold shadow-sm',
+                            state === 'selected'
+                              ? 'bg-primary text-white'
+                              : 'bg-white text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+                          )}
+                        >
                           {optionLabel}
                         </span>
                         <CodeAwareText
                           text={option.text}
-                          className="min-w-0 flex-1 bg-transparent p-0 text-gray-900 dark:text-white"
+                          className="min-w-0 flex-1 bg-transparent p-0 text-current"
                         />
                         {showResult && isCorrectOption && (
                           <CheckCircle className="shrink-0 text-green-500" size={20} />
@@ -230,7 +237,9 @@ const PracticeQuiz = ({
               <span
                 className={cn(
                   'text-sm font-semibold',
-                  isCorrect(currentQuestion) ? 'text-green-600' : 'text-red-600',
+                  isCorrect(currentQuestion)
+                    ? 'text-green-600 dark:text-green-400'
+                    : 'text-red-600 dark:text-red-400',
                 )}
               >
                 {isCorrect(currentQuestion) ? '回答正确' : '回答错误'}

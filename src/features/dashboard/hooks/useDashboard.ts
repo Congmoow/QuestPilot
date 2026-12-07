@@ -10,23 +10,26 @@ export const TYPE_COLORS = ['#2563EB', '#16A34A', '#F97316', '#8B5CF6', '#38BDF8
 
 const normalizeDateString = (value: unknown): string => {
   if (!value) return '';
-  const s = String(value);
+  const s = String(value).trim();
   return s.includes('T') ? s : s.replace(' ', 'T');
 };
 
-const safeTime = (value: unknown): number => {
+export const parseUtcDate = (value: unknown): Date | null => {
   const s = normalizeDateString(value);
-  if (!s) return 0;
-  const t = new Date(s).getTime();
-  return Number.isFinite(t) ? t : 0;
+  if (!s) return null;
+  const iso = /Z$|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`;
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? d : null;
+};
+
+const safeTime = (value: unknown): number => {
+  const d = parseUtcDate(value);
+  return d ? d.getTime() : 0;
 };
 
 export const formatOperationTime = (value: unknown): string => {
-  const s = normalizeDateString(value);
-  if (!s) return '';
-  const iso = /Z$|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`;
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return '';
+  const d = parseUtcDate(value);
+  if (!d) return '';
   return d.toLocaleString('zh-CN', {
     month: 'numeric',
     day: 'numeric',
@@ -47,17 +50,25 @@ export const useDashboard = () => {
     data: dashboardStats,
     isLoading: loadingStats,
     error: statsError,
+    refetch: refetchStats,
   } = useQuery({
     queryKey: queryKeys.dashboard.stats(),
     queryFn: getDashboardStats,
   });
 
-  const { data: operationLogs = [] } = useQuery({
+  const { data: operationLogs = [], refetch: refetchLogs } = useQuery({
     queryKey: queryKeys.dashboard.operationLogs(10),
     queryFn: () => getOperationLogs(10),
   });
 
-  const { data: practiceStatsRaw = [] } = useQuery({
+  const [allLogsOpen, setAllLogsOpen] = useState(false);
+  const { data: allOperationLogs = [], isFetching: loadingAllLogs } = useQuery({
+    queryKey: queryKeys.dashboard.operationLogs(50),
+    queryFn: () => getOperationLogs(50),
+    enabled: allLogsOpen,
+  });
+
+  const { data: practiceStatsRaw = [], refetch: refetchPracticeStats } = useQuery({
     queryKey: queryKeys.dashboard.practiceStats(),
     queryFn: () =>
       api.practice.getAllStats().catch((e: unknown) => {
@@ -76,10 +87,14 @@ export const useDashboard = () => {
     enabled: selectedBankId !== null,
   });
 
-  const { data: typeDistributionRaw = [] } = useQuery({
+  const { data: typeDistributionRaw = [], refetch: refetchTypeDist } = useQuery({
     queryKey: queryKeys.dashboard.typeDistribution(selectedTypeBankId),
     queryFn: () => getTypeDistribution(selectedTypeBankId),
   });
+
+  const refetchAll = async () => {
+    await Promise.all([refetchStats(), refetchLogs(), refetchPracticeStats(), refetchTypeDist()]);
+  };
 
   const loading = loadingStats;
   const error = statsError instanceof Error ? statsError.message : null;
@@ -160,17 +175,17 @@ export const useDashboard = () => {
       createdAt?: unknown;
     }>
   ).map((record, index) => {
-    const createdAt = new Date(normalizeDateString(record.createdAt));
+    const createdAt = parseUtcDate(record.createdAt);
     return {
       name: `第${index + 1}次`,
       accuracy: record.accuracy,
-      date: Number.isFinite(createdAt.getTime())
+      date: createdAt
         ? createdAt.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
         : `第${index + 1}次`,
-      fullDate: Number.isFinite(createdAt.getTime())
+      fullDate: createdAt
         ? createdAt.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
         : '',
-      time: Number.isFinite(createdAt.getTime())
+      time: createdAt
         ? createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
         : '',
       totalQuestions: record.total || 0,
@@ -185,6 +200,10 @@ export const useDashboard = () => {
     error,
     dashboardStats: stats,
     operationLogs,
+    allLogsOpen,
+    setAllLogsOpen,
+    allOperationLogs,
+    loadingAllLogs,
     selectedBankId,
     setSelectedBankId,
     isBankManuallySelected,
@@ -196,5 +215,6 @@ export const useDashboard = () => {
     typeDistribution: typeDistribution as Array<{ type: string; count: number }>,
     totalPracticeCount,
     practiceChartData,
+    refetchAll,
   };
 };

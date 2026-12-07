@@ -17,39 +17,58 @@ export function StatCard({
   trend,
   iconIndex = 0,
   tone: _tone = 'blue',
+  onClick,
 }: {
   title: ReactNode;
   value: ReactNode;
-  trend?: { label: ReactNode; value: ReactNode };
+  trend?: { label: ReactNode; value?: ReactNode };
   iconIndex?: number;
   tone?: string;
+  onClick?: () => void;
 }) {
   const iconSrc = getPublicAssetPath(DASHBOARD_ICONS[iconIndex % DASHBOARD_ICONS.length]);
+  const interactive = Boolean(onClick);
 
-  return (
-    <SurfaceCard
-      hover
-      className="min-h-[120px] hover:shadow-none [&:hover]:border-transparent"
-      padding="p-0"
-    >
-      <div className="flex h-[120px] items-center justify-between gap-0">
-        <div className="min-w-0 p-5">
-          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">{title}</p>
-          <p className="mt-2 text-2xl font-extrabold text-gray-900 dark:text-white">{value}</p>
+  const card = (
+    <SurfaceCard hover={interactive} className="w-full text-left" padding="p-5">
+      <div className="flex min-h-[80px] items-center justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-semibold text-gray-500 dark:text-gray-400">{title}</p>
+          <p className="mt-2 truncate text-2xl font-extrabold text-gray-900 dark:text-white">
+            {value}
+          </p>
           {trend && (
-            <p className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-success">
-              <span className="text-gray-400">{trend.label}</span>
-              {trend.value}
-              <ArrowUpRight size={13} />
+            <p className="mt-2.5 flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-success dark:text-green-400">
+              <span className="truncate text-gray-400 dark:text-gray-400">{trend.label}</span>
+              {trend.value && <span>{trend.value}</span>}
+              {trend.value && <ArrowUpRight size={13} className="shrink-0" />}
             </p>
           )}
         </div>
-        <div className="h-[120px] w-[120px] shrink-0 overflow-hidden rounded-r-[20px]">
-          <img src={iconSrc} alt="" className="h-full w-full object-cover" />
+        <div className="size-20 shrink-0 overflow-hidden rounded-2xl bg-gray-50/80 dark:bg-gray-900/40 sm:size-[88px]">
+          <img
+            src={iconSrc}
+            alt=""
+            className="h-full w-full object-cover dark:opacity-90 dark:brightness-95"
+          />
         </div>
       </div>
     </SurfaceCard>
   );
+
+  if (interactive) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="block w-full cursor-pointer rounded-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        {card}
+      </button>
+    );
+  }
+
+  return card;
 }
 
 export function ChartCard({

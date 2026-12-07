@@ -16,9 +16,21 @@ const Practice = () => {
         icon={Trophy}
         score={practiceResult.accuracy}
         stats={[
-          { label: '总题数', value: practiceResult.total, className: 'bg-blue-50 text-gray-900' },
-          { label: '正确', value: practiceResult.correct, className: 'bg-green-50 text-green-700' },
-          { label: '错误', value: practiceResult.wrong, className: 'bg-red-50 text-red-700' },
+          {
+            label: '总题数',
+            value: practiceResult.total,
+            className: 'bg-blue-50 text-gray-900 dark:bg-blue-950/40 dark:text-blue-100',
+          },
+          {
+            label: '正确',
+            value: practiceResult.correct,
+            className: 'bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300',
+          },
+          {
+            label: '错误',
+            value: practiceResult.wrong,
+            className: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
+          },
         ]}
         actions={
           <>

@@ -1,7 +1,8 @@
-import { useState, useEffect, type FC } from 'react';
+import { useState, useEffect, useCallback, type FC } from 'react';
 import { Minus, Square, X, Copy } from 'lucide-react';
 import { getPublicAssetPath } from '../lib/assets';
 import { windowControls } from '../lib/desktopRuntime';
+import { cn } from '../lib/utils';
 
 const BRAND_FONT_FAMILY = 'QuestPilotBrand';
 let brandFontLoading: Promise<void> | null = null;
@@ -44,35 +45,54 @@ const loadBrandFont = () => {
   return brandFontLoading;
 };
 
-// 获取图标路径，兼容开发环境和打包后环境
-const getIconPath = () => {
-  return getPublicAssetPath('/icon.png');
+const getIconPath = () => getPublicAssetPath('/icon.png');
+
+type TitleBarProps = {
+  onMaximizedChange?: (maximized: boolean) => void;
 };
 
-const TitleBar: FC = () => {
+const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
   const [isMaximized, setIsMaximized] = useState(false);
   const iconPath = getIconPath();
+
+  const updateMaximizedState = useCallback(
+    (maximized: boolean) => {
+      setIsMaximized(maximized);
+      onMaximizedChange?.(maximized);
+    },
+    [onMaximizedChange],
+  );
 
   useEffect(() => {
     loadBrandFont();
   }, []);
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
     const checkMaximized = async () => {
       try {
         const maximized = await windowControls.isMaximized();
-        setIsMaximized(maximized);
+        updateMaximizedState(maximized);
       } catch (error) {
         console.warn('获取窗口最大化状态失败:', error);
       }
     };
-    checkMaximized();
+    void checkMaximized();
 
-    // 监听窗口大小变化
-    const handleResize = () => checkMaximized();
+    const handleResize = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void checkMaximized();
+      }, 120);
+    };
+
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (timer) clearTimeout(timer);
+    };
+  }, [updateMaximizedState]);
 
   const handleMinimize = async () => {
     try {
@@ -86,7 +106,7 @@ const TitleBar: FC = () => {
     try {
       await windowControls.maximize();
       const maximized = await windowControls.isMaximized();
-      setIsMaximized(maximized);
+      updateMaximizedState(maximized);
     } catch (error) {
       console.warn('切换窗口最大化状态失败:', error);
     }
@@ -103,12 +123,16 @@ const TitleBar: FC = () => {
   return (
     <div
       data-tauri-drag-region
-      className="app-drag flex h-12 select-none items-center justify-between overflow-hidden rounded-t-xl bg-white shadow-[8px_0_28px_rgba(15,23,42,0.04)] dark:bg-gray-800"
+      onDoubleClick={handleMaximize}
+      className={cn(
+        'app-drag flex h-12 shrink-0 select-none items-center justify-between overflow-hidden border-b border-gray-200/70 bg-white dark:border-gray-800 dark:bg-gray-900',
+        !isMaximized && 'rounded-t-xl',
+      )}
     >
       <div className="flex items-center gap-2 px-4">
         <img src={iconPath} alt="QuestPilot 标志" className="size-7" />
         <span
-          className="text-[28px] font-bold leading-none text-gray-700 dark:text-gray-200"
+          className="text-[26px] font-bold leading-none text-gray-800 dark:text-gray-100"
           style={{
             fontFamily: `'${BRAND_FONT_FAMILY}', 'Microsoft YaHei', 'PingFang SC', cursive`,
           }}
@@ -119,29 +143,31 @@ const TitleBar: FC = () => {
 
       <div className="app-no-drag flex h-full items-center">
         <button
+          type="button"
           onClick={handleMinimize}
-          className="flex h-full items-center justify-center px-5 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex h-full items-center justify-center px-5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
           title="最小化"
+          aria-label="最小化窗口"
         >
-          <Minus size={17} className="text-gray-500 dark:text-gray-400" />
+          <Minus size={17} />
         </button>
         <button
+          type="button"
           onClick={handleMaximize}
-          className="flex h-full items-center justify-center px-5 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="flex h-full items-center justify-center px-5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
           title={isMaximized ? '还原' : '最大化'}
+          aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
         >
-          {isMaximized ? (
-            <Copy size={14} className="text-gray-500 dark:text-gray-400" />
-          ) : (
-            <Square size={14} className="text-gray-500 dark:text-gray-400" />
-          )}
+          {isMaximized ? <Copy size={14} /> : <Square size={14} />}
         </button>
         <button
+          type="button"
           onClick={handleClose}
-          className="group flex h-full items-center justify-center px-5 transition-colors hover:bg-red-500 hover:text-white"
+          className="group flex h-full items-center justify-center px-5 text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400 dark:hover:bg-red-600 dark:hover:text-white"
           title="关闭"
+          aria-label="关闭窗口"
         >
-          <X size={17} className="text-gray-500 group-hover:text-white dark:text-gray-400" />
+          <X size={17} />
         </button>
       </div>
     </div>

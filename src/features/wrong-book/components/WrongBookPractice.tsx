@@ -120,12 +120,18 @@ const WrongBookPractice = ({
                       disabled={submitted}
                     >
                       <div className="flex items-start gap-3">
-                        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold shadow-sm dark:bg-gray-800">
+                        <span
+                          className={
+                            state === 'selected'
+                              ? 'inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-white shadow-sm'
+                              : 'inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-gray-700 shadow-sm dark:bg-gray-700 dark:text-gray-200'
+                          }
+                        >
                           {optionLabel}
                         </span>
                         <CodeAwareText
                           text={option.text}
-                          className="min-w-0 flex-1 bg-transparent p-0 text-gray-900 dark:text-white"
+                          className="min-w-0 flex-1 bg-transparent p-0 text-current"
                         />
                         {showResult && isCorrectOption && (
                           <CheckCircle className="shrink-0 text-green-500" size={20} />
@@ -229,8 +235,8 @@ const WrongBookPractice = ({
               <span
                 className={
                   isCorrect(currentQuestion)
-                    ? 'text-sm font-semibold text-green-600'
-                    : 'text-sm font-semibold text-red-600'
+                    ? 'text-sm font-semibold text-green-600 dark:text-green-400'
+                    : 'text-sm font-semibold text-red-600 dark:text-red-400'
                 }
               >
                 {isCorrect(currentQuestion) ? '回答正确' : '回答错误'}
