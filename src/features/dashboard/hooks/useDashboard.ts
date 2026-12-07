@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getDashboardStats, getOperationLogs, getTypeDistribution } from '../../../api';
+import {
+  getDashboardStats,
+  getOperationLogs,
+  getTypeDistribution,
+  getWrongBookCountsByBank,
+} from '../../../api';
 import api from '../../../api';
 import { useQuestionBanks } from '../../../contexts/QuestionBankContext';
 import { queryKeys } from '../../../api/queryKeys';
@@ -83,7 +88,12 @@ export const useDashboard = () => {
     queryFn: async () => {
       if (!selectedBankId) return [];
       const records = await api.practice.getRecords(selectedBankId, 10);
-      return (records as unknown[]).slice().reverse();
+      return (records as Array<{ id?: unknown; createdAt?: unknown }>)
+        .slice()
+        .sort(
+          (a, b) =>
+            safeTime(a.createdAt) - safeTime(b.createdAt) || Number(a.id || 0) - Number(b.id || 0),
+        );
     },
     enabled: selectedBankId !== null,
   });
@@ -93,8 +103,23 @@ export const useDashboard = () => {
     queryFn: () => getTypeDistribution(selectedTypeBankId),
   });
 
+  const { data: wrongCountsRaw = [], refetch: refetchWrongCounts } = useQuery({
+    queryKey: queryKeys.wrongBook.counts(),
+    queryFn: () =>
+      getWrongBookCountsByBank().catch((e: unknown) => {
+        console.error('加载错题统计失败:', e);
+        return [];
+      }),
+  });
+
   const refetchAll = async () => {
-    await Promise.all([refetchStats(), refetchLogs(), refetchPracticeStats(), refetchTypeDist()]);
+    await Promise.all([
+      refetchStats(),
+      refetchLogs(),
+      refetchPracticeStats(),
+      refetchTypeDist(),
+      refetchWrongCounts(),
+    ]);
   };
 
   const loading = loadingStats;
@@ -168,6 +193,102 @@ export const useDashboard = () => {
     [practiceStats],
   );
 
+  const practiceStatByBankId = useMemo(
+    () =>
+      new Map(
+        (
+          practiceStats as Array<{
+            bankId: unknown;
+            practiceCount?: unknown;
+            avgAccuracy?: unknown;
+            lastPractice?: unknown;
+          }>
+        ).map((item) => [
+          Number(item.bankId),
+          {
+            practiceCount: Number(item.practiceCount || 0),
+            avgAccuracy: Number(item.avgAccuracy || 0),
+            lastPractice: item.lastPractice ? String(item.lastPractice) : null,
+          },
+        ]),
+      ),
+    [practiceStats],
+  );
+
+  const practicedBankCount = useMemo(
+    () =>
+      (practiceStats as Array<{ practiceCount?: unknown }>).filter(
+        (item) => Number(item.practiceCount || 0) > 0,
+      ).length,
+    [practiceStats],
+  );
+
+  const overallAvgAccuracy = useMemo(() => {
+    let weightedSum = 0;
+    let countSum = 0;
+    for (const item of practiceStats as Array<{
+      practiceCount?: unknown;
+      avgAccuracy?: unknown;
+    }>) {
+      const count = Number(item.practiceCount || 0);
+      const accuracy = Number(item.avgAccuracy || 0);
+      if (count > 0 && Number.isFinite(accuracy)) {
+        weightedSum += accuracy * count;
+        countSum += count;
+      }
+    }
+    return countSum > 0 ? Math.round(weightedSum / countSum) : null;
+  }, [practiceStats]);
+
+  const wrongCountByBankId = useMemo(
+    () =>
+      new Map(
+        (Array.isArray(wrongCountsRaw) ? wrongCountsRaw : []).map((item) => [
+          Number(item.bankId),
+          Number(item.count || 0),
+        ]),
+      ),
+    [wrongCountsRaw],
+  );
+
+  const totalWrongCount = useMemo(() => {
+    let sum = 0;
+    wrongCountByBankId.forEach((count) => {
+      if (count > 0) sum += count;
+    });
+    return sum;
+  }, [wrongCountByBankId]);
+
+  const wrongBankCount = useMemo(() => {
+    let count = 0;
+    wrongCountByBankId.forEach((val) => {
+      if (val > 0) count += 1;
+    });
+    return count;
+  }, [wrongCountByBankId]);
+
+  const latestPracticedBankName = useMemo(() => {
+    if (!latestPracticedBankId) return null;
+    return banks.find((b) => Number(b.id) === latestPracticedBankId)?.name ?? null;
+  }, [banks, latestPracticedBankId]);
+
+  const bankOverviewList = useMemo(
+    () =>
+      trendBanks.slice(0, 4).map((bank) => {
+        const stat = practiceStatByBankId.get(Number(bank.id));
+        const wrongCount = wrongCountByBankId.get(Number(bank.id)) || 0;
+        return {
+          id: bank.id,
+          name: bank.name,
+          questionCount: Number(bank.questionCount || 0),
+          wrongCount,
+          practiceCount: stat?.practiceCount || 0,
+          avgAccuracy: stat && stat.practiceCount > 0 ? Math.round(stat.avgAccuracy) : null,
+        };
+      }),
+    [trendBanks, practiceStatByBankId, wrongCountByBankId],
+  );
+
   const practiceChartData = (
     practiceRecords as Array<{
       accuracy: number;
@@ -195,6 +316,16 @@ export const useDashboard = () => {
     };
   });
 
+  const selectedBankSummary = useMemo(() => {
+    if (practiceChartData.length === 0) return null;
+    const latest = practiceChartData[practiceChartData.length - 1].accuracy;
+    const avg = Math.round(
+      practiceChartData.reduce((sum, item) => sum + Number(item.accuracy || 0), 0) /
+        practiceChartData.length,
+    );
+    return { latest, avg };
+  }, [practiceChartData]);
+
   return {
     banks,
     loading,
@@ -215,6 +346,13 @@ export const useDashboard = () => {
     setSelectedTypeBankId,
     typeDistribution: typeDistribution as Array<{ type: string; count: number }>,
     totalPracticeCount,
+    practicedBankCount,
+    overallAvgAccuracy,
+    totalWrongCount,
+    wrongBankCount,
+    latestPracticedBankName,
+    bankOverviewList,
+    selectedBankSummary,
     practiceChartData,
     refetchAll,
   };

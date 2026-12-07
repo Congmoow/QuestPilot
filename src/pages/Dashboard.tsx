@@ -1,10 +1,10 @@
 import { useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
   Cell,
-  Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -12,13 +12,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CalendarDays, Clock, Loader2, RefreshCw } from 'lucide-react';
+import { BookOpenCheck, ChevronRight, Loader2, Play, Plus, RefreshCw, Wand2 } from 'lucide-react';
+import { motion } from 'framer-motion';
 import {
+  BankGlyphIcon,
+  DuotoneBookBookmark,
   DuotoneChartPieSlice,
   DuotoneClockCounterClockwise,
+  DuotoneFiles,
+  DuotoneStack,
+  DuotoneTarget,
   DuotoneTrendUp,
 } from '../components/MinimalIcons';
-import { motion } from 'framer-motion';
 import {
   ActionButton,
   AlertBanner,
@@ -68,44 +73,68 @@ const Dashboard = () => {
     setSelectedTypeBankId,
     typeDistribution,
     totalPracticeCount,
+    practicedBankCount,
+    overallAvgAccuracy,
+    totalWrongCount,
+    wrongBankCount,
+    latestPracticedBankName,
+    bankOverviewList,
+    selectedBankSummary,
     practiceChartData,
     refetchAll,
   } = useDashboard();
+
+  const todayText = new Date()
+    .toLocaleDateString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    .replace(/\//g, '-');
+
+  const intakeTrendText =
+    dashboardStats.todayQuestions > 0
+      ? `今日 +${formatNumber(dashboardStats.todayQuestions)} · 本周 +${formatNumber(dashboardStats.weekQuestions)}`
+      : dashboardStats.weekQuestions > 0
+        ? `本周新增 +${formatNumber(dashboardStats.weekQuestions)} · 共 ${banks.length} 个题库`
+        : `共 ${banks.length} 个题库`;
 
   const stats = [
     {
       title: '总题目数',
       value: formatNumber(dashboardStats.totalQuestions),
-      iconIndex: 0,
-      tone: 'blue',
-      trend:
-        dashboardStats.todayQuestions > 0
-          ? { label: '今日新增', value: `+${formatNumber(dashboardStats.todayQuestions)}` }
-          : { label: `共 ${banks.length} 个题库` },
+      icon: DuotoneStack,
+      trend: { label: intakeTrendText },
       onClick: () => navigate('/question-preview'),
     },
     {
-      title: '今日新增',
-      value: formatNumber(dashboardStats.todayQuestions),
-      iconIndex: 1,
-      tone: 'green',
-      trend: { label: '进入录入' },
-      onClick: () => navigate('/ai-import'),
+      title: '待复习错题',
+      value: formatNumber(totalWrongCount),
+      icon: DuotoneBookBookmark,
+      trend: {
+        label: totalWrongCount > 0 ? `分布于 ${wrongBankCount} 个题库` : '暂无错题，继续保持',
+      },
+      onClick: () => navigate('/wrong-book'),
     },
     {
-      title: '本周新增',
-      value: formatNumber(dashboardStats.weekQuestions),
-      iconIndex: 2,
-      tone: 'orange',
-      trend: { label: '近 7 日入库' },
-      onClick: () => navigate('/question-preview'),
+      title: '累计练习',
+      value: `${formatNumber(totalPracticeCount)} 次`,
+      icon: DuotoneTarget,
+      trend: {
+        label:
+          practicedBankCount > 0
+            ? `已覆盖 ${practicedBankCount} / ${banks.length} 个题库`
+            : '尚未开始刷题',
+      },
+      onClick: () => navigate('/practice'),
     },
     {
-      title: '练习次数',
-      value: formatNumber(totalPracticeCount),
-      iconIndex: 3,
-      tone: 'purple',
-      trend: { label: '开始刷题' },
+      title: '平均正确率',
+      value: overallAvgAccuracy !== null ? `${overallAvgAccuracy}%` : '—',
+      icon: DuotoneTrendUp,
+      trend: {
+        label: latestPracticedBankName ? `最近：${latestPracticedBankName}` : '完成首轮练习后统计',
+      },
       onClick: () => navigate('/practice'),
     },
   ];
@@ -122,6 +151,9 @@ const Dashboard = () => {
   const displayChartData =
     chartData.length > 0 ? chartData : [{ name: '暂无数据', value: 1, type: 'empty' }];
   const currentTotalQuestions = typeDistribution.reduce((sum, item) => sum + item.count, 0);
+  const distributionTotal = selectedTypeBankId
+    ? currentTotalQuestions
+    : dashboardStats.totalQuestions;
 
   const gridColor = isDark ? '#292929' : '#E5E5E5';
   const tickColor = isDark ? '#A3A3A3' : '#737373';
@@ -132,18 +164,14 @@ const Dashboard = () => {
   const emptyPieFill = isDark ? '#292929' : '#E5E5E5';
   const pieColors = isDark ? TYPE_COLORS_DARK : TYPE_COLORS;
 
-  const todayText = new Date()
-    .toLocaleDateString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-    .replace(/\//g, '-');
+  const summarySubtitle = `${todayText} · 共 ${banks.length} 个题库、${formatNumber(dashboardStats.totalQuestions)} 道题目${
+    totalWrongCount > 0 ? `，${formatNumber(totalWrongCount)} 道错题待复习` : ''
+  }`;
 
   if (loading) {
     return (
       <SurfaceCard className="flex min-h-[360px] items-center justify-center" padding="p-8">
-        <Loader2 className="size-8 animate-spin text-primary" />
+        <Loader2 className="size-7 animate-spin text-primary" />
         <span className="ml-3 text-sm font-semibold text-gray-500 dark:text-gray-400">
           正在加载数据看板...
         </span>
@@ -165,112 +193,157 @@ const Dashboard = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="数据看板"
-        subtitle="欢迎回来，查看今日题库概览"
+        subtitle={summarySubtitle}
         actions={
-          <div className="inline-flex h-9 items-center gap-2 rounded-control border border-gray-200/90 bg-surface px-3.5 text-xs font-medium text-gray-600 dark:border-[#292929] dark:bg-[#1c1c1c] dark:text-gray-300">
-            <CalendarDays
-              size={15}
-              strokeWidth={1.7}
-              className="text-gray-500 dark:text-gray-400"
-            />
-            <span>{todayText}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton icon={Play} onClick={() => navigate('/practice')}>
+              开始刷题
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              icon={BookOpenCheck}
+              onClick={() => navigate('/wrong-book')}
+            >
+              错题复习{totalWrongCount > 0 ? ` (${formatNumber(totalWrongCount)})` : ''}
+            </ActionButton>
+            <ActionButton variant="secondary" icon={Wand2} onClick={() => navigate('/ai-import')}>
+              AI 录题
+            </ActionButton>
           </div>
         }
       />
 
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         {stats.map((stat, index) => (
           <motion.div
             key={stat.title}
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.04 }}
+            transition={{ delay: index * 0.03 }}
           >
             <StatCard {...stat} />
           </motion.div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_336px]">
+        <div className="min-w-0 space-y-5">
           <ChartCard
             title="练习正确率趋势"
             icon={DuotoneTrendUp}
             action={
-              <SelectInput
-                value={selectedBankId || ''}
-                onChange={(e) => {
-                  setIsBankManuallySelected(true);
-                  setSelectedBankId(Number(e.target.value) || null);
-                }}
-                className="h-10 min-h-10 w-48"
-              >
-                {trendBanks.length === 0 && <option value="">暂无题库</option>}
-                {trendBanks.map((bank) => (
-                  <option key={bank.id} value={bank.id}>
-                    {bank.name}
-                  </option>
-                ))}
-              </SelectInput>
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                {selectedBankSummary && (
+                  <div className="hidden items-center gap-2 rounded-control border border-gray-200/80 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-500 dark:border-[#292929] dark:bg-[#161616] dark:text-gray-400 sm:inline-flex">
+                    <span>
+                      最近{' '}
+                      <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                        {selectedBankSummary.latest}%
+                      </strong>
+                    </span>
+                    <span className="text-gray-300 dark:text-gray-700">|</span>
+                    <span>
+                      均值{' '}
+                      <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                        {selectedBankSummary.avg}%
+                      </strong>
+                    </span>
+                  </div>
+                )}
+                <SelectInput
+                  value={selectedBankId || ''}
+                  onChange={(e) => {
+                    setIsBankManuallySelected(true);
+                    setSelectedBankId(Number(e.target.value) || null);
+                  }}
+                  aria-label="选择正确率趋势题库"
+                  className="h-9 min-h-9 w-44 text-xs sm:w-52"
+                >
+                  {trendBanks.length === 0 && <option value="">暂无题库</option>}
+                  {trendBanks.map((bank) => (
+                    <option key={bank.id} value={bank.id}>
+                      {bank.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
             }
           >
             {loadingRecords ? (
-              <div className="flex h-[300px] items-center justify-center">
-                <Loader2 className="size-7 animate-spin text-primary" />
+              <div className="flex h-[210px] items-center justify-center">
+                <Loader2 className="size-6 animate-spin text-primary" />
               </div>
             ) : !selectedBankId ? (
               <EmptyState
                 icon={DuotoneTrendUp}
                 title="暂无可展示的题库"
                 description="请先创建题库并完成练习，这里会展示正确率变化趋势。"
-                className="min-h-[300px] bg-gray-50/70 dark:bg-gray-800/30"
+                className="min-h-[210px] bg-white/70 dark:bg-[#161616]"
               />
             ) : practiceChartData.length === 0 ? (
               <EmptyState
                 icon={DuotoneTrendUp}
                 title="暂无练习记录"
                 description="完成一次练习后，这里会展示正确率变化趋势。"
-                className="min-h-[300px] bg-gray-50/70 dark:bg-gray-800/30"
+                action={
+                  <ActionButton size="sm" icon={Play} onClick={() => navigate('/practice')}>
+                    立即开始练习
+                  </ActionButton>
+                }
+                className="min-h-[210px] bg-white/70 dark:bg-[#161616]"
               />
             ) : (
-              <div className="h-[300px] min-w-0">
+              <div className="h-[210px] min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
+                  <AreaChart
                     data={practiceChartData}
-                    margin={{ top: 10, right: 18, left: 2, bottom: 0 }}
+                    margin={{ top: 10, right: 14, left: -4, bottom: 0 }}
                   >
-                    <CartesianGrid stroke={gridColor} strokeDasharray="4 4" vertical={false} />
+                    <defs>
+                      <linearGradient id="accuracyAreaFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop
+                          offset="0%"
+                          stopColor={lineStroke}
+                          stopOpacity={isDark ? 0.14 : 0.09}
+                        />
+                        <stop offset="100%" stopColor={lineStroke} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke={gridColor} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="date"
-                      tick={{ fontSize: 12, fill: tickColor }}
+                      tick={{ fontSize: 11, fill: tickColor }}
                       axisLine={{ stroke: gridColor }}
                       tickLine={false}
+                      dy={4}
                     />
                     <YAxis
                       domain={[0, 100]}
                       ticks={[0, 25, 50, 75, 100]}
-                      tick={{ fontSize: 12, fill: tickColor }}
+                      tick={{ fontSize: 11, fill: tickColor }}
                       axisLine={false}
                       tickLine={false}
                       tickFormatter={(v) => `${v}%`}
-                      width={44}
+                      width={42}
                     />
                     <Tooltip
-                      cursor={{ stroke: cursorColor, strokeWidth: 1 }}
+                      cursor={{ stroke: cursorColor, strokeWidth: 1, strokeDasharray: '3 3' }}
                       content={<AccuracyTooltip />}
                     />
-                    <Line
+                    <Area
                       type="monotone"
                       dataKey="accuracy"
                       stroke={lineStroke}
-                      strokeWidth={2.2}
+                      strokeWidth={2}
+                      fill="url(#accuracyAreaFill)"
+                      isAnimationActive={false}
                       dot={{ r: 3.5, fill: dotFill, stroke: lineStroke, strokeWidth: 2 }}
-                      activeDot={{ r: 5.5, fill: lineStroke, stroke: dotFill, strokeWidth: 2.5 }}
+                      activeDot={{ r: 5, fill: lineStroke, stroke: dotFill, strokeWidth: 2 }}
                     />
-                  </LineChart>
+                  </AreaChart>
                 </ResponsiveContainer>
               </div>
             )}
@@ -285,7 +358,8 @@ const Dashboard = () => {
                 onChange={(e) =>
                   setSelectedTypeBankId(e.target.value ? Number(e.target.value) : null)
                 }
-                className="h-10 min-h-10 w-48"
+                aria-label="筛选题型分布题库"
+                className="h-9 min-h-9 w-40 text-xs sm:w-44"
               >
                 <option value="">全部题库</option>
                 {banks.map((bank) => (
@@ -296,20 +370,21 @@ const Dashboard = () => {
               </SelectInput>
             }
           >
-            <div className="grid items-center gap-8 lg:grid-cols-[280px_minmax(0,1fr)]">
-              <div className="relative h-[260px] min-w-0">
+            <div className="grid items-center gap-6 md:grid-cols-[176px_minmax(0,1fr)]">
+              <div className="relative mx-auto h-[176px] w-[176px] shrink-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
                       data={displayChartData}
                       cx="50%"
                       cy="50%"
-                      innerRadius={72}
-                      outerRadius={104}
-                      paddingAngle={chartData.length > 1 ? 3 : 0}
+                      innerRadius={54}
+                      outerRadius={76}
+                      paddingAngle={chartData.length > 1 ? 2.5 : 0}
                       dataKey="value"
                       stroke={pieStroke}
-                      strokeWidth={3}
+                      strokeWidth={2.5}
+                      isAnimationActive={false}
                     >
                       {displayChartData.map((entry, index) => (
                         <Cell
@@ -326,45 +401,47 @@ const Dashboard = () => {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
-                  <p className="text-sm font-semibold text-gray-400">
+                  <p className="text-[11px] font-medium text-gray-400">
                     {selectedTypeBankId ? '题库题数' : '总题数'}
                   </p>
-                  <p className="mt-1 text-3xl font-extrabold text-gray-900 dark:text-white">
-                    {formatNumber(
-                      selectedTypeBankId ? currentTotalQuestions : dashboardStats.totalQuestions,
-                    )}
+                  <p className="mt-0.5 text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+                    {formatNumber(distributionTotal)}
                   </p>
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2.5">
                 {TYPE_ORDER.map((type, index) => {
                   const found = typeDistribution.find((item) => item.type === type);
                   const count = found ? found.count : 0;
-                  const total = selectedTypeBankId
-                    ? currentTotalQuestions
-                    : dashboardStats.totalQuestions;
-                  const percentage = total > 0 ? ((count / total) * 100).toFixed(1) : '0.0';
+                  const ratio = distributionTotal > 0 ? (count / distributionTotal) * 100 : 0;
+                  const percentage = ratio.toFixed(1);
 
                   return (
-                    <div
-                      key={type}
-                      className="flex items-center gap-3 rounded-xl border border-gray-200/80 bg-white p-3 dark:border-[#292929] dark:bg-[#161616]"
-                    >
-                      <span
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: pieColors[index] }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-gray-600 dark:text-gray-300">
+                    <div key={type} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-300">
+                          <span
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: pieColors[index] }}
+                          />
                           {TYPE_LABELS[type as keyof typeof TYPE_LABELS]}
-                        </p>
-                        <div className="mt-1 flex items-baseline gap-2">
-                          <span className="text-lg font-extrabold text-gray-900 dark:text-white">
-                            {count}
-                          </span>
-                          <span className="text-xs text-gray-400">({percentage}%)</span>
-                        </div>
+                        </span>
+                        <span className="tabular-nums text-gray-500 dark:text-gray-400">
+                          <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                            {formatNumber(count)}
+                          </strong>{' '}
+                          题 · {percentage}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200/80 dark:bg-[#292929]">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.min(100, ratio)}%`,
+                            backgroundColor: pieColors[index],
+                          }}
+                        />
                       </div>
                     </div>
                   );
@@ -374,38 +451,102 @@ const Dashboard = () => {
           </ChartCard>
         </div>
 
-        <SurfaceCard className="flex max-h-[680px] min-h-[420px] flex-col" padding="p-5">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <DuotoneClockCounterClockwise
-                size={18}
-                className="shrink-0 text-gray-700 dark:text-gray-300"
-              />
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">最近操作</h2>
-            </div>
-            {operationLogs.length > 0 && (
+        <div className="min-w-0 space-y-5">
+          <SurfaceCard padding="p-5">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <DuotoneFiles size={18} className="shrink-0 text-gray-700 dark:text-gray-300" />
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">题库快览</h2>
+              </div>
               <button
                 type="button"
-                onClick={() => setAllLogsOpen(true)}
+                onClick={() => navigate('/question-preview')}
                 className="text-xs font-medium text-gray-500 transition-colors hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
               >
-                查看全部
+                全部 ({banks.length})
               </button>
-            )}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            <TimelineLog
-              logs={operationLogs as Parameters<typeof TimelineLog>[0]['logs']}
-              formatTime={formatOperationTime}
-            />
-          </div>
-          <div className="mt-4 rounded-control border border-gray-200/80 bg-white px-3.5 py-2.5 text-xs text-gray-600 dark:border-[#292929] dark:bg-[#161616] dark:text-gray-300">
-            <div className="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-200">
-              <Clock size={14} strokeWidth={1.7} />
-              已显示最新 {operationLogs.length} 条记录
             </div>
-          </div>
-        </SurfaceCard>
+
+            {bankOverviewList.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 bg-white px-4 py-6 text-center dark:border-[#292929] dark:bg-[#161616]">
+                <p className="text-xs text-gray-500 dark:text-gray-400">还没有题库，先创建一个吧</p>
+                <ActionButton
+                  size="sm"
+                  icon={Plus}
+                  onClick={() => navigate('/question-preview')}
+                  className="mt-3"
+                >
+                  前往创建题库
+                </ActionButton>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {bankOverviewList.map((bank) => (
+                  <button
+                    key={bank.id}
+                    type="button"
+                    onClick={() => navigate(`/question-preview?bankId=${bank.id}`)}
+                    className="group flex w-full items-center gap-3 rounded-xl border border-gray-200/85 bg-white px-3 py-2.5 text-left transition-colors hover:border-gray-300 hover:bg-gray-50/70 dark:border-[#292929] dark:bg-[#161616] dark:hover:border-[#3d3d3d] dark:hover:bg-[#202020]"
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-200/80 bg-surface text-gray-700 dark:border-[#292929] dark:bg-[#1c1c1c] dark:text-gray-300">
+                      <BankGlyphIcon bankId={bank.id} size={16} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-gray-900 dark:text-gray-100">
+                        {bank.name}
+                      </p>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                        <span>{formatNumber(bank.questionCount)} 题</span>
+                        <span>·</span>
+                        <span>
+                          {bank.avgAccuracy !== null ? `均分 ${bank.avgAccuracy}%` : '待练习'}
+                        </span>
+                        {bank.wrongCount > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="font-medium text-danger dark:text-red-400">
+                              {bank.wrongCount} 错题
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <ChevronRight
+                      size={14}
+                      className="shrink-0 text-gray-300 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-gray-700 dark:text-gray-600 dark:group-hover:text-gray-200"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </SurfaceCard>
+
+          <SurfaceCard padding="p-5">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <DuotoneClockCounterClockwise
+                  size={18}
+                  className="shrink-0 text-gray-700 dark:text-gray-300"
+                />
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">最近动态</h2>
+              </div>
+              {operationLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAllLogsOpen(true)}
+                  className="text-xs font-medium text-gray-500 transition-colors hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
+                >
+                  查看全部
+                </button>
+              )}
+            </div>
+            <TimelineLog
+              logs={operationLogs.slice(0, 5) as Parameters<typeof TimelineLog>[0]['logs']}
+              formatTime={formatOperationTime}
+              compact
+            />
+          </SurfaceCard>
+        </div>
       </div>
 
       <Dialog
