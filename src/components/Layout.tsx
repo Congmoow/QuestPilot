@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, type FC } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Moon, Search, Sun } from 'lucide-react';
-import { DuotoneMoon, DuotoneSun } from './MinimalIcons';
+import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { getTheme, setTheme as setThemeApi } from '../api';
 import {
@@ -126,7 +125,6 @@ const Layout: FC = () => {
     { path: '/wrong-book', label: '错题本', icon: SidebarWrongBookIcon },
     { path: '/ai-import', label: 'AI智能录入', icon: SidebarAiImportIcon },
     { path: '/ai-chat', label: 'AI问答', icon: SidebarAiChatIcon },
-    { path: '/settings', label: '系统设置', icon: SidebarSettingsIcon },
   ];
 
   useEffect(() => {
@@ -140,48 +138,51 @@ const Layout: FC = () => {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleToggleTheme = () => {
-    void setTheme(isDarkActive ? 'light' : 'dark');
-  };
-
   return (
     <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
       <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
       <div className="app-canvas flex h-full overflow-hidden">
         <aside
-          style={{ width: isSidebarOpen ? 228 : 64 }}
+          style={{ width: isSidebarOpen ? 228 : 68 }}
           className="relative z-20 flex shrink-0 flex-col overflow-visible bg-transparent transition-[width] duration-200"
         >
-          <div className={cn('px-3 pt-1.5', !isSidebarOpen && 'flex justify-center px-2')}>
-            {isSidebarOpen ? (
-              <button
-                type="button"
-                onClick={() => setCommandOpen(true)}
-                className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[#e5e5e5] bg-white/80 px-3 text-xs font-medium text-gray-500 transition-colors hover:border-[#d6d6d6] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#161616] dark:text-gray-400 dark:hover:border-white/[0.14] dark:hover:bg-[#1f1f1f] dark:hover:text-gray-100"
-                title="快速跳转页面 (Ctrl+K)"
-              >
-                <span className="flex items-center gap-2 truncate">
-                  <Search size={14} strokeWidth={1.7} className="shrink-0" />
-                  快速导航...
-                </span>
-                <kbd className="rounded border border-gray-200/90 bg-gray-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500">
-                  Ctrl K
-                </kbd>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setCommandOpen(true)}
-                aria-label="快速导航 (Ctrl+K)"
-                title="快速导航 (Ctrl+K)"
-                className="flex size-9 items-center justify-center rounded-lg border border-[#e5e5e5] bg-white/80 text-gray-500 transition-colors hover:border-[#d6d6d6] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#161616] dark:text-gray-400 dark:hover:bg-[#1f1f1f] dark:hover:text-gray-100"
-              >
-                <Search size={15} strokeWidth={1.7} />
-              </button>
+          <div
+            className={cn(
+              'flex items-center pt-1',
+              isSidebarOpen ? 'gap-1 px-2.5' : 'justify-center gap-0.5 px-1',
             )}
+          >
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="快速导航 (Ctrl+K)"
+              title="快速导航 (Ctrl+K)"
+              className={cn(
+                'inline-flex items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-black/[0.05] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.07] dark:hover:text-gray-100',
+                isSidebarOpen ? 'size-8' : 'size-7',
+              )}
+            >
+              <Search size={16} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen((prev) => !prev)}
+              aria-label={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
+              title={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
+              className={cn(
+                'inline-flex items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-black/[0.05] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.07] dark:hover:text-gray-100',
+                isSidebarOpen ? 'size-8' : 'size-7',
+              )}
+            >
+              {isSidebarOpen ? (
+                <PanelLeftClose size={16} strokeWidth={1.75} />
+              ) : (
+                <PanelLeftOpen size={16} strokeWidth={1.75} />
+              )}
+            </button>
           </div>
 
-          <nav className="flex-1 space-y-1 px-2.5 py-3">
+          <nav className="flex-1 space-y-1 px-2.5 py-2.5">
             {navItems.map((item) => {
               const isMatchedSubroute = item.matchPaths?.includes(location.pathname) ?? false;
               return (
@@ -215,70 +216,28 @@ const Layout: FC = () => {
             })}
           </nav>
 
-          <div className="space-y-1.5 border-t border-black/[0.06] p-2.5 pb-3 dark:border-white/[0.06]">
-            <button
-              type="button"
-              onClick={handleToggleTheme}
-              aria-label={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
-              title={isDarkActive ? '切换到浅色模式' : '切换到深色模式'}
-              className={cn(
-                'group relative flex h-10 w-full items-center justify-between rounded-control px-3 text-sm font-medium text-gray-600 transition-colors hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-100',
-                !isSidebarOpen && 'justify-center px-0',
-              )}
+          <div className="border-t border-black/[0.06] p-2.5 pb-3 dark:border-white/[0.06]">
+            <NavLink
+              to="/settings"
+              aria-label="系统设置"
+              className={({ isActive }) =>
+                cn(
+                  'group relative flex h-9 items-center gap-2.5 rounded-lg border px-3 text-[13px] transition-colors duration-150',
+                  isActive
+                    ? 'border-[#dedede] bg-[#eaeaea] font-medium text-gray-900 dark:border-[#323232] dark:bg-[#242424] dark:text-gray-100'
+                    : 'border-transparent font-medium text-gray-600 hover:bg-black/[0.04] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-100',
+                  !isSidebarOpen && 'justify-center px-0',
+                )
+              }
             >
-              <span className="flex items-center gap-2.5">
-                {isDarkActive ? (
-                  <DuotoneMoon size={18} className="shrink-0" />
-                ) : (
-                  <DuotoneSun size={18} className="shrink-0" />
-                )}
-                {isSidebarOpen && (
-                  <span className="whitespace-nowrap text-xs font-medium">
-                    {isDarkActive ? '深色模式' : '浅色模式'}
-                  </span>
-                )}
-              </span>
-
-              {isSidebarOpen && (
-                <span
-                  className={cn(
-                    'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
-                    isDarkActive ? 'bg-gray-200' : 'bg-black/[0.12]',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'inline-flex size-4 items-center justify-center rounded-full shadow-sm transition-transform',
-                      isDarkActive
-                        ? 'translate-x-4 bg-gray-900 text-white'
-                        : 'translate-x-0.5 bg-white text-gray-700',
-                    )}
-                  >
-                    {isDarkActive ? <Moon size={10} /> : <Sun size={10} />}
-                  </span>
-                </span>
-              )}
-
+              <SidebarSettingsIcon size={19} className="shrink-0" />
+              {isSidebarOpen && <span className="whitespace-nowrap">系统设置</span>}
               {!isSidebarOpen && (
-                <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:bg-gray-100 dark:text-gray-900">
-                  {isDarkActive ? '切换为浅色模式' : '切换为深色模式'}
+                <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg border border-gray-200 bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:border-gray-700 dark:bg-gray-100 dark:text-gray-900">
+                  系统设置
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className="flex h-8 w-full items-center justify-center rounded-control text-gray-400 transition-colors hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-500 dark:hover:bg-white/[0.06] dark:hover:text-gray-100"
-              aria-label={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
-              title={isSidebarOpen ? '折叠侧边栏' : '展开侧边栏'}
-            >
-              {isSidebarOpen ? (
-                <ChevronLeft size={17} strokeWidth={1.7} />
-              ) : (
-                <ChevronRight size={17} strokeWidth={1.7} />
-              )}
-            </button>
+            </NavLink>
           </div>
         </aside>
 

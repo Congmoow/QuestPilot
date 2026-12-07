@@ -7,9 +7,9 @@ import ThresholdSection from '../features/settings/components/ThresholdSection';
 
 const Settings = () => (
   <div className="space-y-6">
-    <PageHeader title="系统设置" subtitle="配置 AI 服务、外观主题与练习偏好" />
-    <ApiConfigSection />
+    <PageHeader title="系统设置" subtitle="配置外观主题、AI 服务与练习偏好" />
     <AppearanceSection />
+    <ApiConfigSection />
     <ThresholdSection />
     <PromptsSection />
     <MigrationSection />
