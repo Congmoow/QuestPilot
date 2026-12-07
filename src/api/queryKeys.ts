@@ -34,4 +34,8 @@ export const queryKeys = {
   chatHistory: {
     all: (limit?: number) => ['chatHistory', limit] as const,
   },
+  settings: {
+    wrongBookThreshold: () => ['settings', 'wrongBookThreshold'] as const,
+    apiConfig: () => ['settings', 'apiConfig'] as const,
+  },
 } as const;

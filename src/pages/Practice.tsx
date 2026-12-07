@@ -37,7 +37,12 @@ const Practice = () => {
             <ActionButton variant="secondary" icon={RotateCcw} onClick={state.restart}>
               重新选择
             </ActionButton>
-            <ActionButton icon={Play} onClick={() => state.startPractice()}>
+            <ActionButton
+              icon={Play}
+              onClick={() => void state.startPractice()}
+              loading={state.loading}
+              disabled={state.loading}
+            >
               再练一次
             </ActionButton>
           </>
@@ -55,12 +60,20 @@ const Practice = () => {
         userAnswers={state.userAnswers}
         submitted={state.submitted}
         showResult={state.showResult}
+        selfEvaluations={state.selfEvaluations}
+        needsSelfEval={state.needsSelfEval}
+        answeredCount={state.answeredCount}
         canSubmit={state.canSubmit}
+        finishing={state.finishing}
         handleAnswer={state.handleAnswer}
         handleFillAnswer={state.handleFillAnswer}
         toggleMultipleAnswer={state.toggleMultipleAnswer}
         submitAnswer={state.submitAnswer}
+        evaluateShortAnswer={state.evaluateShortAnswer}
+        prevQuestion={state.prevQuestion}
         nextQuestion={state.nextQuestion}
+        finishPractice={state.finishPractice}
+        restart={state.restart}
         isCorrect={state.isCorrect}
       />
     );
@@ -70,11 +83,15 @@ const Practice = () => {
     <BankSelector
       banks={state.banks}
       selectedBankId={state.selectedBankId}
+      practiceLimit={state.practiceLimit}
+      setPracticeLimit={state.setPracticeLimit}
+      practiceType={state.practiceType}
+      setPracticeType={state.setPracticeType}
       loading={state.loading}
       onSelect={state.setSelectedBankId}
       onStart={(bankId) => {
         state.setSelectedBankId(bankId);
-        state.startPractice(bankId);
+        void state.startPractice(bankId);
       }}
     />
   );

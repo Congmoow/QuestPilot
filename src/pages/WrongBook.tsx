@@ -11,8 +11,8 @@ const WrongBook = () => {
   if (practiceResult) {
     return (
       <ResultSummary
-        title="练习完成！"
-        subtitle={state.currentBankName}
+        title="错题练习完成！"
+        subtitle={`${state.currentBankName} · 累计答对达 ${state.threshold} 次的错题已自动移出`}
         icon={BookOpen}
         score={practiceResult.accuracy}
         stats={[
@@ -37,7 +37,12 @@ const WrongBook = () => {
             <ActionButton variant="secondary" icon={RotateCcw} onClick={state.restart}>
               返回错题本
             </ActionButton>
-            <ActionButton icon={Play} onClick={state.startPractice}>
+            <ActionButton
+              icon={Play}
+              onClick={() => void state.startPractice()}
+              loading={state.loading}
+              disabled={state.loading || state.finishing}
+            >
               再练一次
             </ActionButton>
           </>
@@ -55,12 +60,20 @@ const WrongBook = () => {
         userAnswers={state.userAnswers}
         submitted={state.submitted}
         showResult={state.showResult}
+        selfEvaluations={state.selfEvaluations}
+        needsSelfEval={state.needsSelfEval}
+        answeredCount={state.answeredCount}
         canSubmit={state.canSubmit}
+        finishing={state.finishing}
         handleAnswer={state.handleAnswer}
         handleFillAnswer={state.handleFillAnswer}
         toggleMultipleAnswer={state.toggleMultipleAnswer}
         submitAnswer={state.submitAnswer}
+        evaluateShortAnswer={state.evaluateShortAnswer}
+        prevQuestion={state.prevQuestion}
         nextQuestion={state.nextQuestion}
+        finishPractice={state.finishPractice}
+        restart={state.restart}
         isCorrect={state.isCorrect}
       />
     );
@@ -69,10 +82,15 @@ const WrongBook = () => {
   return (
     <WrongBookList
       banks={state.banks}
+      bankNameMap={state.bankNameMap}
+      threshold={state.threshold}
       selectedBankId={state.selectedBankId}
       setSelectedBankId={state.setSelectedBankId}
-      practiceCount={state.practiceCount}
-      setPracticeCount={state.setPracticeCount}
+      practiceCountInput={state.practiceCountInput}
+      setPracticeCountInput={state.setPracticeCountInput}
+      normalizePracticeCountInput={state.normalizePracticeCountInput}
+      searchKeyword={state.searchKeyword}
+      setSearchKeyword={state.setSearchKeyword}
       items={state.items}
       total={state.total}
       totalPages={state.totalPages}

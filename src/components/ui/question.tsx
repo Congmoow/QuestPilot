@@ -184,25 +184,37 @@ export function QuestionCard({
 export function QuizShell({
   current,
   total,
+  answeredCount,
+  headerActions,
+  leftActions,
   children,
   actions,
   className,
 }: {
   current: number;
   total: number;
+  answeredCount?: number;
+  headerActions?: ReactNode;
+  leftActions?: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
   className?: string;
 }) {
-  const progress = total > 0 ? Math.round((current / total) * 100) : 0;
+  const completed = answeredCount !== undefined ? answeredCount : Math.max(0, current - 1);
+  const progress = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
   return (
     <div className={cn('mx-auto max-w-3xl space-y-5', className)}>
       <div>
-        <div className="mb-2 flex justify-between text-sm font-semibold text-gray-500 dark:text-gray-400">
-          <span>
-            第 {current} 题 / 共 {total} 题
-          </span>
-          <span>{progress}%</span>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+          <div className="flex items-center gap-3">
+            <span>
+              第 {current} 题 / 共 {total} 题
+            </span>
+            <span className="text-xs text-gray-400">
+              已完成 {completed}/{total} ({progress}%)
+            </span>
+          </div>
+          {headerActions && <div className="flex items-center gap-2">{headerActions}</div>}
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-blue-100 dark:bg-gray-700">
           <div
@@ -211,11 +223,12 @@ export function QuizShell({
           />
         </div>
       </div>
-      <SurfaceCard padding="p-7">
+      <SurfaceCard padding="p-6 sm:p-7">
         {children}
-        {actions && (
-          <div className="mt-6 flex justify-end gap-3 border-t border-gray-100 pt-5 dark:border-gray-700">
-            {actions}
+        {(leftActions || actions) && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-5 dark:border-gray-700">
+            <div className="flex items-center gap-2">{leftActions}</div>
+            <div className="flex items-center gap-3">{actions}</div>
           </div>
         )}
       </SurfaceCard>

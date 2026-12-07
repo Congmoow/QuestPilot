@@ -1,7 +1,9 @@
-﻿import React from 'react';
-import { Save, Send, ArrowLeft } from 'lucide-react';
+﻿import { useRef, type FormEvent, type KeyboardEvent } from 'react';
+import { ArrowLeft, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '../lib/utils';
+import ConfirmDialog from '../components/ConfirmDialog';
 import {
   ActionButton,
   AlertBanner,
@@ -9,7 +11,6 @@ import {
   PageHeader,
   SegmentedTabs,
   SelectInput,
-  StatusBadge,
   SurfaceCard,
   TextareaInput,
   ToolbarCard,
@@ -20,6 +21,9 @@ import OptionList from '../features/questions/components/OptionList';
 import { questionTypes, useManualEntryForm } from '../features/questions/hooks/useManualEntryForm';
 
 const ManualEntry = () => {
+  const navigate = useNavigate();
+  const contentInputRef = useRef<HTMLTextAreaElement>(null);
+
   const {
     banks,
     selectedBankId,
@@ -29,12 +33,15 @@ const ManualEntry = () => {
     setFormData,
     errors,
     submitting,
-    submitSuccess,
     savingDraft,
     draftLoaded,
     blankCount,
     selectedBank,
     currentQuestionType,
+    hasValidOptions,
+    hasAnswer,
+    leaveConfirmOpen,
+    setLeaveConfirmOpen,
     handleTabChange,
     addOption,
     removeOption,
@@ -44,11 +51,35 @@ const ManualEntry = () => {
     updateFillAnswer,
     handleSubmit,
     handleSaveDraft,
+    handleDiscardDraft,
     handleBack,
+    navigateBack,
   } = useManualEntryForm();
 
+  const handleInsertBlankAtCursor = () => {
+    const el = contentInputRef.current;
+    insertBlank(el?.selectionStart, el?.selectionEnd);
+    requestAnimationFrame(() => el?.focus());
+  };
+
+  const handleFormSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void handleSubmit();
+  };
+
+  const handleFormKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !submitting) {
+      e.preventDefault();
+      void handleSubmit();
+    }
+  };
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <form
+      onSubmit={handleFormSubmit}
+      onKeyDown={handleFormKeyDown}
+      className="mx-auto max-w-5xl space-y-6"
+    >
       <PageHeader
         title="手动录入"
         subtitle="创建新题目到题库中"
@@ -60,23 +91,19 @@ const ManualEntry = () => {
       />
 
       {draftLoaded && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-        >
-          <AlertBanner type="info">已恢复上次保存的草稿</AlertBanner>
-        </motion.div>
-      )}
-
-      {submitSuccess && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-        >
-          <AlertBanner type="success" title="题目提交成功">
-            已清除草稿，可以继续录入下一题。
+        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
+          <AlertBanner type="info">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>已恢复上次保存的草稿内容</span>
+              <button
+                type="button"
+                onClick={() => void handleDiscardDraft()}
+                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline dark:text-blue-300"
+              >
+                <Trash2 size={13} />
+                清空草稿
+              </button>
+            </div>
           </AlertBanner>
         </motion.div>
       )}
@@ -93,71 +120,71 @@ const ManualEntry = () => {
         </motion.div>
       )}
 
-      <ToolbarCard className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-end">
-        <Field label="选择题库" required hint="题目会保存到当前选择的题库中">
-          <SelectInput
-            value={selectedBankId || ''}
-            onChange={(e) =>
-              setSelectedBankId(e.target.value ? parseInt(e.target.value, 10) : null)
-            }
-          >
-            <option value="">请选择题库</option>
-            {banks.map((bank) => (
-              <option key={bank.id} value={bank.id}>
-                {bank.name}
-              </option>
-            ))}
-          </SelectInput>
-        </Field>
-        <div className="rounded-2xl bg-blue-50 px-4 py-3 text-sm text-gray-500 dark:bg-gray-700 dark:text-gray-300">
-          <p className="font-semibold text-gray-900 dark:text-white">
-            {selectedBank ? selectedBank.name : '尚未选择题库'}
-          </p>
-          <p className="mt-1">当前题型：{currentQuestionType?.label || '单选题'}</p>
+      <ToolbarCard>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <Field label="目标题库" required className="flex-1">
+            <SelectInput
+              value={selectedBankId || ''}
+              onChange={(e) =>
+                setSelectedBankId(e.target.value ? parseInt(e.target.value, 10) : null)
+              }
+            >
+              <option value="">请选择题库</option>
+              {banks.map((bank) => (
+                <option key={bank.id} value={bank.id}>
+                  {bank.name}
+                </option>
+              ))}
+            </SelectInput>
+          </Field>
+          {banks.length === 0 && (
+            <ActionButton
+              variant="secondary"
+              icon={Plus}
+              onClick={() => navigate('/question-preview')}
+            >
+              前往创建题库
+            </ActionButton>
+          )}
         </div>
       </ToolbarCard>
 
       <SurfaceCard className="overflow-hidden" padding="p-0">
-        <div className="flex flex-col gap-4 border-b border-gray-100 p-5 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 p-5 dark:border-gray-700">
           <SegmentedTabs
             tabs={questionTypes}
             value={activeTab}
             onChange={handleTabChange}
             className="max-w-full overflow-x-auto"
           />
-          <StatusBadge variant={activeTab === 'fill' && blankCount > 0 ? 'success' : 'primary'}>
-            {activeTab === 'fill' ? `空栏 ${blankCount} 个` : currentQuestionType?.label}
-          </StatusBadge>
+          {activeTab === 'fill' && (
+            <ActionButton size="sm" variant="secondary" onClick={handleInsertBlankAtCursor}>
+              + 光标处插入空栏
+            </ActionButton>
+          )}
         </div>
 
-        <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1fr)_280px]">
-          <div className="space-y-7">
+        <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1fr)_272px]">
+          <div className="space-y-6">
             <Field
               label="题目内容"
               required
               hint={
-                activeTab === 'fill' && blankCount > 0 ? `已插入 ${blankCount} 个空栏` : undefined
+                activeTab === 'fill'
+                  ? blankCount > 0
+                    ? `已识别 ${blankCount} 个空栏`
+                    : '可使用 ___、＿＿、（ ）或点击上方「光标处插入空栏」标记空位'
+                  : undefined
               }
             >
-              <div className="relative">
-                <TextareaInput
-                  rows={5}
-                  value={formData.content}
-                  onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                  className="min-h-[150px] pr-28"
-                  placeholder="在此输入题干内容..."
-                />
-                {activeTab === 'fill' && (
-                  <ActionButton
-                    size="sm"
-                    variant="secondary"
-                    onClick={insertBlank}
-                    className="absolute bottom-4 right-4 h-9 px-3"
-                  >
-                    插入空栏
-                  </ActionButton>
-                )}
-              </div>
+              <textarea
+                ref={contentInputRef}
+                rows={5}
+                value={formData.content}
+                onChange={(e) => setFormData((prev) => ({ ...prev, content: e.target.value }))}
+                className="ui-control min-h-[140px] w-full resize-y px-4 py-3 text-sm leading-6 placeholder:text-gray-400"
+                placeholder="在此输入题干内容..."
+              />
             </Field>
 
             {(activeTab === 'single' || activeTab === 'multiple') && (
@@ -168,7 +195,7 @@ const ManualEntry = () => {
                 answers={formData.answers}
                 onUpdateOption={updateOption}
                 onRemoveOption={removeOption}
-                onSelectAnswer={(id) => setFormData({ ...formData, answer: id })}
+                onSelectAnswer={(id) => setFormData((prev) => ({ ...prev, answer: id }))}
                 onToggleMultiple={toggleMultipleAnswer}
                 onAddOption={addOption}
               />
@@ -181,10 +208,10 @@ const ManualEntry = () => {
                     <label
                       key={val}
                       className={cn(
-                        'flex cursor-pointer items-center gap-3 rounded-2xl border p-4 text-sm font-semibold transition-all',
+                        'flex cursor-pointer items-center gap-3 rounded-2xl border p-4 text-sm font-semibold transition-all focus-within:ring-2 focus-within:ring-primary/40',
                         formData.answer === val
-                          ? 'border-primary bg-primary-soft text-primary'
-                          : 'border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:bg-blue-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                          ? 'border-primary bg-primary-soft text-primary dark:border-blue-400 dark:text-blue-200'
+                          : 'border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:bg-blue-50/50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700',
                       )}
                     >
                       <span
@@ -199,9 +226,10 @@ const ManualEntry = () => {
                       </span>
                       <input
                         type="radio"
+                        name="manualBooleanAnswer"
                         className="sr-only"
                         checked={formData.answer === val}
-                        onChange={() => setFormData({ ...formData, answer: val })}
+                        onChange={() => setFormData((prev) => ({ ...prev, answer: val }))}
                       />
                       {val}
                     </label>
@@ -223,7 +251,7 @@ const ManualEntry = () => {
                 <TextareaInput
                   rows={4}
                   value={formData.answer}
-                  onChange={(e) => setFormData({ ...formData, answer: e.target.value })}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, answer: e.target.value }))}
                   className="min-h-[120px]"
                   placeholder="输入参考答案（可选）..."
                 />
@@ -234,8 +262,8 @@ const ManualEntry = () => {
               <TextareaInput
                 rows={4}
                 value={formData.analysis}
-                onChange={(e) => setFormData({ ...formData, analysis: e.target.value })}
-                className="min-h-[120px]"
+                onChange={(e) => setFormData((prev) => ({ ...prev, analysis: e.target.value }))}
+                className="min-h-[110px]"
                 placeholder="输入答案解析..."
               />
             </Field>
@@ -245,7 +273,10 @@ const ManualEntry = () => {
             selectedBankName={selectedBank?.name}
             currentQuestionType={currentQuestionType}
             activeTab={activeTab}
-            optionCount={formData.options.length}
+            hasContent={formData.content.trim().length > 0}
+            hasValidOptions={hasValidOptions}
+            hasAnswer={hasAnswer}
+            optionCount={formData.options.filter((o) => o.text.trim() !== '').length}
             blankCount={blankCount}
           />
         </div>
@@ -254,23 +285,28 @@ const ManualEntry = () => {
           <ActionButton
             variant="secondary"
             icon={Save}
-            onClick={handleSaveDraft}
+            onClick={() => void handleSaveDraft()}
             disabled={savingDraft}
             loading={savingDraft}
           >
             {savingDraft ? '保存中...' : '保存草稿'}
           </ActionButton>
-          <ActionButton
-            icon={Send}
-            onClick={handleSubmit}
-            disabled={submitting}
-            loading={submitting}
-          >
+          <ActionButton type="submit" icon={Send} disabled={submitting} loading={submitting}>
             {submitting ? '提交中...' : '立即提交'}
           </ActionButton>
         </div>
       </SurfaceCard>
-    </div>
+
+      <ConfirmDialog
+        open={leaveConfirmOpen}
+        onClose={() => setLeaveConfirmOpen(false)}
+        onConfirm={navigateBack}
+        title="离开手动录入"
+        message="当前表单有未提交的内容，直接返回将丢失本次编辑（可先点击「保存草稿」）。确定离开吗？"
+        confirmText="确认离开"
+        type="warning"
+      />
+    </form>
   );
 };
 

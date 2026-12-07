@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, type FormEvent } from 'react';
+import { useState, useEffect, useMemo, useRef, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import Dialog from './Dialog';
+import { ActionButton, AlertBanner, SelectInput, TextareaInput, TextInput } from './ui';
 import { countFillBlanks } from '../lib/fillBlank';
 import type { CreateQuestionInput, Question, QuestionOption, QuestionType } from '../api';
 
@@ -17,12 +18,13 @@ type QuestionEditDialogErrors = {
   content?: string;
   options?: string;
   answer?: string;
+  submit?: string;
 };
 
 type QuestionEditDialogProps = {
   open: boolean;
   onClose: () => void;
-  question: Question | null;
+  question: Pick<Question, 'type' | 'content' | 'options' | 'answer' | 'analysis'> | null;
   onSave: (data: Partial<CreateQuestionInput>) => Promise<void>;
   loading?: boolean;
 };
@@ -42,18 +44,19 @@ const QuestionEditDialog = ({
   const [analysis, setAnalysis] = useState(question?.analysis || '');
   const [errors, setErrors] = useState<QuestionEditDialogErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
 
   const blankCount = useMemo(() => {
     if (type !== 'fill') return 0;
     return countFillBlanks(content);
   }, [type, content]);
 
-  // 当 question 变化时重置表单
+  // 每次打开弹窗或切换题目时重置表单，避免取消后残留脏数据
   useEffect(() => {
-    if (question) {
+    if (open && question) {
       setType(question.type || 'single');
       setContent(question.content || '');
-      setOptions(question.options || []);
+      setOptions(question.options ? question.options.map((o) => ({ ...o })) : []);
       setAnswer(question.answer || '');
       if (question.type === 'fill') {
         const bc = countFillBlanks(question.content);
@@ -68,7 +71,7 @@ const QuestionEditDialog = ({
       setAnalysis(question.analysis || '');
       setErrors({});
     }
-  }, [question]);
+  }, [open, question]);
 
   useEffect(() => {
     if (type !== 'fill') return;
@@ -85,7 +88,6 @@ const QuestionEditDialog = ({
     setAnswer((fillAnswers || []).join('|'));
   }, [type, fillAnswers]);
 
-  // 验证表单
   const validate = () => {
     const newErrors: QuestionEditDialogErrors = {};
 
@@ -94,11 +96,29 @@ const QuestionEditDialog = ({
     }
 
     if (type === 'single' || type === 'multiple') {
-      if (options.length < 2) {
-        newErrors.options = '至少需要2个选项';
+      const validOpts = options.filter((o) => o.text.trim() !== '');
+      if (validOpts.length < 2) {
+        newErrors.options = '至少需要 2 个非空选项';
       }
       if (!answer) {
         newErrors.answer = '请选择正确答案';
+      } else if (type === 'single') {
+        const chosen = options.find((o) => o.id === answer);
+        if (!chosen || chosen.text.trim() === '') {
+          newErrors.answer = '所选正确答案对应的选项内容不能为空';
+        }
+      } else {
+        const selectedIds = answer.split('|').filter(Boolean);
+        if (selectedIds.length === 0) {
+          newErrors.answer = '请选择正确答案';
+        } else if (
+          selectedIds.some((id) => {
+            const chosen = options.find((o) => o.id === id);
+            return !chosen || chosen.text.trim() === '';
+          })
+        ) {
+          newErrors.answer = '所选正确答案包含空白选项';
+        }
       }
     }
 
@@ -107,65 +127,81 @@ const QuestionEditDialog = ({
     }
 
     if (type === 'fill') {
-      const blankCount = countFillBlanks(content);
+      const bc = countFillBlanks(content);
       const answerCount = answer.split('|').filter((a) => a.trim()).length;
-      if (blankCount === 0) {
-        newErrors.content = '填空题题干中需要包含空栏标记（_、___、＿＿、（ ）或( )）';
-      } else if (blankCount !== answerCount) {
-        newErrors.answer = `答案数量(${answerCount})与空栏数量(${blankCount})不匹配`;
+      if (bc === 0) {
+        newErrors.content = '填空题题干中需要包含空栏标记（___、＿＿、（ ）或 ( )）';
+      } else if (bc !== answerCount) {
+        newErrors.answer = `答案数量(${answerCount})与空栏数量(${bc})不匹配`;
       }
-    }
-
-    if (type === 'short' && !answer.trim()) {
-      newErrors.answer = '请填写参考答案';
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  // 提交表单
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!validate()) return;
 
     setSubmitting(true);
+    setErrors({});
     try {
+      let finalOptions: QuestionOption[] | null = null;
+      let finalAnswer = answer.trim();
+
+      if (type === 'single' || type === 'multiple') {
+        const nonEmpty = options.filter((o) => o.text.trim() !== '');
+        const idMap = new Map<string, string>();
+        finalOptions = nonEmpty.map((o, i) => {
+          const newId = String.fromCharCode(65 + i);
+          idMap.set(o.id, newId);
+          return { id: newId, text: o.text.trim() };
+        });
+        if (type === 'single') {
+          finalAnswer = idMap.get(answer) || answer;
+        } else {
+          finalAnswer = answer
+            .split('|')
+            .map((id) => idMap.get(id))
+            .filter((id): id is string => Boolean(id))
+            .sort()
+            .join('|');
+        }
+      }
+
       await onSave({
         type,
         content: content.trim(),
-        options: type === 'single' || type === 'multiple' ? options : null,
-        answer: answer.trim(),
+        options: finalOptions,
+        answer: finalAnswer,
         analysis: analysis.trim() || null,
       });
+    } catch (err) {
+      setErrors({ submit: err instanceof Error ? err.message : '保存题目失败，请重试' });
     } finally {
       setSubmitting(false);
     }
   };
 
-  // 添加选项
   const addOption = () => {
-    const nextId = String.fromCharCode(65 + options.length); // A, B, C, D...
+    const nextId = String.fromCharCode(65 + options.length);
     setOptions([...options, { id: nextId, text: '' }]);
   };
 
-  // 删除选项
   const removeOption = (index: number) => {
     const newOptions = options.filter((_, i) => i !== index);
-    // 重新编号
     const reindexed = newOptions.map((opt, i) => ({
       ...opt,
       id: String.fromCharCode(65 + i),
     }));
     setOptions(reindexed);
-    // 清除已删除选项的答案
     if (type === 'single') {
       const removedId = options[index].id;
       if (answer === removedId) {
         setAnswer('');
       } else {
-        // 更新答案ID
         const answerIndex = options.findIndex((o) => o.id === answer);
         if (answerIndex > index) {
           setAnswer(String.fromCharCode(65 + answerIndex - 1));
@@ -174,7 +210,6 @@ const QuestionEditDialog = ({
     } else if (type === 'multiple') {
       const removedId = options[index].id;
       const answerIds = answer.split('|').filter((id) => id !== removedId);
-      // 更新答案ID
       const newAnswerIds = answerIds.map((id) => {
         const oldIndex = options.findIndex((o) => o.id === id);
         if (oldIndex > index) {
@@ -186,21 +221,16 @@ const QuestionEditDialog = ({
     }
   };
 
-  // 更新选项文本
   const updateOptionText = (index: number, text: string) => {
     const newOptions = [...options];
     newOptions[index] = { ...newOptions[index], text };
     setOptions(newOptions);
   };
 
-  // 处理单选答案
-  const handleSingleAnswer = (optionId: string) => {
-    setAnswer(optionId);
-  };
+  const handleSingleAnswer = (optionId: string) => setAnswer(optionId);
 
-  // 处理多选答案
   const handleMultipleAnswer = (optionId: string) => {
-    const currentAnswers = answer ? answer.split('|') : [];
+    const currentAnswers = answer ? answer.split('|').filter(Boolean) : [];
     if (currentAnswers.includes(optionId)) {
       setAnswer(currentAnswers.filter((id) => id !== optionId).join('|'));
     } else {
@@ -208,9 +238,12 @@ const QuestionEditDialog = ({
     }
   };
 
-  // 插入空栏标记
   const insertBlank = () => {
-    setContent(content + '___');
+    const el = contentRef.current;
+    const start = el?.selectionStart ?? content.length;
+    const end = el?.selectionEnd ?? start;
+    setContent(`${content.slice(0, start)} ___ ${content.slice(end)}`);
+    requestAnimationFrame(() => el?.focus());
   };
 
   const updateFillAnswer = (index: number, value: string) => {
@@ -222,21 +255,33 @@ const QuestionEditDialog = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="编辑题目" size="lg">
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* 题型选择 */}
+    <Dialog
+      open={open}
+      onClose={submitting || loading ? () => {} : onClose}
+      title="编辑题目"
+      size="lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {errors.submit && <AlertBanner type="danger">{errors.submit}</AlertBanner>}
+
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
             题型
           </label>
-          <select
+          <SelectInput
             value={type}
             onChange={(e) => {
-              setType(e.target.value as QuestionType);
-              setAnswer('');
-              if (e.target.value !== 'single' && e.target.value !== 'multiple') {
-                setOptions([]);
-              } else if (options.length === 0) {
+              const nextType = e.target.value as QuestionType;
+              const prevType = type;
+              setType(nextType);
+              if (prevType === 'single' && nextType === 'multiple') {
+                setAnswer(answer);
+              } else if (prevType === 'multiple' && nextType === 'single') {
+                setAnswer(answer.split('|').filter(Boolean)[0] || '');
+              } else {
+                setAnswer('');
+              }
+              if ((nextType === 'single' || nextType === 'multiple') && options.length === 0) {
                 setOptions([
                   { id: 'A', text: '' },
                   { id: 'B', text: '' },
@@ -245,87 +290,90 @@ const QuestionEditDialog = ({
                 ]);
               }
             }}
-            className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"
           >
             {typeOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
-          </select>
+          </SelectInput>
         </div>
 
-        {/* 题干 */}
         <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          <div className="mb-2 flex items-center justify-between">
+            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-200">
               题干 <span className="text-danger">*</span>
             </label>
             {type === 'fill' && (
               <button
                 type="button"
                 onClick={insertBlank}
-                className="text-xs text-primary hover:underline"
+                className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
               >
-                插入空栏
+                + 光标处插入空栏
               </button>
             )}
           </div>
           <textarea
+            ref={contentRef}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={4}
             placeholder={
               type === 'fill'
-                ? '请输入题干，使用 _、___、＿＿、（ ）或( ) 表示空栏'
+                ? '请输入题干，使用 ___、＿＿、（ ）或 ( ) 表示空栏'
                 : '请输入题干内容'
             }
             className={cn(
-              'w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none resize-none',
-              errors.content ? 'border-danger' : 'border-gray-200 dark:border-gray-600',
+              'ui-control w-full resize-y px-4 py-3 text-sm leading-6',
+              errors.content && 'border-danger',
             )}
           />
-          {errors.content && <p className="mt-1 text-sm text-danger">{errors.content}</p>}
+          {errors.content && <p className="mt-1 text-xs text-danger">{errors.content}</p>}
         </div>
 
-        {/* 选项（单选/多选题） */}
         {(type === 'single' || type === 'multiple') && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
               选项 <span className="text-danger">*</span>
             </label>
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {options.map((opt, index) => (
                 <div key={opt.id} className="flex items-center gap-3">
                   {type === 'single' ? (
                     <input
                       type="radio"
-                      name="answer"
+                      name="editSingleAnswer"
                       checked={answer === opt.id}
                       onChange={() => handleSingleAnswer(opt.id)}
-                      className="w-4 h-4 text-primary"
+                      className="size-4 text-primary"
+                      aria-label={`设 ${opt.id} 为正确答案`}
                     />
                   ) : (
                     <input
                       type="checkbox"
                       checked={answer.split('|').includes(opt.id)}
                       onChange={() => handleMultipleAnswer(opt.id)}
-                      className="w-4 h-4 text-primary rounded"
+                      className="size-4 rounded text-primary"
+                      aria-label={`勾选 ${opt.id} 为正确答案`}
                     />
                   )}
-                  <span className="w-6 text-sm font-medium text-gray-500">{opt.id}.</span>
-                  <input
-                    type="text"
+                  <span className="w-6 text-sm font-semibold text-gray-500 dark:text-gray-400">
+                    {opt.id}.
+                  </span>
+                  <TextInput
                     value={opt.text}
                     onChange={(e) => updateOptionText(index, e.target.value)}
                     placeholder={`选项 ${opt.id}`}
-                    className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"
+                    className="flex-1"
                   />
                   {options.length > 2 && (
                     <button
                       type="button"
                       onClick={() => removeOption(index)}
-                      className="p-2 text-gray-400 hover:text-danger hover:bg-danger/5 rounded-lg transition-colors"
+                      aria-label={`删除选项 ${opt.id}`}
+                      title={`删除选项 ${opt.id}`}
+                      className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -336,156 +384,113 @@ const QuestionEditDialog = ({
                 <button
                   type="button"
                   onClick={addOption}
-                  className="flex items-center gap-2 text-sm text-primary hover:underline"
+                  className="flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline dark:text-blue-400"
                 >
                   <Plus size={16} />
                   添加选项
                 </button>
               )}
             </div>
-            {errors.options && <p className="mt-1 text-sm text-danger">{errors.options}</p>}
-            {errors.answer && <p className="mt-1 text-sm text-danger">{errors.answer}</p>}
+            {errors.options && <p className="mt-1 text-xs text-danger">{errors.options}</p>}
+            {errors.answer && <p className="mt-1 text-xs text-danger">{errors.answer}</p>}
           </div>
         )}
 
-        {/* 判断题答案 */}
         {type === 'boolean' && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
               答案 <span className="text-danger">*</span>
             </label>
             <div className="flex gap-4">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="booleanAnswer"
-                  checked={answer === '正确'}
-                  onChange={() => setAnswer('正确')}
-                  className="w-4 h-4 text-primary"
-                />
-                <span className="text-gray-700 dark:text-gray-300">正确</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="booleanAnswer"
-                  checked={answer === '错误'}
-                  onChange={() => setAnswer('错误')}
-                  className="w-4 h-4 text-primary"
-                />
-                <span className="text-gray-700 dark:text-gray-300">错误</span>
-              </label>
+              {['正确', '错误'].map((val) => (
+                <label key={val} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="booleanAnswer"
+                    checked={answer === val}
+                    onChange={() => setAnswer(val)}
+                    className="size-4 text-primary"
+                  />
+                  <span className="text-sm text-gray-700 dark:text-gray-200">{val}</span>
+                </label>
+              ))}
             </div>
-            {errors.answer && <p className="mt-1 text-sm text-danger">{errors.answer}</p>}
+            {errors.answer && <p className="mt-1 text-xs text-danger">{errors.answer}</p>}
           </div>
         )}
 
-        {/* 填空题答案（支持多个空） */}
         {type === 'fill' && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
               答案 <span className="text-danger">*</span>
             </label>
-
             {blankCount === 0 ? (
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                请先在题干中插入空栏标记（_、___、＿＿、（ ）或( )）
+                请先在题干中插入空栏标记（___、＿＿、（ ）或 ( )）
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {Array.from({ length: blankCount }).map((_, index) => (
                   <div key={index} className="flex items-center gap-3">
-                    <span className="text-sm text-gray-500 dark:text-gray-400 w-16">
+                    <span className="w-16 text-sm text-gray-500 dark:text-gray-400">
                       第 {index + 1} 空
                     </span>
-                    <input
-                      type="text"
+                    <TextInput
                       value={fillAnswers[index] || ''}
                       onChange={(e) => updateFillAnswer(index, e.target.value)}
                       placeholder={`请输入第 ${index + 1} 空的答案`}
-                      className={cn(
-                        'flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-700 border rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none',
-                        errors.answer ? 'border-danger' : 'border-gray-200 dark:border-gray-600',
-                      )}
+                      error={Boolean(errors.answer)}
                     />
                   </div>
                 ))}
               </div>
             )}
-
-            {errors.answer && <p className="mt-1 text-sm text-danger">{errors.answer}</p>}
+            {errors.answer && <p className="mt-1 text-xs text-danger">{errors.answer}</p>}
           </div>
         )}
 
-        {/* 简答题答案 */}
         {type === 'short' && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              参考答案 <span className="text-danger">*</span>
+            <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
+              参考答案（可选）
             </label>
-            <textarea
+            <TextareaInput
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               rows={3}
-              placeholder="请输入参考答案"
-              className={cn(
-                'w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none resize-none',
-                errors.answer ? 'border-danger' : 'border-gray-200 dark:border-gray-600',
-              )}
+              placeholder="请输入参考答案（可选）"
             />
-            {errors.answer && <p className="mt-1 text-sm text-danger">{errors.answer}</p>}
           </div>
         )}
 
-        {/* 解析 */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
             解析（可选）
           </label>
-          <textarea
+          <TextareaInput
             value={analysis}
             onChange={(e) => setAnalysis(e.target.value)}
             rows={3}
             placeholder="请输入题目解析"
-            className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none resize-none"
           />
         </div>
 
-        {/* 按钮 */}
-        <div className="flex justify-end gap-3 pt-4 border-t border-gray-200 dark:border-gray-700">
-          <button
+        <div className="flex justify-end gap-3 border-t border-gray-100 pt-4 dark:border-gray-700">
+          <ActionButton
             type="button"
+            variant="secondary"
             onClick={onClose}
             disabled={submitting || loading}
-            className="px-4 py-2 text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
           >
             取消
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton
             type="submit"
             disabled={submitting || loading}
-            className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors disabled:opacity-50 flex items-center gap-2"
+            loading={submitting || loading}
           >
-            {(submitting || loading) && (
-              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                  fill="none"
-                />
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                />
-              </svg>
-            )}
             保存
-          </button>
+          </ActionButton>
         </div>
       </form>
     </Dialog>

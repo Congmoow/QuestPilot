@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { exportQuestionBank, importQuestions, parseCsvFile, selectCsvFile } from '../../../api';
+import { toast } from 'sonner';
+import { exportQuestionBank } from '../../../api';
 import type {
   CreateQuestionBankInput,
   CreateQuestionInput,
@@ -10,6 +11,7 @@ import type {
 } from '../../../api';
 import { useQuestionBanks } from '../../../contexts/QuestionBankContext';
 import { useQuestions } from '../../../contexts/QuestionContext';
+import { parseUtcDate } from '../../dashboard/hooks/useDashboard';
 
 type QuestionLoadOptions = { page?: number; type?: QuestionType | null };
 type TypeFilterValue = QuestionType | 'all';
@@ -51,10 +53,10 @@ export const useQuestionPreview = () => {
     editQuestion,
   } = useQuestions();
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const bankIdFromUrl = searchParams.get('bankId');
 
-  const [selectedBank, setSelectedBank] = useState<QuestionBank | null>(null);
+  const [selectedBankId, setSelectedBankId] = useState<number | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -63,11 +65,13 @@ export const useQuestionPreview = () => {
   const [deletingBank, setDeletingBank] = useState<QuestionBank | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [deleteQuestionsDialogOpen, setDeleteQuestionsDialogOpen] = useState(false);
+  const [deletingSingleId, setDeletingSingleId] = useState<number | null>(null);
   const [editQuestionDialogOpen, setEditQuestionDialogOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [csvImporting, setCsvImporting] = useState(false);
   const [duplicateDialogOpen, setDuplicateDialogOpen] = useState(false);
+
+  const selectedBank = selectedBankId ? (banks.find((b) => b.id === selectedBankId) ?? null) : null;
 
   const loadQuestions = useCallback(
     async (bankId: number, options: QuestionLoadOptions = {}) => {
@@ -79,20 +83,27 @@ export const useQuestionPreview = () => {
     [fetchQuestions, filterType],
   );
 
+  // 仅当选中的题库 ID 真正变化时重载第 1 页，避免 banks 列表刷新导致跳回第 1 页
   useEffect(() => {
-    if (selectedBank) loadQuestions(selectedBank.id, { page: 1 });
+    if (selectedBankId !== null) {
+      void loadQuestions(selectedBankId, { page: 1 });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedBank]);
+  }, [selectedBankId]);
 
   useEffect(() => {
     if (!bankIdFromUrl || !banks.length) return;
     const id = parseInt(bankIdFromUrl, 10);
-    const bank = banks.find((b) => b.id === id);
-    if (bank) setSelectedBank(bank);
+    if (banks.some((b) => b.id === id)) {
+      setSelectedBankId((prev) => (prev === id ? prev : id));
+    }
   }, [bankIdFromUrl, banks]);
 
   useEffect(() => {
-    if (selectedBank) loadQuestions(selectedBank.id, { page: 1, type: filterType });
+    if (selectedBankId !== null) {
+      clearSelection();
+      void loadQuestions(selectedBankId, { page: 1, type: filterType });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterType]);
 
@@ -111,7 +122,8 @@ export const useQuestionPreview = () => {
   };
 
   const handleEnterBank = (bank: QuestionBank) => {
-    setSelectedBank(bank);
+    setSelectedBankId(bank.id);
+    setSearchParams({ bankId: String(bank.id) }, { replace: true });
     setSearchInput('');
     setSearchKeyword('');
     setFilterType(null);
@@ -119,26 +131,39 @@ export const useQuestionPreview = () => {
   };
 
   const handleBackToList = () => {
-    setSelectedBank(null);
+    setSelectedBankId(null);
+    setSearchParams({}, { replace: true });
     resetQuestions();
     setSearchInput('');
   };
 
   const handleSearch = useCallback(() => {
-    if (!selectedBank) return;
+    if (selectedBankId === null) return;
+    clearSelection();
     if (searchInput.trim()) {
-      search(selectedBank.id, searchInput.trim(), { page: 1, type: filterType });
+      void search(selectedBankId, searchInput.trim(), { page: 1, type: filterType });
     } else {
       setSearchKeyword('');
-      loadQuestions(selectedBank.id, { page: 1 });
+      void loadQuestions(selectedBankId, { page: 1 });
     }
-  }, [selectedBank, searchInput, filterType, search, setSearchKeyword, loadQuestions]);
+  }, [
+    selectedBankId,
+    searchInput,
+    filterType,
+    search,
+    setSearchKeyword,
+    loadQuestions,
+    clearSelection,
+  ]);
 
   const handleClearSearch = useCallback(() => {
     setSearchInput('');
     setSearchKeyword('');
-    if (selectedBank) loadQuestions(selectedBank.id, { page: 1 });
-  }, [selectedBank, setSearchKeyword, loadQuestions]);
+    clearSelection();
+    if (selectedBankId !== null) {
+      void loadQuestions(selectedBankId, { page: 1 });
+    }
+  }, [selectedBankId, setSearchKeyword, loadQuestions, clearSelection]);
 
   const handleTypeFilter = useCallback(
     (type: TypeFilterValue) => {
@@ -149,24 +174,41 @@ export const useQuestionPreview = () => {
 
   const handlePageChange = useCallback(
     (newPage: number) => {
-      if (!selectedBank || newPage < 1 || newPage > totalPages) return;
+      if (selectedBankId === null || newPage < 1 || newPage > totalPages) return;
+      clearSelection();
       setPage(newPage);
       if (searchKeyword) {
-        search(selectedBank.id, searchKeyword, { page: newPage, type: filterType });
+        void search(selectedBankId, searchKeyword, { page: newPage, type: filterType });
       } else {
-        loadQuestions(selectedBank.id, { page: newPage });
+        void loadQuestions(selectedBankId, { page: newPage });
       }
     },
-    [selectedBank, totalPages, setPage, searchKeyword, search, filterType, loadQuestions],
+    [
+      selectedBankId,
+      totalPages,
+      setPage,
+      searchKeyword,
+      search,
+      filterType,
+      loadQuestions,
+      clearSelection,
+    ],
   );
 
+  const pendingDeleteIds = deletingSingleId !== null ? [deletingSingleId] : selectedIds;
+
   const handleDeleteQuestions = async () => {
-    if (selectedIds.length === 0) return;
+    if (pendingDeleteIds.length === 0) return;
     setSubmitting(true);
     try {
-      await removeQuestions(selectedIds);
+      await removeQuestions(pendingDeleteIds);
+      toast.success(`已删除 ${pendingDeleteIds.length} 道题目`);
       setDeleteQuestionsDialogOpen(false);
-      fetchBanks();
+      setDeletingSingleId(null);
+      void fetchBanks();
+    } catch (error) {
+      toast.error(errorMessage(error, '删除题目失败'));
+      throw error;
     } finally {
       setSubmitting(false);
     }
@@ -180,14 +222,20 @@ export const useQuestionPreview = () => {
 
   const handleDeleteSingleQuestion = (id: number, e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    setSelectedIds([id]);
+    setDeletingSingleId(id);
     setDeleteQuestionsDialogOpen(true);
+  };
+
+  const handleCloseDeleteQuestionsDialog = () => {
+    setDeleteQuestionsDialogOpen(false);
+    setDeletingSingleId(null);
   };
 
   const handleCreateBank = async (data: CreateQuestionBankInput) => {
     setSubmitting(true);
     try {
       await addBank(data);
+      toast.success('题库创建成功');
       setCreateDialogOpen(false);
     } finally {
       setSubmitting(false);
@@ -205,6 +253,7 @@ export const useQuestionPreview = () => {
     setSubmitting(true);
     try {
       await editBank(editingBank.id, data);
+      toast.success('题库信息已更新');
       setEditDialogOpen(false);
       setEditingBank(null);
     } finally {
@@ -223,8 +272,12 @@ export const useQuestionPreview = () => {
     setSubmitting(true);
     try {
       await removeBank(deletingBank.id);
+      toast.success(`已删除题库「${deletingBank.name}」`);
       setDeleteDialogOpen(false);
       setDeletingBank(null);
+    } catch (error) {
+      toast.error(errorMessage(error, '删除题库失败'));
+      throw error;
     } finally {
       setSubmitting(false);
     }
@@ -235,32 +288,13 @@ export const useQuestionPreview = () => {
     setSubmitting(true);
     try {
       await removeQuestions(idsToDelete);
-      fetchBanks();
+      void fetchBanks();
+      toast.success(`去重完成，已清理 ${idsToDelete.length} 道重复题目`);
+    } catch (error) {
+      toast.error(errorMessage(error, '去重失败'));
+      throw error;
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleCsvImport = async () => {
-    if (!selectedBank) return;
-    setCsvImporting(true);
-    try {
-      const fileResult = await selectCsvFile();
-      if (!fileResult.success || !fileResult.filePath) return;
-      const parseResult = await parseCsvFile(fileResult.filePath);
-      if (!parseResult.valid || parseResult.valid.length === 0) {
-        alert('未解析出有效题目，请检查 CSV 格式');
-        return;
-      }
-      const importResult = await importQuestions(selectedBank.id, parseResult.valid);
-      alert(
-        `导入完成：成功 ${importResult.success} 道${importResult.failed > 0 ? `，失败 ${importResult.failed} 道` : ''}`,
-      );
-      loadQuestions(selectedBank.id, { page: 1 });
-    } catch (error) {
-      alert(errorMessage(error, '导入失败'));
-    } finally {
-      setCsvImporting(false);
     }
   };
 
@@ -268,26 +302,32 @@ export const useQuestionPreview = () => {
     if (!selectedBank) return;
     setExporting(true);
     try {
-      await exportQuestionBank(selectedBank.id);
+      const result = await exportQuestionBank(selectedBank.id);
+      if (result.success) {
+        const countPart = result.count !== undefined ? `（共 ${result.count} 题）` : '';
+        toast.success(`题库导出成功${countPart}`);
+      } else if (!result.canceled) {
+        toast.error('导出失败，请重试');
+      }
     } catch (error) {
       console.error('导出失败:', error);
-      alert(errorMessage(error, '导出失败'));
+      toast.error(errorMessage(error, '导出失败'));
     } finally {
       setExporting(false);
     }
   };
 
   const handleSaveEditQuestion = async (data: Partial<CreateQuestionInput>) => {
-    if (!editingQuestion || !selectedBank) return;
+    if (!editingQuestion || selectedBankId === null) return;
     await editQuestion(editingQuestion.id, data);
+    toast.success('题目已更新');
     setEditQuestionDialogOpen(false);
     setEditingQuestion(null);
-    loadQuestions(selectedBank.id, { page });
   };
 
   const formatDate = (dateStr: string) => {
-    if (!dateStr) return '';
-    return new Date(dateStr).toLocaleDateString('zh-CN');
+    const d = parseUtcDate(dateStr);
+    return d ? d.toLocaleDateString('zh-CN') : '';
   };
 
   return {
@@ -304,6 +344,7 @@ export const useQuestionPreview = () => {
     searchKeyword,
     filterType,
     selectedIds,
+    pendingDeleteCount: pendingDeleteIds.length,
     selectedBank,
     searchInput,
     setSearchInput,
@@ -318,11 +359,11 @@ export const useQuestionPreview = () => {
     submitting,
     deleteQuestionsDialogOpen,
     setDeleteQuestionsDialogOpen,
+    handleCloseDeleteQuestionsDialog,
     editQuestionDialogOpen,
     setEditQuestionDialogOpen,
     editingQuestion,
     exporting,
-    csvImporting,
     handleSelectAll,
     handleSelectOne,
     handleEnterBank,
@@ -340,7 +381,6 @@ export const useQuestionPreview = () => {
     handleOpenDeleteDialog,
     handleDeleteBank,
     handleExportBank,
-    handleCsvImport,
     handleSaveEditQuestion,
     clearSelection,
     loadQuestions,

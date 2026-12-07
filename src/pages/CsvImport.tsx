@@ -1,21 +1,36 @@
-import React from 'react';
-import { Upload, FileDown, CheckCircle, AlertCircle, FileText, X, ArrowLeft } from 'lucide-react';
-import { motion } from 'framer-motion';
+import {
+  Upload,
+  FileDown,
+  CheckCircle,
+  AlertCircle,
+  FileText,
+  X,
+  ArrowLeft,
+  Loader2,
+} from 'lucide-react';
 import {
   ActionButton,
   AlertBanner,
   EmptyState,
+  Field,
   IconButton,
   PageHeader,
+  SelectInput,
   SurfaceCard,
+  ToolbarCard,
 } from '../components/ui';
+import { cn } from '../lib/utils';
 import { useCsvImport } from '../features/csv-import/hooks/useCsvImport';
 
 const CsvImport = () => {
   const {
+    banks,
     bankId,
+    selectedBankId,
+    setSelectedBankId,
     bank,
     file,
+    draggingCsv,
     uploadStatus,
     parseResult,
     importResult,
@@ -40,7 +55,7 @@ const CsvImport = () => {
             <ActionButton
               variant="secondary"
               icon={FileDown}
-              onClick={handleDownloadTemplate}
+              onClick={() => void handleDownloadTemplate()}
               disabled={downloading}
               loading={downloading}
             >
@@ -53,9 +68,26 @@ const CsvImport = () => {
         }
       />
 
+      <ToolbarCard>
+        <Field label="目标题库" required hint="选择题目将要导入的目标题库">
+          <SelectInput
+            value={selectedBankId || ''}
+            onChange={(e) => setSelectedBankId(e.target.value ? Number(e.target.value) : null)}
+            disabled={uploadStatus === 'importing'}
+          >
+            <option value="">请选择题库...</option>
+            {banks.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </SelectInput>
+        </Field>
+      </ToolbarCard>
+
       {errorMessage && uploadStatus !== 'error' && (
         <AlertBanner type="danger" title="操作失败" className="items-center">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3">
             <span>{errorMessage}</span>
             <button
               type="button"
@@ -74,26 +106,33 @@ const CsvImport = () => {
         {!file ? (
           <button
             type="button"
-            onClick={handleSelectFile}
-            className="group flex min-h-[260px] w-full flex-col items-center justify-center rounded-3xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-8 text-center transition-all hover:border-primary hover:bg-blue-50 dark:border-gray-700 dark:bg-gray-700/30 dark:hover:bg-gray-700"
+            onClick={() => void handleSelectFile()}
+            className={cn(
+              'group flex min-h-[250px] w-full flex-col items-center justify-center rounded-3xl border-2 border-dashed p-8 text-center transition-all',
+              draggingCsv
+                ? 'border-primary bg-primary-soft/60'
+                : 'border-blue-200 bg-blue-50/40 hover:border-primary hover:bg-blue-50 dark:border-gray-700 dark:bg-gray-800/40 dark:hover:border-blue-500/60 dark:hover:bg-gray-800',
+            )}
           >
-            <div className="ui-icon-tile mb-5 size-20 bg-white text-primary shadow-sm transition-transform group-hover:scale-105 dark:bg-gray-800">
+            <div className="ui-icon-tile mb-5 size-20 bg-white text-primary shadow-sm transition-transform group-hover:scale-105 dark:bg-gray-800 dark:text-blue-300">
               <Upload size={36} />
             </div>
-            <h3 className="text-lg font-extrabold text-gray-900 transition-colors group-hover:text-primary dark:text-gray-100">
-              点击选择 CSV 文件
+            <h3 className="text-lg font-extrabold text-gray-900 transition-colors group-hover:text-primary dark:text-gray-100 dark:group-hover:text-blue-300">
+              {draggingCsv ? '松开即可载入 CSV 文件' : '点击选择 CSV 文件'}
             </h3>
-            <p className="mt-1 text-sm text-gray-400">支持扩展名：.csv</p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              支持点击选择或直接拖拽 .csv 文件到窗口（可先点击右上角下载标准模板）
+            </p>
           </button>
         ) : (
           <div className="space-y-5">
-            <div className="flex items-center gap-4 rounded-2xl border border-green-100 bg-green-50/60 p-4 dark:border-green-900/30 dark:bg-green-900/10">
+            <div className="flex items-center gap-4 rounded-2xl border border-green-100 bg-green-50/60 p-4 dark:border-green-900/30 dark:bg-green-900/15">
               <div className="ui-icon-tile size-11 bg-white text-success shadow-sm dark:bg-gray-800">
                 <FileText size={22} />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold text-gray-900 dark:text-gray-100">{file.name}</p>
-                <p className="text-sm text-gray-400">已选择文件</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">已选择文件</p>
               </div>
               {(uploadStatus === 'idle' || uploadStatus === 'parsed') && (
                 <IconButton
@@ -101,51 +140,49 @@ const CsvImport = () => {
                   icon={X}
                   tooltip={false}
                   onClick={handleReset}
-                  className="text-gray-500 hover:bg-red-50 hover:text-danger"
+                  className="text-gray-500 hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
                 />
               )}
             </div>
 
             {uploadStatus === 'idle' && (
-              <ActionButton onClick={handleParseFile} className="w-full" icon={FileText} size="lg">
+              <ActionButton
+                onClick={() => void handleParseFile()}
+                className="w-full"
+                icon={FileText}
+                size="lg"
+              >
                 解析文件
               </ActionButton>
             )}
 
             {uploadStatus === 'parsing' && (
-              <div className="space-y-2">
-                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: '100%' }}
-                    transition={{ duration: 1.5 }}
-                    className="h-full rounded-full bg-primary"
-                  />
-                </div>
-                <p className="text-center text-sm text-gray-400">正在解析数据...</p>
+              <div className="flex flex-col items-center justify-center gap-3 py-8 text-gray-500 dark:text-gray-400">
+                <Loader2 className="size-8 animate-spin text-primary" />
+                <p className="text-sm font-medium">正在解析 CSV 数据...</p>
               </div>
             )}
 
             {uploadStatus === 'parsed' && parseResult && (
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-4">
-                  <div className="rounded-2xl bg-gray-50 p-4 text-center dark:bg-gray-700">
+                  <div className="rounded-2xl bg-gray-50 p-4 text-center dark:bg-gray-800/80">
                     <p className="text-3xl font-extrabold text-gray-900 dark:text-gray-100">
                       {parseResult.totalRows}
                     </p>
-                    <p className="text-sm text-gray-400">总行数</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">总行数</p>
                   </div>
                   <div className="rounded-2xl bg-green-50 p-4 text-center dark:bg-green-900/20">
                     <p className="text-3xl font-extrabold text-green-600 dark:text-green-400">
                       {parseResult.valid.length}
                     </p>
-                    <p className="text-sm text-gray-400">有效题目</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">有效题目</p>
                   </div>
                   <div className="rounded-2xl bg-red-50 p-4 text-center dark:bg-red-900/20">
                     <p className="text-3xl font-extrabold text-red-600 dark:text-red-400">
                       {parseResult.errors.length}
                     </p>
-                    <p className="text-sm text-gray-400">错误行</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">错误行</p>
                   </div>
                 </div>
 
@@ -153,9 +190,9 @@ const CsvImport = () => {
                   <div className="max-h-48 overflow-y-auto rounded-2xl border border-red-100 bg-red-50 p-4 dark:border-red-900/40 dark:bg-red-900/20">
                     <h4 className="mb-2 flex items-center gap-2 font-bold text-red-700 dark:text-red-400">
                       <AlertCircle size={16} />
-                      错误详情
+                      解析错误详情
                     </h4>
-                    <ul className="space-y-1 text-sm text-red-600 dark:text-red-400">
+                    <ul className="space-y-1 text-sm text-red-600 dark:text-red-300">
                       {parseResult.errors.map((err, idx) => (
                         <li key={idx}>
                           第 {err.row} 行{err.field ? `，${err.field}` : ''}：{err.message}
@@ -167,13 +204,13 @@ const CsvImport = () => {
 
                 {parseResult.valid.length > 0 ? (
                   <ActionButton
-                    onClick={handleImport}
+                    onClick={() => void handleImport()}
                     disabled={!bankId}
                     className="w-full"
                     size="lg"
                     icon={Upload}
                   >
-                    {bankId ? `导入 ${parseResult.valid.length} 道题目` : '请先选择题库'}
+                    {bankId ? `导入 ${parseResult.valid.length} 道题目` : '请先在上方选择目标题库'}
                   </ActionButton>
                 ) : (
                   <EmptyState
@@ -185,48 +222,59 @@ const CsvImport = () => {
                         重新选择文件
                       </ActionButton>
                     }
-                    className="min-h-[180px] bg-blue-50/50 dark:bg-gray-700/30"
+                    className="min-h-[180px] bg-blue-50/50 dark:bg-gray-800/40"
                   />
                 )}
               </div>
             )}
 
             {uploadStatus === 'importing' && (
-              <div className="space-y-2">
-                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: '100%' }}
-                    transition={{ duration: 2 }}
-                    className="h-full rounded-full bg-primary"
-                  />
-                </div>
-                <p className="text-center text-sm text-gray-400">正在导入题目...</p>
+              <div className="flex flex-col items-center justify-center gap-3 py-8 text-gray-500 dark:text-gray-400">
+                <Loader2 className="size-8 animate-spin text-primary" />
+                <p className="text-sm font-medium">正在写入题库，请稍候...</p>
               </div>
             )}
 
             {uploadStatus === 'success' && importResult && (
-              <EmptyState
-                icon={CheckCircle}
-                title="导入完成"
-                description={
-                  <>
-                    成功导入 {importResult.success} 道题目
-                    {importResult.failed > 0 && (
-                      <span className="text-red-500">，{importResult.failed} 道失败</span>
-                    )}
-                  </>
-                }
-                action={
-                  <div className="flex gap-3">
-                    <ActionButton variant="secondary" onClick={handleReset}>
-                      继续导入
-                    </ActionButton>
-                    <ActionButton onClick={handleBackToBank}>返回题库</ActionButton>
+              <div className="space-y-4">
+                <EmptyState
+                  icon={CheckCircle}
+                  title="导入完成"
+                  description={
+                    <>
+                      成功导入 {importResult.success} 道题目
+                      {importResult.failed > 0 && (
+                        <span className="text-red-500">，{importResult.failed} 道失败</span>
+                      )}
+                    </>
+                  }
+                  action={
+                    <div className="flex gap-3">
+                      <ActionButton variant="secondary" onClick={handleReset}>
+                        继续导入
+                      </ActionButton>
+                      <ActionButton onClick={handleBackToBank}>返回题库</ActionButton>
+                    </div>
+                  }
+                  className="bg-green-50/60 dark:bg-green-900/15"
+                />
+
+                {importResult.errors && importResult.errors.length > 0 && (
+                  <div className="max-h-48 overflow-y-auto rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/40 dark:bg-amber-950/30">
+                    <h4 className="mb-2 text-sm font-bold text-amber-800 dark:text-amber-300">
+                      失败行明细
+                    </h4>
+                    <ul className="space-y-1 text-xs text-amber-700 dark:text-amber-200">
+                      {importResult.errors.map((err, idx) => (
+                        <li key={idx}>
+                          第 {(err.row ?? err.index ?? idx) + (err.row ? 0 : 1)} 条：
+                          {err.message}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                }
-                className="bg-green-50/60 dark:bg-green-900/10"
-              />
+                )}
+              </div>
             )}
 
             {uploadStatus === 'error' && (
@@ -239,7 +287,7 @@ const CsvImport = () => {
                     重新选择文件
                   </ActionButton>
                 }
-                className="bg-red-50/60 dark:bg-red-900/10"
+                className="bg-red-50/60 dark:bg-red-900/15"
               />
             )}
           </div>

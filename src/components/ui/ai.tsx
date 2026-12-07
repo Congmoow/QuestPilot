@@ -1,13 +1,14 @@
 import React, {
   useRef,
   useCallback,
+  useState,
   type ChangeEventHandler,
   type ElementType,
   type KeyboardEventHandler,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Paperclip, Send, Sparkles, ArrowRight } from 'lucide-react';
+import { ChevronDown, ChevronUp, Edit3, Paperclip, Send, Sparkles, ArrowRight } from 'lucide-react';
 import { getPublicAssetPath } from '../../lib/assets';
 import { cn } from '../../lib/utils';
 import { EmptyState, SurfaceCard } from './base';
@@ -18,6 +19,8 @@ export function JsonEditorPanel({
   placeholder,
   title = '输入 JSON 数据',
   supportText,
+  headerExtra,
+  showLineNumbers = true,
   className,
 }: {
   value: string;
@@ -25,6 +28,8 @@ export function JsonEditorPanel({
   placeholder?: string;
   title?: ReactNode;
   supportText?: ReactNode;
+  headerExtra?: ReactNode;
+  showLineNumbers?: boolean;
   className?: string;
 }) {
   const lineCount = Math.max(18, String(value || placeholder || '').split('\n').length);
@@ -39,20 +44,32 @@ export function JsonEditorPanel({
 
   return (
     <SurfaceCard className={cn('overflow-hidden', className)} padding="p-0">
-      <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4 dark:border-gray-700">
-        <h2 className="text-base font-bold text-gray-900 dark:text-white">{title}</h2>
-        {supportText && <span className="text-xs text-gray-400">{supportText}</span>}
-      </div>
-      <div className="grid h-[400px] grid-cols-[54px_1fr] overflow-hidden bg-white font-mono text-sm dark:bg-gray-800">
-        <div
-          ref={lineNumbersRef}
-          className="overflow-y-hidden select-none border-r border-gray-100 bg-slate-50 px-3 py-4 text-right leading-7 text-gray-400 dark:border-gray-700 dark:bg-gray-900/30"
-        >
-          {Array.from({ length: lineCount }).map((_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-          <div className="h-14" />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-3.5 dark:border-gray-700">
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-gray-900 dark:text-white">{title}</h2>
+          {supportText && (
+            <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-400">{supportText}</p>
+          )}
         </div>
+        {headerExtra}
+      </div>
+      <div
+        className={cn(
+          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-gray-800 xl:h-[430px]',
+          showLineNumbers ? 'grid-cols-[52px_1fr] font-mono' : 'grid-cols-1 font-sans',
+        )}
+      >
+        {showLineNumbers && (
+          <div
+            ref={lineNumbersRef}
+            className="select-none overflow-y-hidden border-r border-gray-100 bg-slate-50 px-3 py-4 text-right leading-7 text-gray-400 dark:border-gray-700 dark:bg-gray-900/40"
+          >
+            {Array.from({ length: lineCount }).map((_, i) => (
+              <div key={i}>{i + 1}</div>
+            ))}
+            <div className="h-14" />
+          </div>
+        )}
         <textarea
           ref={textareaRef}
           onScroll={handleScroll}
@@ -60,7 +77,11 @@ export function JsonEditorPanel({
           onChange={onChange}
           placeholder={placeholder}
           spellCheck={false}
-          className="h-full w-full resize-none overflow-y-auto border-0 bg-transparent px-5 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100"
+          wrap={showLineNumbers ? 'off' : 'soft'}
+          className={cn(
+            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-5 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100',
+            showLineNumbers && 'whitespace-pre',
+          )}
         />
       </div>
     </SurfaceCard>
@@ -71,40 +92,117 @@ export function ParsedQuestionItem({
   question,
   index,
   typeLabel,
+  errorMessage,
+  onEdit,
   onRemove,
   removeIcon: RemoveIcon,
 }: {
-  question: { content: string; answer: string };
+  question: {
+    content: string;
+    answer: string;
+    options?: Array<{ id: string; text: string }> | null;
+    analysis?: string | null;
+  };
   index: number;
   typeLabel: ReactNode;
+  errorMessage?: string;
+  onEdit?: () => void;
   onRemove?: () => void;
   removeIcon?: ElementType;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails =
+    (question.options && question.options.length > 0) || Boolean(question.analysis);
+
   return (
-    <div className="rounded-2xl border border-gray-100 bg-white p-4 transition-colors hover:border-blue-200 hover:bg-blue-50/40 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700">
-      <div className="flex items-start justify-between gap-3">
+    <div
+      className={cn(
+        'rounded-2xl border bg-white p-4 transition-colors dark:bg-gray-800',
+        errorMessage
+          ? 'border-red-300 bg-red-50/40 dark:border-red-800 dark:bg-red-950/20'
+          : 'border-gray-100 hover:border-blue-200 hover:bg-blue-50/30 dark:border-gray-700 dark:hover:border-blue-700/60 dark:hover:bg-gray-700/50',
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-bold text-primary">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="rounded-chip bg-primary-soft px-2.5 py-0.5 text-xs font-bold text-primary dark:text-blue-300">
               {typeLabel}
             </span>
             <span className="text-xs font-semibold text-gray-400">#{index + 1}</span>
+            {hasDetails && (
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline dark:text-blue-300"
+              >
+                {expanded ? (
+                  <>
+                    收起 <ChevronUp size={13} />
+                  </>
+                ) : (
+                  <>
+                    展开详情 <ChevronDown size={13} />
+                  </>
+                )}
+              </button>
+            )}
           </div>
-          <p className="line-clamp-2 text-sm font-semibold leading-6 text-gray-900 dark:text-white">
+          <p
+            className={cn(
+              'text-sm font-semibold leading-6 text-gray-900 dark:text-white',
+              !expanded && 'line-clamp-2',
+            )}
+          >
             {question.content}
           </p>
-          <p className="mt-2 text-xs font-semibold text-success">答案：{question.answer}</p>
+          {expanded && question.options && question.options.length > 0 && (
+            <ul className="mt-2 space-y-1 rounded-xl bg-gray-50 p-2.5 text-xs text-gray-600 dark:bg-gray-900/40 dark:text-gray-300">
+              {question.options.map((opt) => (
+                <li key={opt.id}>
+                  <span className="font-bold">{opt.id}.</span> {opt.text}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs font-semibold text-success dark:text-green-400">
+            答案：{question.answer || '（未填写）'}
+          </p>
+          {expanded && question.analysis && (
+            <p className="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              解析：{question.analysis}
+            </p>
+          )}
+          {errorMessage && (
+            <p className="mt-2 rounded-lg bg-red-100/80 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300">
+              导入失败：{errorMessage}
+            </p>
+          )}
         </div>
-        {onRemove && (
-          <button
-            type="button"
-            onClick={onRemove}
-            className="inline-flex size-9 items-center justify-center rounded-xl text-gray-400 transition-colors hover:bg-red-50 hover:text-danger"
-            aria-label="删除解析结果"
-          >
-            {RemoveIcon && <RemoveIcon size={16} />}
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex size-8 items-center justify-center rounded-xl text-gray-400 transition-colors hover:bg-primary-soft hover:text-primary dark:hover:bg-gray-700 dark:hover:text-blue-300"
+              aria-label="编辑题目"
+              title="编辑题目"
+            >
+              <Edit3 size={15} />
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="inline-flex size-8 items-center justify-center rounded-xl text-gray-400 transition-colors hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
+              aria-label="删除解析结果"
+              title="删除解析结果"
+            >
+              {RemoveIcon && <RemoveIcon size={15} />}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

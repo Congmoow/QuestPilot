@@ -1,7 +1,10 @@
-import { useEffect, useRef } from 'react';
-import { Code, File, FileText, Save, Trash2, Wand2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Code, File, FileText, FolderOpen, Save, Settings, Trash2, Wand2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
+import ConfirmDialog from '../components/ConfirmDialog';
+import QuestionEditDialog from '../components/QuestionEditDialog';
 import {
   ActionButton,
   AlertBanner,
@@ -15,10 +18,12 @@ import {
   SurfaceCard,
 } from '../components/ui';
 import { TYPE_LABELS } from '../lib/questionLabels';
-import { useAiImport } from '../features/ai-import/hooks/useAiImport';
+import {
+  useAiImport,
+  type ImportMode,
+  type ParsedQuestionDraft,
+} from '../features/ai-import/hooks/useAiImport';
 import { getChunkIndex } from '../features/ai-import/utils/normalize';
-
-type ImportMode = 'ai' | 'json' | 'toml';
 
 const MODE_TABS: Array<{ id: ImportMode; label: string; icon: LucideIcon }> = [
   { id: 'ai', label: 'AI 智能解析', icon: Wand2 },
@@ -102,7 +107,10 @@ content = "请简述 MVC。"
 answer = "..."`;
 
 const AiImport = () => {
+  const navigate = useNavigate();
   const editorRef = useRef<HTMLDivElement>(null);
+  const [editingDraft, setEditingDraft] = useState<ParsedQuestionDraft | null>(null);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   const {
     banks,
@@ -127,15 +135,18 @@ const AiImport = () => {
     importing,
     importResult,
     hasApiKey,
+    apiChecked,
     parseWarnings,
     showParseWarnings,
     setShowParseWarnings,
     handleParse,
     handleRemoveQuestion,
+    handleUpdateQuestion,
     handleImport,
-    handleClear,
+    handleClearCurrent,
     handleJsonParse,
     handleTomlParse,
+    handleSelectTomlFile,
     handleModeChange,
   } = useAiImport(editorRef);
 
@@ -146,12 +157,11 @@ const AiImport = () => {
     mode === 'ai' ? '输入题目文本' : mode === 'json' ? '输入 JSON 数据' : '输入 TOML 数据';
   const currentSupportText =
     mode === 'toml'
-      ? '拖拽 .toml 文件到窗口自动解析；也可粘贴文本'
+      ? '拖拽 .toml 文件到左侧编辑区自动解析，也可点击选择文件'
       : mode === 'json'
-        ? '拖拽 .json 文件到窗口自动解析；也可粘贴文本'
-        : mode === 'ai'
-          ? '拖拽 .md / .txt 文件到窗口自动解析；也可粘贴文本'
-          : '支持单选、多选、判断、填空、简答题';
+        ? '拖拽 .json 文件到左侧编辑区自动解析，也可粘贴文本'
+        : '拖拽 .md / .txt 文件到左侧编辑区自动解析，也可粘贴文本';
+
   const handleEditorChange = (value: string) => {
     if (mode === 'ai') setInputText(value);
     if (mode === 'json') setJsonInput(value);
@@ -160,19 +170,28 @@ const AiImport = () => {
 
   useEffect(() => {
     if (!importResult) return;
-    if (importResult.failed === 0) {
-      toast.success(`导入成功！共 ${importResult.success} 道题目`);
-    } else {
+    if (importResult.failed === 0 && importResult.success > 0) {
+      toast.success(`导入成功！共 ${importResult.success} 道题目`, {
+        action: selectedBankId
+          ? {
+              label: '查看题库',
+              onClick: () => navigate(`/question-preview?bankId=${selectedBankId}`),
+            }
+          : undefined,
+      });
+    } else if (importResult.failed > 0) {
       toast.warning(
-        `部分导入失败：成功 ${importResult.success} 道，失败 ${importResult.failed} 道`,
+        `部分题目导入失败：成功 ${importResult.success} 道，失败 ${importResult.failed} 道（可在右侧直接编辑修正）`,
       );
     }
-  }, [importResult]);
+  }, [importResult, navigate, selectedBankId]);
 
   const draggedFileName =
     draggingFilePaths.length > 0
       ? (draggingFilePaths[0].split(/[/\\]/).pop() ?? draggingFilePaths[0])
       : null;
+
+  const hasContentToClear = currentInput.trim().length > 0 || parsedQuestions.length > 0;
 
   return (
     <div className="relative">
@@ -182,27 +201,51 @@ const AiImport = () => {
         <SegmentedTabs
           tabs={MODE_TABS.map((tab) => ({
             ...tab,
-            disabled: tab.id === 'ai' && !hasApiKey,
-            title: tab.id === 'ai' && !hasApiKey ? '请先在设置中配置 API Key' : '',
+            disabled: tab.id === 'ai' && apiChecked && !hasApiKey,
+            title: tab.id === 'ai' && apiChecked && !hasApiKey ? '请先在设置中配置 API Key' : '',
           }))}
           value={mode}
           onChange={handleModeChange}
         />
 
-        {!hasApiKey && (
+        {apiChecked && !hasApiKey && (
           <AlertBanner type="warning" title="AI 智能解析暂不可用">
-            请先在系统设置中配置 API Key；当前可使用 JSON 或 TOML 批量导入。
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>请先在系统设置中配置 API Key；当前可直接使用 JSON 或 TOML 批量导入。</span>
+              <ActionButton
+                size="sm"
+                variant="secondary"
+                icon={Settings}
+                onClick={() => navigate('/settings')}
+              >
+                前往配置
+              </ActionButton>
+            </div>
           </AlertBanner>
         )}
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
-          <div ref={editorRef} className="flex h-full flex-col gap-4">
+          <div ref={editorRef} className="flex flex-col gap-4">
             <JsonEditorPanel
               title={currentTitle}
               supportText={currentSupportText}
               value={currentInput}
               onChange={(e) => handleEditorChange(e.target.value)}
               placeholder={currentPlaceholder}
+              showLineNumbers={mode !== 'ai'}
+              headerExtra={
+                mode === 'toml' ? (
+                  <ActionButton
+                    size="sm"
+                    variant="secondary"
+                    icon={FolderOpen}
+                    onClick={() => void handleSelectTomlFile()}
+                    disabled={parsing || importing}
+                  >
+                    选择文件
+                  </ActionButton>
+                ) : undefined
+              }
               className={
                 draggingOverEditor
                   ? 'ring-2 ring-primary/60 ring-offset-2 ring-offset-white dark:ring-offset-gray-900'
@@ -215,9 +258,9 @@ const AiImport = () => {
                 <ActionButton
                   icon={Wand2}
                   onClick={handleParse}
-                  disabled={parsing || !inputText.trim()}
+                  disabled={parsing || importing || !hasApiKey || !inputText.trim()}
                   loading={parsing}
-                  className="min-w-52 flex-1"
+                  className="min-w-48 flex-1"
                 >
                   {parsing ? 'AI 解析中...' : 'AI 智能解析'}
                 </ActionButton>
@@ -225,79 +268,49 @@ const AiImport = () => {
                 <ActionButton
                   icon={Code}
                   onClick={handleJsonParse}
-                  disabled={!jsonInput.trim()}
-                  className="min-w-52 flex-1"
+                  disabled={importing || !jsonInput.trim()}
+                  className="min-w-48 flex-1"
                 >
                   解析 JSON
                 </ActionButton>
               ) : (
-                <>
-                  <ActionButton
-                    icon={Code}
-                    onClick={handleTomlParse}
-                    disabled={parsing || !tomlInput.trim()}
-                    className="min-w-52 flex-1"
-                  >
-                    解析 TOML
-                  </ActionButton>
-                </>
+                <ActionButton
+                  icon={Code}
+                  onClick={handleTomlParse}
+                  disabled={parsing || importing || !tomlInput.trim()}
+                  className="min-w-48 flex-1"
+                >
+                  解析 TOML
+                </ActionButton>
               )}
               <ActionButton
                 variant="secondary"
                 icon={Trash2}
-                onClick={handleClear}
-                disabled={parsing}
+                onClick={() => {
+                  if (parsedQuestions.length > 0) setClearConfirmOpen(true);
+                  else handleClearCurrent();
+                }}
+                disabled={parsing || importing || !hasContentToClear}
               >
                 清空
               </ActionButton>
             </div>
 
-            {mode === 'toml' && (
-              <AlertBanner
-                type="info"
-                title={draggingOverEditor ? '松开即可自动解析 TOML 文件' : '拖拽 TOML 文件自动解析'}
-              >
-                {tomlFile ? (
-                  <span className="break-all">已解析：{tomlFile.name}</span>
-                ) : (
-                  <span>将 .toml 文件拖入当前窗口，系统会自动解析并生成右侧预览。</span>
-                )}
-              </AlertBanner>
-            )}
-
-            {mode === 'ai' && (
-              <AlertBanner
-                type="info"
-                title={
-                  draggingOverEditor
-                    ? '松开即可 AI 解析文件内容'
-                    : '拖拽 .md / .txt 文件 AI 自动解析'
-                }
-              >
-                <span>
-                  将 Markdown 或纯文本题目文件拖入左侧编辑区，系统将自动调用 AI 进行解析。
-                </span>
-              </AlertBanner>
-            )}
-
-            {mode === 'json' && (
-              <AlertBanner
-                type="info"
-                title={draggingOverEditor ? '松开即可自动解析 JSON 文件' : '拖拽 JSON 文件自动解析'}
-              >
-                <span>将 .json 文件拖入左侧编辑区，系统会自动解析并生成右侧预览。</span>
+            {mode === 'toml' && tomlFile && (
+              <AlertBanner type="info" title="已从文件加载">
+                <span className="break-all">{tomlFile.name}</span>
               </AlertBanner>
             )}
 
             {error && (
-              <AlertBanner type="danger" title="解析失败">
-                <span className="whitespace-pre-line">{error}</span>
+              <AlertBanner type="danger" title={error.title}>
+                <span className="whitespace-pre-line">{error.message}</span>
               </AlertBanner>
             )}
           </div>
 
-          <div className="flex h-full flex-col gap-4">
-            <SurfaceCard className="flex h-[520px] flex-col" padding="p-5">
+          <div className="flex flex-col gap-4">
+            <SurfaceCard className="flex h-[460px] flex-col xl:h-[510px]" padding="p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">
                   解析结果 {parsedQuestions.length > 0 && `(${parsedQuestions.length} 道题目)`}
@@ -306,8 +319,9 @@ const AiImport = () => {
                   value={selectedBankId || ''}
                   onChange={(e) => setSelectedBankId(Number(e.target.value) || null)}
                   className="h-9 min-h-9 w-44"
+                  aria-label="选择目标题库"
                 >
-                  <option value="">目标题库...</option>
+                  <option value="">选择目标题库...</option>
                   {banks.map((bank) => (
                     <option key={bank.id} value={bank.id}>
                       {bank.name}
@@ -325,20 +339,27 @@ const AiImport = () => {
                   >
                     <span>
                       已解析 {parseWarnings.questionCount} 道题目，有{' '}
-                      {parseWarnings.chunkErrors.length} 个片段未能识别
+                      {parseWarnings.chunkErrors.length}{' '}
+                      {parseWarnings.source === 'toml' ? '条记录' : '个片段'}未能识别
                     </span>
-                    <span className="text-xs">{showParseWarnings ? '收起' : '展开'}</span>
+                    <span className="shrink-0 text-xs font-semibold">
+                      {showParseWarnings ? '收起' : '展开'}
+                    </span>
                   </button>
                   {showParseWarnings && (
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-3 max-h-32 space-y-2 overflow-y-auto">
                       {parseWarnings.chunkErrors.map((item, index) => {
                         const chunkIndex = getChunkIndex(item, index);
                         return (
                           <div
                             key={`${chunkIndex}-${index}`}
-                            className="rounded-xl bg-white/70 px-3 py-2 text-sm dark:bg-gray-900/30"
+                            className="rounded-xl bg-white/70 px-3 py-2 text-xs dark:bg-gray-900/40"
                           >
-                            <span className="font-semibold">第 {chunkIndex + 1} 个片段：</span>
+                            <span className="font-semibold">
+                              {parseWarnings.source === 'toml'
+                                ? `第 ${chunkIndex + 1} 条：`
+                                : `第 ${chunkIndex + 1} 个片段：`}
+                            </span>
                             {item.message || '解析失败'}
                           </div>
                         );
@@ -353,14 +374,16 @@ const AiImport = () => {
               ) : parsedQuestions.length === 0 ? (
                 <ParseEmptyState />
               ) : (
-                <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
                   {parsedQuestions.map((question, index) => (
                     <ParsedQuestionItem
-                      key={index}
+                      key={question._uid}
                       question={question}
                       index={index}
                       typeLabel={TYPE_LABELS[question.type] || question.type}
-                      onRemove={() => handleRemoveQuestion(index)}
+                      errorMessage={question._importError}
+                      onEdit={() => setEditingDraft(question)}
+                      onRemove={() => handleRemoveQuestion(question._uid)}
                       removeIcon={Trash2}
                     />
                   ))}
@@ -372,29 +395,17 @@ const AiImport = () => {
               <ActionButton
                 variant="success"
                 icon={Save}
-                onClick={handleImport}
+                onClick={() => void handleImport()}
                 disabled={importing || !selectedBankId}
                 loading={importing}
                 className="w-full"
               >
-                {importing ? '导入中...' : `导入到题库 (${parsedQuestions.length} 道)`}
+                {importing
+                  ? '导入中...'
+                  : !selectedBankId
+                    ? '请先在上方选择目标题库'
+                    : `导入到题库 (${parsedQuestions.length} 道)`}
               </ActionButton>
-            )}
-
-            {importResult && importResult.failed > 0 && importResult.errors?.length > 0 && (
-              <AlertBanner type="warning" title="失败详情">
-                <div className="mt-2 space-y-2">
-                  {importResult.errors.map((item, index) => (
-                    <div
-                      key={`${item.index ?? index}-${index}`}
-                      className="rounded-xl bg-white/60 px-3 py-2 text-sm dark:bg-gray-900/30"
-                    >
-                      <span className="font-semibold">第 {(item.index ?? index) + 1} 道：</span>
-                      {item.message || '导入失败'}
-                    </div>
-                  ))}
-                </div>
-              </AlertBanner>
             )}
           </div>
         </div>
@@ -406,8 +417,8 @@ const AiImport = () => {
           style={{ left: dragPosition.x, top: dragPosition.y, transform: 'translate(-50%, -75%)' }}
         >
           <div
-            className="flex items-center gap-2.5 rounded-xl border border-primary/30 bg-white/75 px-3.5 py-2.5 shadow-xl backdrop-blur-sm dark:bg-gray-900/75"
-            style={{ opacity: 0.82 }}
+            className="flex items-center gap-2.5 rounded-xl border border-primary/30 bg-white/85 px-3.5 py-2.5 shadow-xl backdrop-blur-sm dark:bg-gray-900/85"
+            style={{ opacity: 0.9 }}
           >
             {fileIconUrl ? (
               <img src={fileIconUrl} alt="" className="h-7 w-7 flex-shrink-0" draggable={false} />
@@ -415,25 +426,57 @@ const AiImport = () => {
               <File className="h-7 w-7 flex-shrink-0 text-primary/80" />
             )}
             <div className="flex flex-col">
-              {draggedFileName ? (
+              {draggedFileName && (
                 <span className="max-w-[180px] truncate text-sm font-medium leading-tight text-gray-800 dark:text-gray-100">
                   {draggedFileName}
                 </span>
-              ) : null}
+              )}
               {draggingFilePaths.length > 1 && (
-                <span className="text-xs text-gray-400">
-                  +{draggingFilePaths.length - 1} 个文件
+                <span className="text-xs text-amber-600 dark:text-amber-400">
+                  仅载入第 1 个匹配文件
                 </span>
               )}
               <span
-                className={`text-xs mt-0.5 ${draggingOverEditor ? 'text-primary font-medium' : 'text-gray-400'}`}
+                className={`mt-0.5 text-xs ${draggingOverEditor ? 'font-medium text-primary dark:text-blue-300' : 'text-gray-400'}`}
               >
-                {draggingOverEditor ? '松开即可解析' : '拖至左侧输入区域'}
+                {draggingOverEditor ? '松开即可自动解析' : '拖至左侧输入区（区外松手取消）'}
               </span>
             </div>
           </div>
         </div>
       )}
+
+      <QuestionEditDialog
+        open={editingDraft !== null}
+        onClose={() => setEditingDraft(null)}
+        question={
+          editingDraft
+            ? {
+                type: editingDraft.type,
+                content: editingDraft.content,
+                options: editingDraft.options ?? null,
+                answer: editingDraft.answer,
+                analysis: editingDraft.analysis ?? null,
+              }
+            : null
+        }
+        onSave={async (updated) => {
+          if (!editingDraft) return;
+          handleUpdateQuestion(editingDraft._uid, updated);
+          setEditingDraft(null);
+          toast.success('已更新待导入题目');
+        }}
+      />
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        onConfirm={handleClearCurrent}
+        title="清空当前内容"
+        message={`确定清空当前输入以及已解析的 ${parsedQuestions.length} 道题目吗？`}
+        confirmText="清空"
+        type="warning"
+      />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createQuestion,
   deleteQuestions,
@@ -71,7 +71,7 @@ export function QuestionProvider({ children }: { children: ReactNode }) {
 
   const {
     data = emptyPage(),
-    isFetching: loading,
+    isLoading: loading,
     error: queryError,
   } = useQuery({
     queryKey,
@@ -82,6 +82,7 @@ export function QuestionProvider({ children }: { children: ReactNode }) {
         : getQuestionsByBankId(currentBankId, { page, pageSize, type: filterType });
     },
     enabled: currentBankId !== null,
+    placeholderData: keepPreviousData,
   });
 
   const questions = data.data;
@@ -89,26 +90,34 @@ export function QuestionProvider({ children }: { children: ReactNode }) {
   const totalPages = data.totalPages;
   const error = queryError instanceof Error ? queryError.message : null;
 
-  const invalidateQuestions = useCallback(() => {
-    if (currentBankId !== null) {
-      qc.invalidateQueries({ queryKey: ['questions', currentBankId] });
-    }
-  }, [qc, currentBankId]);
+  const invalidateRelated = useCallback(
+    (bankId?: number | null) => {
+      const targetId = bankId ?? currentBankId;
+      if (targetId !== null && targetId !== undefined) {
+        void qc.invalidateQueries({ queryKey: ['questions', targetId] });
+      } else {
+        void qc.invalidateQueries({ queryKey: ['questions'] });
+      }
+      void qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    [qc, currentBankId],
+  );
 
   const { mutateAsync: createMutation } = useMutation({
     mutationFn: createQuestion,
-    onSuccess: invalidateQuestions,
+    onSuccess: (_result, variables) => invalidateRelated(variables.bankId),
   });
 
   const { mutateAsync: updateMutation } = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Partial<CreateQuestionInput> }) =>
       updateQuestion(id, data),
-    onSuccess: invalidateQuestions,
+    onSuccess: () => invalidateRelated(),
   });
 
   const { mutateAsync: deleteMutation } = useMutation({
     mutationFn: deleteQuestions,
-    onSuccess: invalidateQuestions,
+    onSuccess: () => invalidateRelated(),
   });
 
   const fetchQuestions = useCallback(async (bankId: number, options: QueryOptions = {}) => {

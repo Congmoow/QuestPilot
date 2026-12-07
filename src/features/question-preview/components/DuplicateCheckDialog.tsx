@@ -1,11 +1,25 @@
 import { useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, Loader2, ScanSearch, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  ScanSearch,
+  Trash2,
+} from 'lucide-react';
 import { chatWithAI, findDuplicates, getQuestionsByBankId } from '../../../api';
-import type { DedupResult, DuplicateGroup } from '../../../api';
+import type { DuplicateGroup, Question } from '../../../api';
 import Dialog from '../../../components/Dialog';
 import { ActionButton } from '../../../components/ui';
 
 type DialogMode = 'idle' | 'exact-checking' | 'ai-checking' | 'results' | 'no-duplicates' | 'error';
+
+type EnrichedDuplicateGroup = DuplicateGroup & {
+  reason?: string;
+  items?: Array<{ id: number; content: string; answer: string; isKeep: boolean }>;
+};
 
 type DuplicateCheckDialogProps = {
   open: boolean;
@@ -15,7 +29,7 @@ type DuplicateCheckDialogProps = {
   submitting: boolean;
 };
 
-const MAX_CONTENT_PREVIEW = 60;
+const MAX_CONTENT_PREVIEW = 72;
 
 function truncate(text: string, max: number) {
   return text.length <= max ? text : text.slice(0, max) + '…';
@@ -29,28 +43,42 @@ export function DuplicateCheckDialog({
   submitting,
 }: DuplicateCheckDialogProps) {
   const [mode, setMode] = useState<DialogMode>('idle');
-  const [result, setResult] = useState<DedupResult | null>(null);
+  const [groups, setGroups] = useState<EnrichedDuplicateGroup[]>([]);
+  const [selectedKeepIds, setSelectedKeepIds] = useState<Set<number>>(new Set());
+  const [expandedKeepIds, setExpandedKeepIds] = useState<Set<number>>(new Set());
+  const [truncatedNotice, setTruncatedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [checkType, setCheckType] = useState<'exact' | 'ai'>('exact');
 
   const reset = () => {
     setMode('idle');
-    setResult(null);
+    setGroups([]);
+    setSelectedKeepIds(new Set());
+    setExpandedKeepIds(new Set());
+    setTruncatedNotice(null);
     setErrorMsg('');
   };
 
   const handleClose = () => {
+    if (submitting) return;
     reset();
     onClose();
+  };
+
+  const applyGroups = (nextGroups: EnrichedDuplicateGroup[]) => {
+    setGroups(nextGroups);
+    setSelectedKeepIds(new Set(nextGroups.map((g) => g.keepId)));
+    setExpandedKeepIds(new Set());
+    setMode(nextGroups.length > 0 ? 'results' : 'no-duplicates');
   };
 
   const handleExactCheck = async () => {
     setCheckType('exact');
     setMode('exact-checking');
+    setTruncatedNotice(null);
     try {
       const res = await findDuplicates(bankId);
-      setResult(res);
-      setMode(res.groups.length > 0 ? 'results' : 'no-duplicates');
+      applyGroups(res.groups);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '查重失败，请重试');
       setMode('error');
@@ -60,12 +88,17 @@ export function DuplicateCheckDialog({
   const handleAiCheck = async () => {
     setCheckType('ai');
     setMode('ai-checking');
+    setTruncatedNotice(null);
     try {
-      const page = await getQuestionsByBankId(bankId, { page: 1, pageSize: 1000 });
+      const page = await getQuestionsByBankId(bankId, { page: 1, pageSize: 500 });
       const questions = page.data;
+      if (page.total > questions.length) {
+        setTruncatedNotice(
+          `当前题库共 ${page.total} 题，AI 模糊查重已扫描前 ${questions.length} 题。`,
+        );
+      }
       if (questions.length === 0) {
-        setResult({ groups: [], totalDuplicateCount: 0 });
-        setMode('no-duplicates');
+        applyGroups([]);
         return;
       }
 
@@ -85,50 +118,97 @@ ${listText}
       const aiRes = await chatWithAI([{ role: 'user', content: prompt }]);
       const content = aiRes.content ?? '';
 
-      let parsed: { groups: Array<{ ids: number[]; reason?: string }> } = { groups: [] };
       const match = content.match(/\{[\s\S]*\}/);
-      if (match) {
-        try {
-          parsed = JSON.parse(match[0]);
-        } catch {
-          parsed = { groups: [] };
-        }
+      if (!match) {
+        throw new Error('AI 未返回有效的 JSON 查重结果，请稍后重试或改用精确查重');
       }
 
-      if (!parsed.groups || parsed.groups.length === 0) {
-        setResult({ groups: [], totalDuplicateCount: 0 });
-        setMode('no-duplicates');
-        return;
+      let parsed: { groups?: Array<{ ids?: unknown; reason?: string }> };
+      try {
+        parsed = JSON.parse(match[0]) as { groups?: Array<{ ids?: unknown; reason?: string }> };
+      } catch {
+        throw new Error('AI 返回的查重结果 JSON 格式损坏，无法可靠判断重复题目');
       }
 
-      const questionMap = new Map(questions.map((q) => [q.id, q.content]));
-      const dupGroups: DuplicateGroup[] = parsed.groups
-        .filter((g) => g.ids && g.ids.length > 1)
-        .map((g) => {
-          const [keepId, ...duplicateIds] = g.ids;
-          return {
-            keepId,
-            duplicateIds,
-            sampleContent: questionMap.get(keepId) ?? '',
-            count: g.ids.length,
-          };
+      if (!Array.isArray(parsed.groups)) {
+        throw new Error('AI 返回结果缺少 groups 字段，请稍后重试');
+      }
+
+      const questionMap = new Map<number, Question>(questions.map((q) => [q.id, q]));
+      const seenIds = new Set<number>();
+      const dupGroups: EnrichedDuplicateGroup[] = [];
+
+      for (const g of parsed.groups) {
+        if (!Array.isArray(g.ids)) continue;
+        // 仅保留真实存在的 ID、去重，并按 ID / 创建时间升序确保保留最早创建的条目
+        const validItems = Array.from(
+          new Set(
+            g.ids
+              .map((raw) => Number(raw))
+              .filter((id) => Number.isFinite(id) && questionMap.has(id) && !seenIds.has(id)),
+          ),
+        )
+          .map((id) => questionMap.get(id)!)
+          .sort((a, b) => a.id - b.id);
+
+        if (validItems.length < 2) continue;
+
+        validItems.forEach((item) => seenIds.add(item.id));
+        const [keepItem, ...dupItems] = validItems;
+        dupGroups.push({
+          keepId: keepItem.id,
+          duplicateIds: dupItems.map((d) => d.id),
+          sampleContent: keepItem.content,
+          count: validItems.length,
+          reason: typeof g.reason === 'string' ? g.reason : undefined,
+          items: validItems.map((item, idx) => ({
+            id: item.id,
+            content: item.content,
+            answer: item.answer,
+            isKeep: idx === 0,
+          })),
         });
+      }
 
-      const totalDuplicateCount = dupGroups.reduce((s, g) => s + g.duplicateIds.length, 0);
-      setResult({ groups: dupGroups, totalDuplicateCount });
-      setMode(dupGroups.length > 0 ? 'results' : 'no-duplicates');
+      applyGroups(dupGroups);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : 'AI 查重失败，请确认已配置 API Key');
       setMode('error');
     }
   };
 
+  const toggleGroupSelect = (keepId: number) => {
+    setSelectedKeepIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(keepId)) next.delete(keepId);
+      else next.add(keepId);
+      return next;
+    });
+  };
+
+  const toggleGroupExpand = (keepId: number) => {
+    setExpandedKeepIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(keepId)) next.delete(keepId);
+      else next.add(keepId);
+      return next;
+    });
+  };
+
+  const selectedGroups = groups.filter((g) => selectedKeepIds.has(g.keepId));
+  const selectedDeleteCount = selectedGroups.reduce((sum, g) => sum + g.duplicateIds.length, 0);
+
   const handleConfirm = async () => {
-    if (!result) return;
-    const idsToDelete = result.groups.flatMap((g) => g.duplicateIds);
-    await onConfirmDedup(idsToDelete);
-    reset();
-    onClose();
+    if (selectedDeleteCount === 0) return;
+    const idsToDelete = selectedGroups.flatMap((g) => g.duplicateIds);
+    try {
+      await onConfirmDedup(idsToDelete);
+      reset();
+      onClose();
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : '执行去重失败');
+      setMode('error');
+    }
   };
 
   return (
@@ -136,31 +216,31 @@ ${listText}
       <div className="space-y-6">
         {mode === 'idle' && (
           <div className="space-y-4">
-            <p className="text-sm text-gray-500">
-              选择查重方式，系统将自动识别重复题目并保留最早创建的一条。
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              选择查重方式，系统将自动识别重复题目并默认保留最早创建的一条，支持勾选审核后再去重。
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={handleExactCheck}
+                onClick={() => void handleExactCheck()}
                 className="flex flex-col items-start gap-2 rounded-2xl border-2 border-gray-200 p-5 text-left transition-all hover:border-primary hover:bg-primary/5 dark:border-gray-700 dark:hover:border-primary"
               >
-                <ScanSearch className="size-7 text-primary" />
+                <ScanSearch className="size-7 text-primary dark:text-blue-400" />
                 <span className="font-bold text-gray-900 dark:text-gray-100">精确查重</span>
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-gray-500 dark:text-gray-400">
                   匹配题干 + 答案 + 选项完全一致的题目，速度快、无需联网。
                 </span>
               </button>
 
               <button
                 type="button"
-                onClick={handleAiCheck}
+                onClick={() => void handleAiCheck()}
                 className="flex flex-col items-start gap-2 rounded-2xl border-2 border-gray-200 p-5 text-left transition-all hover:border-violet-500 hover:bg-violet-50 dark:border-gray-700 dark:hover:border-violet-500 dark:hover:bg-violet-900/20"
               >
                 <Bot className="size-7 text-violet-500" />
                 <span className="font-bold text-gray-900 dark:text-gray-100">AI 模糊查重</span>
-                <span className="text-xs text-gray-500">
-                  借助 AI 识别语义相似的题目，需要已配置 API Key。
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  借助 AI 识别语义相似的题目，可逐组展开核对后再删除（需已配置 API Key）。
                 </span>
               </button>
             </div>
@@ -180,9 +260,10 @@ ${listText}
           <div className="flex flex-col items-center gap-4 py-10">
             <CheckCircle2 className="size-12 text-green-500" />
             <p className="text-lg font-bold text-gray-800 dark:text-gray-100">未发现重复题目</p>
-            <p className="text-sm text-gray-500">
-              {checkType === 'ai' ? 'AI' : '精确扫描'}完成，当前题库中没有重复内容。
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {checkType === 'ai' ? 'AI' : '精确扫描'}完成，当前扫描范围内没有重复内容。
             </p>
+            {truncatedNotice && <p className="text-xs text-amber-600">{truncatedNotice}</p>}
             <ActionButton variant="secondary" onClick={handleClose}>
               关闭
             </ActionButton>
@@ -206,31 +287,104 @@ ${listText}
           </div>
         )}
 
-        {mode === 'results' && result && (
-          <div className="space-y-5">
+        {mode === 'results' && groups.length > 0 && (
+          <div className="space-y-4">
             <div className="rounded-2xl bg-orange-50 px-4 py-3 dark:bg-orange-900/20">
               <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                发现 {result.groups.length} 组重复，共{' '}
-                <span className="text-base font-bold">{result.totalDuplicateCount}</span>{' '}
-                道多余题目将被删除，每组保留最早创建的一条。
+                发现 {groups.length} 组重复，已勾选 {selectedGroups.length} 组（将删除{' '}
+                <span className="text-base font-bold">{selectedDeleteCount}</span>{' '}
+                道多余题目，每组保留最早创建的一条）。
               </p>
+              {truncatedNotice && (
+                <p className="mt-1 text-xs text-orange-600/90 dark:text-orange-300/80">
+                  {truncatedNotice}
+                </p>
+              )}
             </div>
 
-            <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
-              {result.groups.map((group, i) => (
-                <li
-                  key={group.keepId}
-                  className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800"
-                >
-                  <span className="shrink-0 rounded-lg bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-600 dark:bg-orange-900/40 dark:text-orange-400">
-                    组 {i + 1}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-300">
-                    {truncate(group.sampleContent, MAX_CONTENT_PREVIEW)}
-                  </span>
-                  <span className="shrink-0 text-xs text-gray-400">×{group.count} 条</span>
-                </li>
-              ))}
+            <ul className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+              {groups.map((group, i) => {
+                const checked = selectedKeepIds.has(group.keepId);
+                const expanded = expandedKeepIds.has(group.keepId);
+                return (
+                  <li
+                    key={group.keepId}
+                    className="rounded-xl border border-gray-200 bg-gray-50/80 p-3 text-sm dark:border-gray-700 dark:bg-gray-800/70"
+                  >
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleGroupSelect(group.keepId)}
+                        className="mt-1 size-4 shrink-0 rounded border-gray-300 text-primary"
+                        aria-label={`选择第 ${i + 1} 组去重`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="shrink-0 rounded-chip bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-600 dark:bg-orange-900/40 dark:text-orange-300">
+                            组 {i + 1} · ×{group.count} 条
+                          </span>
+                          {group.reason && (
+                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                              原因：{group.reason}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 text-gray-700 dark:text-gray-200">
+                          {truncate(group.sampleContent, MAX_CONTENT_PREVIEW)}
+                        </p>
+                      </div>
+                      {group.items && group.items.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleGroupExpand(group.keepId)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-primary-soft dark:text-blue-300"
+                        >
+                          {expanded ? (
+                            <>
+                              收起 <ChevronUp size={14} />
+                            </>
+                          ) : (
+                            <>
+                              对比 <ChevronDown size={14} />
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {expanded && group.items && (
+                      <div className="mt-3 space-y-2 border-t border-gray-200 pt-2.5 dark:border-gray-700">
+                        {group.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="rounded-lg bg-white px-3 py-2 text-xs dark:bg-gray-900/60"
+                          >
+                            <div className="mb-1 flex items-center gap-2">
+                              <span
+                                className={
+                                  item.isKeep
+                                    ? 'rounded bg-green-100 px-1.5 py-0.5 font-bold text-green-700 dark:bg-green-900/40 dark:text-green-300'
+                                    : 'rounded bg-red-100 px-1.5 py-0.5 font-bold text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                                }
+                              >
+                                {item.isKeep ? '保留' : '将删除'}
+                              </span>
+                              <span className="text-gray-400">ID #{item.id}</span>
+                            </div>
+                            <p className="whitespace-pre-wrap text-gray-700 dark:text-gray-200">
+                              {item.content}
+                            </p>
+                            <p className="mt-1 text-gray-500 dark:text-gray-400">
+                              答案：{item.answer}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
 
             <div className="flex justify-end gap-3 pt-1">
@@ -240,11 +394,11 @@ ${listText}
               <ActionButton
                 variant="danger"
                 icon={Trash2}
-                onClick={handleConfirm}
+                onClick={() => void handleConfirm()}
                 loading={submitting}
-                disabled={submitting}
+                disabled={submitting || selectedDeleteCount === 0}
               >
-                确认去重（删除 {result.totalDuplicateCount} 题）
+                确认去重（删除 {selectedDeleteCount} 题）
               </ActionButton>
             </div>
           </div>

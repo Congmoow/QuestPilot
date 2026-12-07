@@ -44,13 +44,14 @@ const QuestionPreview = () => {
       searchKeyword={state.searchKeyword}
       filterType={state.filterType}
       selectedIds={state.selectedIds}
+      pendingDeleteCount={state.pendingDeleteCount}
       searchInput={state.searchInput}
       setSearchInput={state.setSearchInput}
       submitting={state.submitting}
       exporting={state.exporting}
-      csvImporting={state.csvImporting}
       deleteQuestionsDialogOpen={state.deleteQuestionsDialogOpen}
       setDeleteQuestionsDialogOpen={state.setDeleteQuestionsDialogOpen}
+      handleCloseDeleteQuestionsDialog={state.handleCloseDeleteQuestionsDialog}
       editQuestionDialogOpen={state.editQuestionDialogOpen}
       setEditQuestionDialogOpen={state.setEditQuestionDialogOpen}
       editingQuestion={state.editingQuestion}
@@ -65,9 +66,7 @@ const QuestionPreview = () => {
       handleOpenEditQuestion={state.handleOpenEditQuestion}
       handleDeleteSingleQuestion={state.handleDeleteSingleQuestion}
       handleExportBank={state.handleExportBank}
-      handleCsvImport={state.handleCsvImport}
       handleSaveEditQuestion={state.handleSaveEditQuestion}
-      clearSelection={state.clearSelection}
       duplicateDialogOpen={state.duplicateDialogOpen}
       setDuplicateDialogOpen={state.setDuplicateDialogOpen}
       handleConfirmDedup={state.handleConfirmDedup}

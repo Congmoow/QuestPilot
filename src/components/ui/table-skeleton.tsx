@@ -1,17 +1,9 @@
 import { Skeleton } from './skeleton';
-import { SurfaceCard, ToolbarCard } from './base';
+import { SurfaceCard } from './base';
 
 export function TableSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="space-y-4">
-      <ToolbarCard>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-          <Skeleton className="h-10 w-full lg:max-w-md" />
-          <Skeleton className="h-10 w-24" />
-          <Skeleton className="h-10 w-40" />
-        </div>
-      </ToolbarCard>
-
       <SurfaceCard padding="px-5 py-4">
         <Skeleton className="h-5 w-24" />
       </SurfaceCard>

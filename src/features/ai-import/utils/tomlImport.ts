@@ -114,8 +114,9 @@ export const parseTomlQuestions = (input: string): CreateQuestionInput[] => {
   let data: unknown;
   try {
     data = parse(quoteKnownChineseKeys(input.trim()));
-  } catch {
-    throw new Error('TOML 格式错误，请检查语法');
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? `：${err.message}` : '';
+    throw new Error(`TOML 格式错误，请检查语法${detail}`);
   }
 
   const questions = extractQuestions(data).map(normalizeTomlQuestion);

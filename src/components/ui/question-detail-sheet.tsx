@@ -2,6 +2,7 @@ import { Edit, Trash2 } from 'lucide-react';
 import type { Question, QuestionType } from '../../api';
 import CodeAwareText from '../CodeAwareText';
 import { cn } from '../../lib/utils';
+import { parseUtcDate } from '../../features/dashboard/hooks/useDashboard';
 import {
   Sheet,
   SheetContent,
@@ -63,7 +64,11 @@ export function QuestionDetailSheet({
             <SheetTitle className="min-w-0 flex-1 truncate text-sm">题目详情</SheetTitle>
           </div>
           <SheetDescription>
-            创建于 {question.createdAt ? new Date(question.createdAt).toLocaleString('zh-CN') : '—'}
+            创建于{' '}
+            {(() => {
+              const d = parseUtcDate(question.createdAt);
+              return d ? d.toLocaleString('zh-CN') : '—';
+            })()}
           </SheetDescription>
         </SheetHeader>
 
@@ -85,25 +90,31 @@ export function QuestionDetailSheet({
                     选项
                   </p>
                   <div className="grid gap-2.5">
-                    {question.options.map((opt) => (
-                      <div
-                        key={opt.id}
-                        className={cn(
-                          'rounded-2xl border px-4 py-3 text-sm',
-                          question.answer?.includes(opt.id)
-                            ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300'
-                            : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
-                        )}
-                      >
-                        <div className="flex gap-2">
-                          <span className="shrink-0 font-bold">{opt.id}.</span>
-                          <CodeAwareText
-                            text={opt.text}
-                            className="min-w-0 flex-1 bg-transparent p-0"
-                          />
+                    {question.options.map((opt) => {
+                      const isCorrect =
+                        question.type === 'multiple'
+                          ? question.answer.split('|').includes(opt.id)
+                          : question.answer === opt.id;
+                      return (
+                        <div
+                          key={opt.id}
+                          className={cn(
+                            'rounded-2xl border px-4 py-3 text-sm',
+                            isCorrect
+                              ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300'
+                              : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                          )}
+                        >
+                          <div className="flex gap-2">
+                            <span className="shrink-0 font-bold">{opt.id}.</span>
+                            <CodeAwareText
+                              text={opt.text}
+                              className="min-w-0 flex-1 bg-transparent p-0"
+                            />
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -113,7 +124,9 @@ export function QuestionDetailSheet({
                   答案
                 </p>
                 <p className="text-sm font-bold text-green-700 dark:text-green-300">
-                  {question.answer}
+                  {question.type === 'fill'
+                    ? question.answer.split('|').join(' / ')
+                    : question.answer || '（未填写）'}
                 </p>
               </div>
 

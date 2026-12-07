@@ -34,6 +34,7 @@ import {
 } from '../../../components/ui';
 import type { Question, QuestionType } from '../../../api';
 import type { QuestionPreviewState } from '../hooks/useQuestionPreview';
+import { parseUtcDate } from '../../dashboard/hooks/useDashboard';
 
 const typeMap: Record<QuestionType, { label: string }> = {
   single: { label: '单选题' },
@@ -58,13 +59,14 @@ type QuestionListPanelProps = Pick<
   | 'searchKeyword'
   | 'filterType'
   | 'selectedIds'
+  | 'pendingDeleteCount'
   | 'searchInput'
   | 'setSearchInput'
   | 'submitting'
   | 'exporting'
-  | 'csvImporting'
   | 'deleteQuestionsDialogOpen'
   | 'setDeleteQuestionsDialogOpen'
+  | 'handleCloseDeleteQuestionsDialog'
   | 'editQuestionDialogOpen'
   | 'setEditQuestionDialogOpen'
   | 'editingQuestion'
@@ -79,13 +81,19 @@ type QuestionListPanelProps = Pick<
   | 'handleOpenEditQuestion'
   | 'handleDeleteSingleQuestion'
   | 'handleExportBank'
-  | 'handleCsvImport'
   | 'handleSaveEditQuestion'
-  | 'clearSelection'
   | 'duplicateDialogOpen'
   | 'setDuplicateDialogOpen'
   | 'handleConfirmDedup'
 >;
+
+const isOptionAnswer = (q: Question, optId: string) =>
+  q.type === 'multiple' ? q.answer.split('|').includes(optId) : q.answer === optId;
+
+const formatCreatedAt = (value: string) => {
+  const d = parseUtcDate(value);
+  return d ? d.toLocaleString('zh-CN') : '';
+};
 
 const QuestionListPanel = ({
   selectedBank,
@@ -99,13 +107,14 @@ const QuestionListPanel = ({
   searchKeyword,
   filterType,
   selectedIds,
+  pendingDeleteCount,
   searchInput,
   setSearchInput,
   submitting,
   exporting,
-  csvImporting,
   deleteQuestionsDialogOpen,
   setDeleteQuestionsDialogOpen,
+  handleCloseDeleteQuestionsDialog,
   editQuestionDialogOpen,
   setEditQuestionDialogOpen,
   editingQuestion,
@@ -120,9 +129,7 @@ const QuestionListPanel = ({
   handleOpenEditQuestion,
   handleDeleteSingleQuestion,
   handleExportBank,
-  handleCsvImport,
   handleSaveEditQuestion,
-  clearSelection,
   duplicateDialogOpen,
   setDuplicateDialogOpen,
   handleConfirmDedup,
@@ -130,6 +137,9 @@ const QuestionListPanel = ({
   const [viewingQuestion, setViewingQuestion] = useState<Question | null>(null);
 
   if (!selectedBank) return null;
+
+  const bankTotal = selectedBank.questionCount ?? total;
+  const isFiltered = Boolean(searchKeyword || filterType);
 
   const handleSheetEdit = (question: Question) => {
     setViewingQuestion(null);
@@ -145,6 +155,12 @@ const QuestionListPanel = ({
     >[1]);
   };
 
+  const handleCardClick = (q: Question) => {
+    // 用户拖选文字复制时不打断打开详情抽屉
+    if (window.getSelection()?.toString().trim()) return;
+    setViewingQuestion(q);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -155,28 +171,24 @@ const QuestionListPanel = ({
             <NavLink to={`/manual-entry?bankId=${selectedBank.id}`}>
               <ActionButton icon={Plus}>手动录入</ActionButton>
             </NavLink>
-            <ActionButton
-              variant="secondary"
-              icon={Upload}
-              onClick={handleCsvImport}
-              disabled={csvImporting}
-              loading={csvImporting}
-            >
-              {csvImporting ? '导入中...' : 'CSV导入'}
-            </ActionButton>
+            <NavLink to={`/csv-import?bankId=${selectedBank.id}`}>
+              <ActionButton variant="secondary" icon={Upload}>
+                CSV导入
+              </ActionButton>
+            </NavLink>
             <ActionButton
               variant="secondary"
               icon={ScanSearch}
               onClick={() => setDuplicateDialogOpen(true)}
-              disabled={total === 0}
+              disabled={bankTotal === 0}
             >
               查重去重
             </ActionButton>
             <ActionButton
               variant="secondary"
               icon={Download}
-              onClick={handleExportBank}
-              disabled={exporting || total === 0}
+              onClick={() => void handleExportBank()}
+              disabled={exporting || bankTotal === 0}
               loading={exporting}
             >
               {exporting ? '导出中' : '导出'}
@@ -193,31 +205,33 @@ const QuestionListPanel = ({
           tooltip={false}
           onClick={handleBackToList}
         />
-        <span className="rounded-xl bg-primary-soft px-3 py-1.5 text-sm font-bold text-primary">
-          {total} 题
+        <span className="rounded-xl bg-primary-soft px-3 py-1.5 text-sm font-bold text-primary dark:text-blue-300">
+          {isFiltered ? `匹配 ${total} / 共 ${bankTotal} 题` : `${bankTotal} 题`}
         </span>
       </div>
 
       <DataTableShell
         toolbar={
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-            <SearchInput
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              onEnter={handleSearch}
-              onClear={handleClearSearch}
-              placeholder="搜索题目内容..."
-              className="w-full lg:max-w-md"
-            />
-            <ActionButton icon={Search} onClick={handleSearch}>
-              搜索
-            </ActionButton>
-            <div className="flex items-center gap-2 lg:ml-auto">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <div className="flex flex-1 items-center gap-2.5">
+              <SearchInput
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onEnter={handleSearch}
+                onClear={handleClearSearch}
+                placeholder="搜索题目内容..."
+                className="min-w-0 flex-1"
+              />
+              <ActionButton icon={Search} onClick={handleSearch} className="shrink-0">
+                搜索
+              </ActionButton>
+            </div>
+            <div className="flex items-center gap-2 md:ml-auto">
               <Filter size={16} className="shrink-0 text-gray-400" />
               <SelectInput
                 value={filterType || 'all'}
                 onChange={(e) => handleTypeFilter(e.target.value as TypeFilterValue)}
-                className="w-full lg:w-44"
+                className="w-full md:w-40"
               >
                 <option value="all">所有题型</option>
                 <option value="single">单选题</option>
@@ -232,11 +246,11 @@ const QuestionListPanel = ({
       >
         {searchKeyword && (
           <AlertBanner type="info">
-            搜索"{searchKeyword}"的结果：{total} 条
+            搜索“{searchKeyword}”的结果：{total} 条
             <button
               type="button"
               onClick={handleClearSearch}
-              className="ml-2 font-semibold text-primary hover:underline"
+              className="ml-2 font-semibold text-primary hover:underline dark:text-blue-300"
             >
               清除搜索
             </button>
@@ -251,10 +265,10 @@ const QuestionListPanel = ({
           <SurfaceCard padding="p-8">
             <EmptyState
               icon={BookOpen}
-              title={searchKeyword ? '未找到匹配的题目' : '暂无题目'}
+              title={isFiltered ? '未找到匹配的题目' : '暂无题目'}
               description={
-                searchKeyword
-                  ? '尝试使用其他关键词搜索。'
+                isFiltered
+                  ? '尝试使用其他关键词或切换题型筛选。'
                   : '点击上方按钮添加题目，题目会显示在这里。'
               }
             />
@@ -263,19 +277,22 @@ const QuestionListPanel = ({
 
         {!questionsLoading && questions.length > 0 && (
           <div className="space-y-4">
-            <SurfaceCard padding="px-5 py-4">
+            <SurfaceCard padding="px-5 py-3.5">
               <div className="flex items-center justify-between">
-                <label className="inline-flex items-center gap-3 text-sm font-semibold text-gray-500">
+                <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-semibold text-gray-500 dark:text-gray-300">
                   <input
                     type="checkbox"
                     className="size-4 rounded border-gray-300 text-primary"
                     onChange={handleSelectAll}
-                    checked={selectedIds.length === questions.length && questions.length > 0}
+                    checked={
+                      questions.length > 0 && questions.every((q) => selectedIds.includes(q.id))
+                    }
                   />
                   全选本页
                 </label>
                 <ActionButton
                   variant="danger"
+                  size="sm"
                   icon={Trash2}
                   onClick={() => setDeleteQuestionsDialogOpen(true)}
                   className={selectedIds.length === 0 ? 'invisible' : ''}
@@ -290,30 +307,31 @@ const QuestionListPanel = ({
                 {questions.map((q, index) => (
                   <motion.article
                     key={q.id}
-                    initial={{ opacity: 0, y: 14 }}
+                    initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.03 }}
-                    onClick={() => setViewingQuestion(q)}
+                    transition={{ delay: Math.min(index * 0.025, 0.2) }}
+                    onClick={() => handleCardClick(q)}
                     className={cn(
-                      'ui-card group cursor-pointer p-6 transition-all duration-200',
+                      'ui-card group min-w-0 cursor-pointer overflow-hidden p-6 transition-all duration-200',
                       selectedIds.includes(q.id)
                         ? 'border-primary ring-2 ring-primary/20'
-                        : 'hover:border-blue-200',
+                        : 'hover:border-blue-200 dark:hover:border-blue-500/40',
                     )}
                   >
                     <div className="flex items-start gap-4">
                       <input
                         type="checkbox"
-                        className="mt-2 size-4 rounded border-gray-300 text-primary"
+                        className="mt-2 size-4 shrink-0 rounded border-gray-300 text-primary"
                         checked={selectedIds.includes(q.id)}
                         onChange={() => handleSelectOne(q.id)}
                         onClick={(e) => e.stopPropagation()}
+                        aria-label={`选择题目 ${q.id}`}
                       />
                       <div className="min-w-0 flex-1 space-y-4">
                         <div className="flex flex-wrap items-center gap-3">
                           <TypeBadge type={q.type} label={typeMap[q.type]?.label || q.type} />
                           <span className="ml-auto text-xs text-gray-400">
-                            {q.createdAt ? new Date(q.createdAt).toLocaleString('zh-CN') : ''}
+                            {formatCreatedAt(q.createdAt)}
                           </span>
                         </div>
                         <div className="text-base font-semibold leading-8 text-gray-900 dark:text-gray-100">
@@ -326,9 +344,9 @@ const QuestionListPanel = ({
                                 key={opt.id}
                                 className={cn(
                                   'rounded-2xl border px-4 py-3 text-sm',
-                                  q.answer?.includes(opt.id)
-                                    ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300'
-                                    : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                                  isOptionAnswer(q, opt.id)
+                                    ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/25 dark:text-green-300'
+                                    : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-300',
                                 )}
                               >
                                 <div className="flex gap-2">
@@ -347,7 +365,9 @@ const QuestionListPanel = ({
                             答案：
                           </span>
                           <span className="font-bold text-green-700 dark:text-green-300">
-                            {q.answer}
+                            {q.type === 'fill'
+                              ? q.answer.split('|').join(' / ')
+                              : q.answer || '（未填写）'}
                           </span>
                         </div>
                         {q.analysis && (
@@ -361,17 +381,15 @@ const QuestionListPanel = ({
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-1">
                         <IconButton
                           label="编辑题目"
                           icon={Edit}
-                          tooltip={false}
                           onClick={(e) => handleOpenEditQuestion(q, e)}
                         />
                         <IconButton
                           label="删除题目"
                           icon={Trash2}
-                          tooltip={false}
                           onClick={(e) => handleDeleteSingleQuestion(q.id, e)}
                           className="hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
                         />
@@ -389,7 +407,7 @@ const QuestionListPanel = ({
             className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
             padding="px-5 py-4"
           >
-            <span className="text-sm text-gray-500">
+            <span className="text-sm text-gray-500 dark:text-gray-400">
               显示 {(page - 1) * pageSize + 1} 到 {Math.min(page * pageSize, total)} 条，共 {total}{' '}
               条
             </span>
@@ -402,7 +420,7 @@ const QuestionListPanel = ({
               >
                 上一页
               </ActionButton>
-              <span className="px-3 text-sm font-bold text-gray-500">
+              <span className="px-3 text-sm font-bold text-gray-500 dark:text-gray-400">
                 {page} / {totalPages}
               </span>
               <ActionButton
@@ -436,13 +454,10 @@ const QuestionListPanel = ({
 
       <ConfirmDialog
         open={deleteQuestionsDialogOpen}
-        onClose={() => {
-          setDeleteQuestionsDialogOpen(false);
-          if (selectedIds.length === 1) clearSelection();
-        }}
+        onClose={handleCloseDeleteQuestionsDialog}
         onConfirm={handleDeleteQuestions}
         title="删除题目"
-        message={`确定要删除选中的 ${selectedIds.length} 道题目吗？删除后将无法恢复。`}
+        message={`确定要删除选中的 ${pendingDeleteCount} 道题目吗？删除后将无法恢复。`}
         confirmText="删除"
         type="danger"
         loading={submitting}
@@ -451,9 +466,7 @@ const QuestionListPanel = ({
       {editQuestionDialogOpen && editingQuestion && (
         <QuestionEditDialog
           open={editQuestionDialogOpen}
-          onClose={() => {
-            setEditQuestionDialogOpen(false);
-          }}
+          onClose={() => setEditQuestionDialogOpen(false)}
           question={editingQuestion}
           onSave={handleSaveEditQuestion}
         />

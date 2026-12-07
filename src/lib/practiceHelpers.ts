@@ -1,5 +1,5 @@
 import type { Question } from '../api';
-import { countFillBlanks } from './fillBlank';
+import { getEffectiveBlankCount } from './fillBlank';
 import type { PracticeAnswerValue, PracticeQuestion } from '../types/viewModels';
 
 export const shuffleArray = <T>(array: T[]): T[] => {
@@ -51,15 +51,18 @@ export const normalizeFillAnswer = (
   return normalized;
 };
 
+const normalizeComparableText = (s: string) => s.trim().toLowerCase();
+
 export const isFillAnswerCorrect = (
   question: Pick<Question, 'content' | 'answer'>,
   userValue: PracticeAnswerValue | undefined,
 ): boolean => {
-  const blankCount = countFillBlanks(question?.content);
-  const correctArr = normalizeFillAnswer(question?.answer, blankCount).map((a) => a.trim());
-  const userArr = normalizeFillAnswer(userValue, blankCount).map((a) => a.trim());
+  const blankCount = getEffectiveBlankCount(question?.content, question?.answer);
+  const correctArr = normalizeFillAnswer(question?.answer, blankCount).map(normalizeComparableText);
+  const userArr = normalizeFillAnswer(userValue, blankCount).map(normalizeComparableText);
   if (blankCount <= 0) return false;
   for (let i = 0; i < blankCount; i++) {
+    if (!correctArr[i] && !userArr[i]) continue;
     if (correctArr[i] !== userArr[i]) return false;
   }
   return true;

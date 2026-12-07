@@ -42,20 +42,27 @@ export function QuestionBankProvider({ children }: { children: ReactNode }) {
     await qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
   }, [qc]);
 
+  const invalidateBanksAndDashboard = useCallback(async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
+  }, [qc]);
+
   const { mutateAsync: createMutation } = useMutation({
     mutationFn: createQuestionBank,
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
+    onSuccess: invalidateBanksAndDashboard,
   });
 
   const { mutateAsync: updateMutation } = useMutation({
     mutationFn: ({ id, data }: { id: number; data: CreateQuestionBankInput }) =>
       updateQuestionBank(id, data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
+    onSuccess: invalidateBanksAndDashboard,
   });
 
   const { mutateAsync: deleteMutation } = useMutation({
     mutationFn: deleteQuestionBank,
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
+    onSuccess: invalidateBanksAndDashboard,
   });
 
   const addBank = useCallback(
