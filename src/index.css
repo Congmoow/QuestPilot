@@ -12,12 +12,12 @@
     --color-primary-active: #0a0a0a;
     --color-primary-secondary: #525252;
     --color-primary-soft: #f5f5f5;
-    --color-shell: #f5f5f5;
-    --color-canvas: #f5f5f5;
-    --color-canvas-strong: #ededed;
+    --color-shell: #fafafa;
+    --color-canvas: #fafafa;
+    --color-canvas-strong: #f2f2f2;
     --color-sheet: #ffffff;
-    --color-sheet-border: rgba(0, 0, 0, 0.075);
-    --color-sheet-shadow: 0 1px 3px rgba(0, 0, 0, 0.03), 0 4px 16px rgba(0, 0, 0, 0.025);
+    --color-sheet-border: rgba(0, 0, 0, 0.065);
+    --color-sheet-shadow: 0 1px 3px rgba(0, 0, 0, 0.025), 0 2px 10px rgba(0, 0, 0, 0.02);
     --color-card: #fafafa;
     --color-card-muted: #f4f4f4;
     --color-control-bg: #ffffff;

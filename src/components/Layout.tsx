@@ -157,7 +157,7 @@ const Layout: FC = () => {
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
-                className="flex h-9 w-full items-center justify-between gap-2 rounded-control border border-black/[0.08] bg-white/90 px-3 text-xs font-medium text-gray-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-black/[0.14] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#161616] dark:text-gray-400 dark:hover:border-white/[0.14] dark:hover:bg-[#1f1f1f] dark:hover:text-gray-100"
+                className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[#e5e5e5] bg-white/80 px-3 text-xs font-medium text-gray-500 transition-colors hover:border-[#d6d6d6] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#161616] dark:text-gray-400 dark:hover:border-white/[0.14] dark:hover:bg-[#1f1f1f] dark:hover:text-gray-100"
                 title="快速跳转页面 (Ctrl+K)"
               >
                 <span className="flex items-center gap-2 truncate">
@@ -174,7 +174,7 @@ const Layout: FC = () => {
                 onClick={() => setCommandOpen(true)}
                 aria-label="快速导航 (Ctrl+K)"
                 title="快速导航 (Ctrl+K)"
-                className="flex size-9 items-center justify-center rounded-control border border-black/[0.08] bg-white/90 text-gray-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:border-black/[0.14] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#161616] dark:text-gray-400 dark:hover:bg-[#1f1f1f] dark:hover:text-gray-100"
+                className="flex size-9 items-center justify-center rounded-lg border border-[#e5e5e5] bg-white/80 text-gray-500 transition-colors hover:border-[#d6d6d6] hover:bg-white hover:text-gray-900 dark:border-white/[0.08] dark:bg-[#161616] dark:text-gray-400 dark:hover:bg-[#1f1f1f] dark:hover:text-gray-100"
               >
                 <Search size={15} strokeWidth={1.7} />
               </button>
@@ -191,10 +191,10 @@ const Layout: FC = () => {
                   className={({ isActive }) => {
                     const active = isActive || isMatchedSubroute;
                     return cn(
-                      'group relative flex h-10 items-center gap-2.5 rounded-control px-3 text-[13px] transition-colors duration-150',
+                      'group relative flex h-9 items-center gap-2.5 rounded-lg border px-3 text-[13px] transition-colors duration-150',
                       active
-                        ? 'bg-white font-semibold text-gray-900 shadow-[0_1px_2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06] dark:bg-[#1f1f1f] dark:text-gray-100 dark:ring-white/[0.08]'
-                        : 'font-medium text-gray-600 hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-100',
+                        ? 'border-[#dedede] bg-[#eaeaea] font-medium text-gray-900 dark:border-[#323232] dark:bg-[#242424] dark:text-gray-100'
+                        : 'border-transparent font-medium text-gray-600 hover:bg-black/[0.04] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-100',
                       !isSidebarOpen && 'justify-center px-0',
                     );
                   }}
