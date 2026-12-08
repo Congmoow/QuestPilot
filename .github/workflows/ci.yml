@@ -7,89 +7,111 @@ on:
     branches: [main, master]
 
 jobs:
-  lint-type-test:
-    name: Lint / Type-check / Test
+  frontend-quality:
+    name: Frontend Lint / Type / Unit / Build / Budget
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: npm run lint
+      - name: i18n key parity check
+        run: pnpm run i18n:check
 
-      - name: Format check
-        run: npm run format:check
+      - name: Lint (oxlint)
+        run: pnpm run lint
+
+      - name: Format check (oxfmt)
+        run: pnpm run format:check
 
       - name: Type check
-        run: npx tsc --noEmit
+        run: pnpm run typecheck
 
       - name: Unit tests
-        run: npm test
+        run: pnpm run test:unit
 
-  build:
-    name: Build (Vite)
-    runs-on: ubuntu-24.04
-    needs: lint-type-test
+      - name: Build desktop frontend
+        run: pnpm run build
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
+      - name: Bundle size budget check
+        run: pnpm run size-check
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dist
-          path: dist/
+          name: desktop-dist
+          path: apps/desktop/dist/
           retention-days: 1
 
-  e2e:
-    name: E2E Tests (Playwright)
-    runs-on: ubuntu-24.04
-    needs: build
+  rust-windows:
+    name: Rust Format / Clippy / Test (Windows)
+    runs-on: windows-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Workspace tests
+        run: cargo test --workspace
+
+      - name: Check TypeScript bindings drift
+        run: git diff --exit-code packages/bindings/src/index.ts
+
+  e2e:
+    name: E2E Tests (Playwright)
+    runs-on: ubuntu-24.04
+    needs: frontend-quality
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Download dist artifact
         uses: actions/download-artifact@v4
         with:
-          name: dist
-          path: dist/
+          name: desktop-dist
+          path: apps/desktop/dist/
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Run E2E tests
-        run: npm run test:e2e
+        run: pnpm run test:e2e
