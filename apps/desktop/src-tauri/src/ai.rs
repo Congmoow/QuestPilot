@@ -929,15 +929,11 @@ fn is_question_line(line: &str) -> bool {
     let trimmed = line.trim_start();
     let lower = trimmed.to_ascii_lowercase();
     lower.starts_with('q')
-        || lower.starts_with("第")
-        || lower.starts_with("【")
-        || lower.starts_with("(")
-        || lower.starts_with("（")
-        || trimmed
-            .chars()
-            .next()
-            .map(|char| char.is_ascii_digit())
-            .unwrap_or(false)
+        || lower.starts_with('第')
+        || lower.starts_with('【')
+        || lower.starts_with('(')
+        || lower.starts_with('（')
+        || trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit())
 }
 
 fn default_model(value: &str) -> String {

@@ -82,7 +82,6 @@ pub fn count_fill_blanks(content: &str) -> usize {
 
 pub fn normalize_fill_answer(input: &str) -> String {
     input
-        .trim()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

@@ -1387,8 +1387,7 @@ impl WrongBookPort for SqliteStore {
 
             let prev_in_wrong_book = prev_row
                 .as_ref()
-                .map(|r| r.get::<i64, _>("in_wrong_book") == 1)
-                .unwrap_or(false);
+                .is_some_and(|r| r.get::<i64, _>("in_wrong_book") == 1);
             let prev_added_at = prev_row
                 .as_ref()
                 .map(|r| r.get::<String, _>("added_to_wrong_book_at"))
