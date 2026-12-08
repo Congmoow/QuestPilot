@@ -2,19 +2,23 @@ use std::sync::Arc;
 
 use qp_domain::{
     ApiConfig, AppError, ChangeEvent, ChatHistory, ChatHistoryInput, CreatePromptInput,
-    CreateQuestionBankInput, CreateQuestionInput, DashboardStats, DbHealthStatus, DedupResult,
-    DomainError, ErrorCode, ImportError, ImportResult, OperationLog, PracticeRecord,
+    CreateQuestionBankInput, CreateQuestionInput, DailyActivityPoint, DashboardStats,
+    DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode, FsrsForecastDay,
+    FsrsOptimizationResult, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportError,
+    ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeRecord,
     PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionRevision,
-    TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult, default_if_blank,
-    normalize_description, validate_bank_name, validate_messages, validate_non_blank,
-    validate_practice_counts, validate_theme,
+    SemanticDedupResult, SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem,
+    WrongBookPracticeResult, default_if_blank, normalize_description, optimize_fsrs_parameters,
+    validate_bank_name, validate_messages, validate_non_blank, validate_practice_counts,
+    validate_theme,
 };
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::ports::{
-    BankPort, ChatHistoryPort, DraftPort, MaintenancePort, PracticePort, PromptPort, QuestionPort,
-    SecretStore, SettingsPort, StatsPort, StoreBackend, WrongBookPort,
+    BankPort, ChatHistoryPort, DraftPort, KnowledgePort, MaintenancePort, PracticePort, PromptPort,
+    QuestionPort, ReviewPort, SecretStore, SemanticPort, SettingsPort, StatsPort, StoreBackend,
+    WrongBookPort,
 };
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -586,5 +590,166 @@ impl AppServices {
 
     pub async fn create_snapshot(&self, target_path: &str) -> Result<(), AppError> {
         Ok(MaintenancePort::create_snapshot(self.store.as_ref(), target_path).await?)
+    }
+
+    // ==================== M6: FSRS-5 复习队列、知识点掌握度、热力图与语义检索 ====================
+
+    pub async fn get_activity_heatmap(
+        &self,
+        days: Option<u32>,
+    ) -> Result<Vec<DailyActivityPoint>, AppError> {
+        Ok(StatsPort::get_activity_heatmap(self.store.as_ref(), days.unwrap_or(90)).await?)
+    }
+
+    pub async fn get_fsrs_parameters(&self) -> Result<FsrsParameters, AppError> {
+        let raw = SettingsPort::get_setting(self.store.as_ref(), "fsrs_parameters").await?;
+        let parsed = raw
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<FsrsParameters>(s).ok())
+            .unwrap_or_default();
+        Ok(parsed)
+    }
+
+    pub async fn get_due_review_queue(
+        &self,
+        bank_id: Option<i64>,
+        limit: Option<u32>,
+    ) -> Result<Vec<DueReviewItem>, AppError> {
+        Ok(ReviewPort::get_due_queue(self.store.as_ref(), bank_id, limit.unwrap_or(30)).await?)
+    }
+
+    pub async fn submit_review_rating(
+        &self,
+        question_id: i64,
+        rating: FsrsRating,
+    ) -> Result<FsrsReviewOutcome, AppError> {
+        let params = self.get_fsrs_parameters().await?;
+        Ok(
+            ReviewPort::submit_review_rating(self.store.as_ref(), question_id, rating, &params)
+                .await?,
+        )
+    }
+
+    pub async fn get_review_forecast(
+        &self,
+        bank_id: Option<i64>,
+        days: Option<u32>,
+    ) -> Result<Vec<FsrsForecastDay>, AppError> {
+        Ok(ReviewPort::get_forecast(self.store.as_ref(), bank_id, days.unwrap_or(14)).await?)
+    }
+
+    pub async fn optimize_fsrs_parameters(&self) -> Result<FsrsOptimizationResult, AppError> {
+        let current = self.get_fsrs_parameters().await?;
+        let samples = ReviewPort::list_optimization_samples(self.store.as_ref(), 2000).await?;
+        let result = optimize_fsrs_parameters(&samples, &current);
+        let next_params = FsrsParameters {
+            weights: result.weights.clone(),
+            desired_retention: current.desired_retention,
+            maximum_interval: current.maximum_interval,
+        };
+        if let Ok(json_str) = serde_json::to_string(&next_params) {
+            SettingsPort::set_setting(self.store.as_ref(), "fsrs_parameters", &json_str).await?;
+            let _ = SettingsPort::add_operation_log(
+                self.store.as_ref(),
+                "优化 FSRS 参数",
+                &format!(
+                    "样本数 {}，Loss {:.4} -> {:.4}",
+                    result.sample_count, result.initial_loss, result.optimized_loss
+                ),
+            )
+            .await;
+        }
+        Ok(result)
+    }
+
+    pub async fn list_knowledge_points(
+        &self,
+        bank_id: i64,
+    ) -> Result<Vec<KnowledgePoint>, AppError> {
+        Ok(KnowledgePort::list_knowledge_points(self.store.as_ref(), bank_id).await?)
+    }
+
+    pub async fn create_knowledge_point(
+        &self,
+        bank_id: i64,
+        name: String,
+        parent_id: Option<i64>,
+    ) -> Result<KnowledgePoint, AppError> {
+        let clean = validate_non_blank(&name, ErrorCode::ValidationFailed, "知识点名称不能为空")?;
+        Ok(
+            KnowledgePort::create_knowledge_point(self.store.as_ref(), bank_id, &clean, parent_id)
+                .await?,
+        )
+    }
+
+    pub async fn delete_knowledge_point(&self, id: i64) -> Result<(), AppError> {
+        Ok(KnowledgePort::delete_knowledge_point(self.store.as_ref(), id).await?)
+    }
+
+    pub async fn link_question_knowledge_points(
+        &self,
+        question_id: i64,
+        kp_ids: Vec<i64>,
+    ) -> Result<(), AppError> {
+        Ok(
+            KnowledgePort::link_question_knowledge_points(
+                self.store.as_ref(),
+                question_id,
+                &kp_ids,
+            )
+            .await?,
+        )
+    }
+
+    pub async fn get_knowledge_mastery(
+        &self,
+        bank_id: Option<i64>,
+    ) -> Result<Vec<KnowledgeMastery>, AppError> {
+        Ok(KnowledgePort::get_knowledge_mastery(self.store.as_ref(), bank_id).await?)
+    }
+
+    pub async fn find_semantic_duplicates(
+        &self,
+        bank_id: i64,
+        threshold: Option<f64>,
+    ) -> Result<SemanticDedupResult, AppError> {
+        Ok(SemanticPort::find_semantic_duplicates(
+            self.store.as_ref(),
+            bank_id,
+            threshold.unwrap_or(0.78),
+        )
+        .await?)
+    }
+
+    pub async fn find_similar_questions(
+        &self,
+        question_id: i64,
+        limit: Option<u32>,
+    ) -> Result<Vec<SimilarQuestion>, AppError> {
+        Ok(SemanticPort::find_similar_questions(
+            self.store.as_ref(),
+            question_id,
+            limit.unwrap_or(5),
+        )
+        .await?)
+    }
+
+    pub async fn search_questions_semantic(
+        &self,
+        bank_id: Option<i64>,
+        query: String,
+        limit: Option<u32>,
+    ) -> Result<Vec<SimilarQuestion>, AppError> {
+        let clean = query.trim();
+        if clean.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(SemanticPort::search_questions_semantic(
+            self.store.as_ref(),
+            bank_id,
+            clean,
+            limit.unwrap_or(10),
+        )
+        .await?)
     }
 }

@@ -4,14 +4,24 @@ import type {
   AppError,
   ChangeEvent,
   CreatePromptInput,
+  DailyActivityPoint,
   DbChangedBatch,
   DbHealthStatus,
   DedupResult as BindingDedupResult,
+  DueReviewItem as BindingDueReviewItem,
   DuplicateGroup as BindingDuplicateGroup,
   ErrorCode,
+  FsrsForecastDay,
+  FsrsOptimizationResult,
+  FsrsRating,
+  FsrsReviewOutcome,
+  IngestParseResult,
+  KnowledgeMastery,
+  KnowledgePoint,
   LegacyDatabaseCandidate as BindingLegacyDatabaseCandidate,
   LegacyDatabaseReplaceResult as BindingLegacyDatabaseReplaceResult,
   LegacyDatabaseStatus as BindingLegacyDatabaseStatus,
+  McpServerStatus,
   OperationLog as BindingOperationLog,
   PracticeRecord as BindingPracticeRecord,
   PracticeRecordInput as BindingPracticeRecordInput,
@@ -21,8 +31,16 @@ import type {
   QuestionRevision,
   ReviewCardState,
   ReviewState,
+  SemanticDedupResult,
+  SemanticDuplicateGroup,
+  SimilarQuestion as BindingSimilarQuestion,
   SnapshotResult,
   SuccessResult,
+  TypesetAnswerMode,
+  TypesetExportFormat,
+  TypesetExportOptions,
+  TypesetPreview,
+  TypesetTemplate,
   WrongBookCount,
   WrongBookPracticeResult as BindingWrongBookPracticeResult,
 } from '@questpilot/bindings';
@@ -40,18 +58,48 @@ export type {
   AppError,
   ChangeEvent,
   CreatePromptInput,
+  DailyActivityPoint,
   DbChangedBatch,
   DbHealthStatus,
   ErrorCode,
+  FsrsForecastDay,
+  FsrsOptimizationResult,
+  FsrsRating,
+  FsrsReviewOutcome,
+  IngestParseResult,
+  KnowledgeMastery,
+  KnowledgePoint,
+  McpServerStatus,
   QuestionKind,
   QuestionRecord,
   QuestionRevision,
   ReviewCardState,
   ReviewState,
+  SemanticDedupResult,
+  SemanticDuplicateGroup,
   SnapshotResult,
   SuccessResult,
+  TypesetAnswerMode,
+  TypesetExportFormat,
+  TypesetExportOptions,
+  TypesetPreview,
+  TypesetTemplate,
   WrongBookCount,
 };
+
+export interface DueReviewItem {
+  question: Question;
+  reviewState: ReviewState;
+  retrievability: number | null;
+}
+
+export interface SimilarQuestion {
+  question: Question;
+  similarity: number | null;
+}
+
+export type _BindingDueReviewCompat = BindingDueReviewItem;
+export type _BindingSimilarCompat = BindingSimilarQuestion;
 
 export type LocaleCode = 'zh-CN' | 'en';
 export type QuestionType = z.infer<typeof QuestionTypeSchema>;

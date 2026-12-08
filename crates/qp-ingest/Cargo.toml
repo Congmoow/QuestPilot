@@ -1,0 +1,21 @@
+[package]
+name = "qp-ingest"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+blake3.workspace = true
+crc32fast.workspace = true
+flate2.workspace = true
+qp-domain = { path = "../qp-domain" }
+quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

@@ -3102,6 +3102,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "qp-embed"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "blake3",
+ "qp-domain",
+]
+
+[[package]]
+name = "qp-ingest"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "blake3",
+ "crc32fast",
+ "flate2",
+ "qp-domain",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "specta",
+ "sqlx",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "qp-mcp"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "qp-app",
+ "qp-domain",
+ "qp-store",
+ "serde",
+ "serde_json",
+ "specta",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "qp-store"
 version = "2.0.0-alpha.1"
 dependencies = [
@@ -3109,6 +3149,7 @@ dependencies = [
  "keyring",
  "qp-app",
  "qp-domain",
+ "qp-embed",
  "serde",
  "serde_json",
  "specta",
@@ -3116,6 +3157,16 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "qp-typeset"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "qp-domain",
+ "serde",
+ "serde_json",
+ "specta",
 ]
 
 [[package]]
@@ -3127,7 +3178,10 @@ dependencies = [
  "png 0.17.16",
  "qp-app",
  "qp-domain",
+ "qp-ingest",
+ "qp-mcp",
  "qp-store",
+ "qp-typeset",
  "reqwest",
  "serde",
  "serde_json",
@@ -3143,7 +3197,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "winapi",
+ "windows",
 ]
 
 [[package]]

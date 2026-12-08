@@ -1,0 +1,19 @@
+[package]
+name = "qp-mcp"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+qp-app = { path = "../qp-app" }
+qp-domain = { path = "../qp-domain" }
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+qp-store = { path = "../qp-store" }

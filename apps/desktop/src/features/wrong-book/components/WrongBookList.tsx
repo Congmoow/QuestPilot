@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Loader2, Play, Trash2 } from 'lucide-react';
+import { Brain, Eye, EyeOff, Loader2, Play, Trash2 } from 'lucide-react';
 import CodeAwareText from '../../../components/CodeAwareText';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import { cn } from '../../../lib/utils';
@@ -22,6 +22,7 @@ import {
 import type { WrongBookState } from '../hooks/useWrongBook';
 import { TYPE_LABELS } from '../utils/labels';
 import CuotiIcon from './CuotiIcon';
+import FsrsReviewDialog from './FsrsReviewDialog';
 
 type WrongBookListProps = Pick<
   WrongBookState,
@@ -79,6 +80,7 @@ const WrongBookList = ({
 }: WrongBookListProps) => {
   const [revealedIds, setRevealedIds] = useState<Record<number, boolean>>({});
   const [revealAll, setRevealAll] = useState(false);
+  const [fsrsOpen, setFsrsOpen] = useState(false);
 
   const toggleReveal = (id: number) => {
     setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -136,6 +138,14 @@ const WrongBookList = ({
               loading={loading}
             >
               随机练错题
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              icon={Brain}
+              onClick={() => setFsrsOpen(true)}
+              disabled={loading}
+            >
+              FSRS 间隔复习
             </ActionButton>
             <ActionButton
               variant="secondary"
@@ -339,6 +349,12 @@ const WrongBookList = ({
         confirmText="清空"
         type="danger"
         loading={loading}
+      />
+
+      <FsrsReviewDialog
+        open={fsrsOpen}
+        onClose={() => setFsrsOpen(false)}
+        bankId={selectedBankId}
       />
     </div>
   );

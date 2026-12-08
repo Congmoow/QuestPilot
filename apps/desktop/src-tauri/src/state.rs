@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use qp_app::{AppServices, SecretStore};
 use qp_domain::{AppError, DbChangedBatch};
+use qp_mcp::{LocalMcpManager, McpServerStatus, ServicesProvider};
 use qp_store::{
     KeyringSecretStore, LegacyDatabaseReplaceResult, SqliteStore,
     replace_target_with_legacy_candidate,
@@ -16,10 +17,11 @@ const CHANGE_BROADCAST_CAPACITY: usize = 256;
 /// 全局 Tauri 应用状态：启动时初始化一次 `SqlitePool`，通过 `tauri::State` 共享给所有异步命令。
 pub struct AppState {
     db_path: PathBuf,
-    store: RwLock<Arc<SqliteStore>>,
+    store: Arc<RwLock<Arc<SqliteStore>>>,
     secrets: Arc<dyn SecretStore>,
     change_tx: broadcast::Sender<DbChangedBatch>,
     paths: AuthorizedPathRegistry,
+    mcp: LocalMcpManager,
 }
 
 impl AppState {
@@ -44,16 +46,46 @@ impl AppState {
             .join("backups");
         Ok(Self {
             db_path,
-            store: RwLock::new(Arc::new(store)),
+            store: Arc::new(RwLock::new(Arc::new(store))),
             secrets: Arc::new(KeyringSecretStore),
             change_tx,
             paths: AuthorizedPathRegistry::new(snapshot_dir),
+            mcp: LocalMcpManager::new(),
         })
     }
 
     pub async fn services(&self) -> AppServices {
         let store = self.store.read().await.clone();
         AppServices::new(store, self.secrets.clone())
+    }
+
+    pub async fn mcp_status(&self) -> McpServerStatus {
+        self.mcp.status().await
+    }
+
+    pub async fn mcp_start(&self, port: Option<u16>) -> Result<McpServerStatus, AppError> {
+        let store_ref = self.store.clone();
+        let secrets_ref = self.secrets.clone();
+        let provider: ServicesProvider = Arc::new(move || {
+            let store_lock = store_ref.clone();
+            let secrets = secrets_ref.clone();
+            Box::pin(async move {
+                let store = store_lock.read().await.clone();
+                AppServices::new(store, secrets)
+            })
+        });
+        self.mcp
+            .start(port, provider)
+            .await
+            .map_err(AppError::config)
+    }
+
+    pub async fn mcp_stop(&self) -> McpServerStatus {
+        self.mcp.stop().await
+    }
+
+    pub async fn mcp_rotate_token(&self) -> McpServerStatus {
+        self.mcp.rotate_token().await
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<DbChangedBatch> {

@@ -79,6 +79,28 @@ export const commands = {
 	tomlParseFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<TomlParseResult>("toml_parse_file", { filePath }, options),
 	readTextFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_text_file", { filePath }, options),
 	getFileIcon: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("get_file_icon", { filePath }, options),
+	reviewGetDueQueue: (bankId: number | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<DueReviewItem[]>("review_get_due_queue", { bankId, limit }, options),
+	reviewSubmitRating: (questionId: number, rating: FsrsRating, options?: InvokeOptions) => __TAURI_INVOKE<FsrsReviewOutcome>("review_submit_rating", { questionId, rating }, options),
+	reviewGetForecast: (bankId: number | null, days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<FsrsForecastDay[]>("review_get_forecast", { bankId, days }, options),
+	reviewOptimizeParameters: (options?: InvokeOptions) => __TAURI_INVOKE<FsrsOptimizationResult>("review_optimize_parameters", undefined, options),
+	statsGetActivityHeatmap: (days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<DailyActivityPoint[]>("stats_get_activity_heatmap", { days }, options),
+	knowledgePointList: (bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgePoint[]>("knowledge_point_list", { bankId }, options),
+	knowledgePointCreate: (bankId: number, name: string, parentId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgePoint>("knowledge_point_create", { bankId, name, parentId }, options),
+	knowledgePointDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("knowledge_point_delete", { id }, options),
+	knowledgePointLinkQuestion: (questionId: number, kpIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("knowledge_point_link_question", { questionId, kpIds }, options),
+	knowledgePointGetMastery: (bankId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgeMastery[]>("knowledge_point_get_mastery", { bankId }, options),
+	questionFindSemanticDuplicates: (bankId: number, threshold: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SemanticDedupResult>("question_find_semantic_duplicates", { bankId, threshold }, options),
+	questionFindSimilar: (questionId: number, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SimilarQuestion[]>("question_find_similar", { questionId, limit }, options),
+	questionSearchSemantic: (bankId: number | null, query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SimilarQuestion[]>("question_search_semantic", { bankId, query, limit }, options),
+	typesetPreviewBank: (options: TypesetExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<TypesetPreview>("typeset_preview_bank", { options }, _options),
+	typesetExportBank: (options: TypesetExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<FileSaveResult>("typeset_export_bank", { options }, _options),
+	ingestSelectFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("ingest_select_file", undefined, options),
+	ingestParseFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<IngestParseResult>("ingest_parse_file", { filePath }, options),
+	ankiExportApkg: (bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<FileSaveResult>("anki_export_apkg", { bankId }, options),
+	mcpGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_get_status", undefined, options),
+	mcpStart: (port: number | null, options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_start", { port }, options),
+	mcpStop: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_stop", undefined, options),
+	mcpRotateToken: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_rotate_token", undefined, options),
 };
 
 /** Events */
@@ -170,6 +192,13 @@ export type CsvParseResult = {
 	totalRows: number,
 };
 
+/**  看板学习日历热力图单日活动计数。 */
+export type DailyActivityPoint = {
+	date: string,
+	attemptCount: number,
+	correctCount: number,
+};
+
 export type DashboardStats = {
 	totalQuestions: number,
 	todayQuestions: number,
@@ -198,6 +227,13 @@ export type DedupResult = {
 	totalDuplicateCount: number,
 };
 
+/**  FSRS 到期待复习条目（题目 + 当前复习状态）。 */
+export type DueReviewItem = {
+	question: Question,
+	reviewState: ReviewState,
+	retrievability: number | null,
+};
+
 export type DuplicateGroup = {
 	keepId: number,
 	duplicateIds: number[],
@@ -219,6 +255,28 @@ export type FillBlankSpec = {
 	acceptableAnswers: string[],
 };
 
+/**  FSRS 未来复习压力预测单日条目。 */
+export type FsrsForecastDay = {
+	date: string,
+	dueCount: number,
+};
+
+export type FsrsOptimizationResult = {
+	weights: (number | null)[],
+	sampleCount: number,
+	initialLoss: number | null,
+	optimizedLoss: number | null,
+};
+
+/**  FSRS 四档主观/客观记忆评分（1=Again, 2=Hard, 3=Good, 4=Easy） */
+export type FsrsRating = "again" | "hard" | "good" | "easy";
+
+export type FsrsReviewOutcome = {
+	state: ReviewState,
+	intervalDays: number | null,
+	retrievability: number | null,
+};
+
 export type ImportError = {
 	index: number,
 	message: string,
@@ -228,6 +286,32 @@ export type ImportResult = {
 	success: number,
 	failed: number,
 	errors: ImportError[],
+};
+
+export type IngestParseResult = {
+	sourceFormat: string,
+	questions: CreateQuestionInput[],
+	errors: string[],
+};
+
+/**  知识点掌握度视图（供雷达图与薄弱点专练使用）。 */
+export type KnowledgeMastery = {
+	kpId: number,
+	bankId: number,
+	name: string,
+	pMastered: number | null,
+	evidenceCount: number,
+	questionCount: number,
+	updatedAt: string,
+};
+
+/**  知识点树节点。 */
+export type KnowledgePoint = {
+	id: number,
+	bankId: number,
+	parentId: number | null,
+	name: string,
+	createdAt: string,
 };
 
 export type LegacyDatabaseCandidate = {
@@ -250,6 +334,14 @@ export type LegacyDatabaseStatus = {
 	targetHasUserData: boolean,
 	candidates: LegacyDatabaseCandidate[],
 	recommendedAction: string,
+};
+
+export type McpServerStatus = {
+	running: boolean,
+	port: number,
+	endpoint: string,
+	token: string,
+	requestCount: number,
 };
 
 export type OperationLog = {
@@ -372,7 +464,7 @@ export type QuestionRevision = {
 
 export type ReviewCardState = "new" | "learning" | "review" | "relearning";
 
-/**  FSRS 兼容的题目复习状态（M6 接入 `fsrs` crate 优化器与精确调度，M2 已建立完整状态字段）。 */
+/**  FSRS 兼容的题目复习状态。 */
 export type ReviewState = {
 	questionId: number,
 	stability: number | null,
@@ -383,6 +475,27 @@ export type ReviewState = {
 	state: ReviewCardState,
 	dueAt: string,
 	lastReviewAt: string | null,
+};
+
+export type SemanticDedupResult = {
+	groups: SemanticDuplicateGroup[],
+	totalDuplicateCount: number,
+	threshold: number | null,
+};
+
+/**  语义相似重复题分组。 */
+export type SemanticDuplicateGroup = {
+	keepId: number,
+	duplicateIds: number[],
+	sampleContent: string,
+	avgSimilarity: number | null,
+	count: number,
+};
+
+/**  相似题目检索结果（RAG / 举一反三）。 */
+export type SimilarQuestion = {
+	question: Question,
+	similarity: number | null,
 };
 
 export type SnapshotResult = {
@@ -417,6 +530,29 @@ export type TypeDistribution = {
 	type: string,
 	count: number,
 };
+
+export type TypesetAnswerMode = "questionsOnly" | "withAnswers" | "inlineRedAnalysis";
+
+export type TypesetExportFormat = "pdf" | "typst" | "html";
+
+export type TypesetExportOptions = {
+	bankId: number,
+	title: string | null,
+	subtitle: string | null,
+	template: TypesetTemplate,
+	answerMode: TypesetAnswerMode,
+	showSealingLine: boolean,
+	format: TypesetExportFormat | null,
+	questionIds: number[] | null,
+};
+
+export type TypesetPreview = {
+	typstSource: string,
+	htmlDocument: string,
+	questionCount: number,
+};
+
+export type TypesetTemplate = "a4Standard" | "b4TwoColumn" | "wrongBookSheet";
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 

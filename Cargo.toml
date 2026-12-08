@@ -4,6 +4,10 @@ members = [
   "apps/desktop/src-tauri",
   "crates/qp-domain",
   "crates/qp-app",
+  "crates/qp-embed",
+  "crates/qp-typeset",
+  "crates/qp-ingest",
+  "crates/qp-mcp",
   "crates/qp-store",
 ]
 
@@ -16,9 +20,13 @@ license = "MIT"
 [workspace.dependencies]
 async-trait = "0.1"
 blake3 = "1.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crc32fast = "1.5"
 csv = "1"
+flate2 = "1.1"
 keyring = { version = "3", features = ["windows-native"] }
 proptest = "1"
+quick-xml = "0.42"
 reqwest = { version = "0.13", features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,8 +39,10 @@ tauri-plugin-dialog = "2"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
+uuid = { version = "1", features = ["v4"] }
+windows = "0.62"

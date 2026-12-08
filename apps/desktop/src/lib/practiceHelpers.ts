@@ -1,5 +1,6 @@
 import type { Question } from '../api';
 import { getEffectiveBlankCount } from './fillBlank';
+import { areMathExpressionsEquivalentSync } from './mathGrading';
 import type { PracticeAnswerValue, PracticeQuestion } from '../types/viewModels';
 
 export const shuffleArray = <T>(array: T[]): T[] => {
@@ -58,12 +59,16 @@ export const isFillAnswerCorrect = (
   userValue: PracticeAnswerValue | undefined,
 ): boolean => {
   const blankCount = getEffectiveBlankCount(question?.content, question?.answer);
-  const correctArr = normalizeFillAnswer(question?.answer, blankCount).map(normalizeComparableText);
-  const userArr = normalizeFillAnswer(userValue, blankCount).map(normalizeComparableText);
+  const rawCorrect = normalizeFillAnswer(question?.answer, blankCount);
+  const rawUser = normalizeFillAnswer(userValue, blankCount);
   if (blankCount <= 0) return false;
   for (let i = 0; i < blankCount; i++) {
-    if (!correctArr[i] && !userArr[i]) continue;
-    if (correctArr[i] !== userArr[i]) return false;
+    const expected = normalizeComparableText(rawCorrect[i]);
+    const actual = normalizeComparableText(rawUser[i]);
+    if (!expected && !actual) continue;
+    if (expected === actual) continue;
+    if (areMathExpressionsEquivalentSync(rawCorrect[i], rawUser[i])) continue;
+    return false;
   }
   return true;
 };

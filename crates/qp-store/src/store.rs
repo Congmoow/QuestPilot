@@ -1,17 +1,25 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use qp_app::{
-    BankPort, ChatHistoryPort, DraftPort, MaintenancePort, PracticePort, PromptPort, QuestionPort,
-    SettingsPort, StatsPort, WrongBookPort,
+    BankPort, ChatHistoryPort, DraftPort, KnowledgePort, MaintenancePort, PracticePort, PromptPort,
+    QuestionPort, ReviewPort, SemanticPort, SettingsPort, StatsPort, WrongBookPort,
 };
 use qp_domain::{
-    ChangeEvent, ChatHistory, CreateQuestionInput, DashboardStats, DbChangedBatch, DbHealthStatus,
-    DedupResult, DomainError, ErrorCode, ImportError, ImportResult, OperationLog, PracticeRecord,
+    ChangeEvent, ChatHistory, CreateQuestionInput, DailyActivityPoint, DashboardStats,
+    DbChangedBatch, DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode,
+    FsrsForecastDay, FsrsOptimizationSample, FsrsParameters, FsrsRating, FsrsReviewOutcome,
+    ImportError, ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeRecord,
     PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionKind,
-    QuestionRevision, ReviewCardState, ReviewState, TypeDistribution, WrongBookCount,
-    WrongBookItem, WrongBookPracticeResult, apply_practice_outcome, compute_content_hash,
-    group_duplicates,
+    QuestionRevision, ReviewCardState, ReviewState, SemanticDedupResult, SimilarQuestion,
+    TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
+    add_days_to_sqlite_utc, apply_practice_outcome, compute_content_hash, elapsed_days_between_utc,
+    fsrs_retrievability, group_duplicates, schedule_fsrs_review, update_bkt_mastery,
+};
+use qp_embed::{
+    EmbeddingItem, EmbeddingProvider, LocalNgramEmbedder, decode_vector_blob, encode_vector_blob,
+    find_semantic_duplicates as cluster_semantic_duplicates, rank_similar_ids,
 };
 use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};
@@ -228,6 +236,52 @@ async fn touch_bank_tx(
         .await
         .map_err(|e| DomainError::Database(format!("更新题库时间失败: {e}")))?;
     Ok(())
+}
+
+async fn update_bkt_for_question_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    question_id: i64,
+    is_correct: bool,
+    now: &str,
+) -> Result<Vec<ChangeEvent>, DomainError> {
+    let kp_rows = sqlx::query(
+        "SELECT qkp.kp_id, COALESCE(ms.p_mastered, 0.2) AS p_mastered,
+                COALESCE(ms.evidence_count, 0) AS evidence_count
+         FROM question_knowledge_points qkp
+         LEFT JOIN mastery_states ms ON ms.kp_id = qkp.kp_id
+         WHERE qkp.question_id = ?1",
+    )
+    .bind(question_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("读取关联知识点掌握度失败: {e}")))?;
+
+    let mut changes = Vec::with_capacity(kp_rows.len());
+    for row in kp_rows {
+        let kp_id: i64 = row.get("kp_id");
+        let prev_mastered: f64 = row.get("p_mastered");
+        let prev_evidence: i64 = row.get("evidence_count");
+        let next_mastered = update_bkt_mastery(prev_mastered, is_correct);
+
+        sqlx::query(
+            "INSERT INTO mastery_states (kp_id, p_mastered, evidence_count, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(kp_id) DO UPDATE SET
+               p_mastered = excluded.p_mastered,
+               evidence_count = excluded.evidence_count,
+               updated_at = excluded.updated_at",
+        )
+        .bind(kp_id)
+        .bind(next_mastered)
+        .bind(prev_evidence + 1)
+        .bind(now)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新知识点掌握度失败: {e}")))?;
+
+        changes.push(record_change_tx(tx, "mastery_states", kp_id, "update").await?);
+    }
+    Ok(changes)
 }
 
 // ── BankPort ─────────────────────────────────────────────────────────────────
@@ -639,60 +693,132 @@ impl QuestionPort for SqliteStore {
                 (rows, total)
             }
             (false, None) => {
-                let like_kw = format!("%{kw}%");
-                let rows = sqlx::query(
-                    "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
-                     FROM questions
-                     WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2
-                     ORDER BY created_at DESC, id DESC
-                     LIMIT ?3 OFFSET ?4",
-                )
-                .bind(bank_id)
-                .bind(&like_kw)
-                .bind(safe_limit)
-                .bind(safe_offset)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| DomainError::Database(format!("搜索题目失败: {e}")))?;
+                if kw.chars().count() >= 3 {
+                    let fts_query = format!("\"{}\"", kw.replace('"', "\"\""));
+                    let rows = sqlx::query(
+                        "SELECT q.id, q.bank_id, q.kind, q.stem_md, q.payload, q.analysis_md, q.created_at, q.updated_at
+                         FROM questions q
+                         INNER JOIN questions_fts f ON q.id = f.rowid
+                         WHERE q.bank_id = ?1 AND q.deleted_at IS NULL AND questions_fts MATCH ?2
+                         ORDER BY bm25(questions_fts), q.created_at DESC, q.id DESC
+                         LIMIT ?3 OFFSET ?4",
+                    )
+                    .bind(bank_id)
+                    .bind(&fts_query)
+                    .bind(safe_limit)
+                    .bind(safe_offset)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("FTS5 搜索题目失败: {e}")))?;
 
-                let total: i64 = sqlx::query_scalar(
-                    "SELECT COUNT(*) FROM questions WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2",
-                )
-                .bind(bank_id)
-                .bind(&like_kw)
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|e| DomainError::Database(format!("统计搜索结果失败: {e}")))?;
-                (rows, total)
+                    let total: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*)
+                         FROM questions q
+                         INNER JOIN questions_fts f ON q.id = f.rowid
+                         WHERE q.bank_id = ?1 AND q.deleted_at IS NULL AND questions_fts MATCH ?2",
+                    )
+                    .bind(bank_id)
+                    .bind(&fts_query)
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("统计 FTS5 搜索结果失败: {e}")))?;
+                    (rows, total)
+                } else {
+                    let like_kw = format!("%{kw}%");
+                    let rows = sqlx::query(
+                        "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                         FROM questions
+                         WHERE bank_id = ?1 AND deleted_at IS NULL
+                           AND (stem_md LIKE ?2 OR COALESCE(analysis_md, '') LIKE ?2)
+                         ORDER BY created_at DESC, id DESC
+                         LIMIT ?3 OFFSET ?4",
+                    )
+                    .bind(bank_id)
+                    .bind(&like_kw)
+                    .bind(safe_limit)
+                    .bind(safe_offset)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("搜索题目失败: {e}")))?;
+
+                    let total: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM questions
+                         WHERE bank_id = ?1 AND deleted_at IS NULL
+                           AND (stem_md LIKE ?2 OR COALESCE(analysis_md, '') LIKE ?2)",
+                    )
+                    .bind(bank_id)
+                    .bind(&like_kw)
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("统计搜索结果失败: {e}")))?;
+                    (rows, total)
+                }
             }
             (false, Some(kind)) => {
-                let like_kw = format!("%{kw}%");
-                let rows = sqlx::query(
-                    "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
-                     FROM questions
-                     WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2 AND kind = ?3
-                     ORDER BY created_at DESC, id DESC
-                     LIMIT ?4 OFFSET ?5",
-                )
-                .bind(bank_id)
-                .bind(&like_kw)
-                .bind(kind)
-                .bind(safe_limit)
-                .bind(safe_offset)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| DomainError::Database(format!("按题型搜索题目失败: {e}")))?;
+                if kw.chars().count() >= 3 {
+                    let fts_query = format!("\"{}\"", kw.replace('"', "\"\""));
+                    let rows = sqlx::query(
+                        "SELECT q.id, q.bank_id, q.kind, q.stem_md, q.payload, q.analysis_md, q.created_at, q.updated_at
+                         FROM questions q
+                         INNER JOIN questions_fts f ON q.id = f.rowid
+                         WHERE q.bank_id = ?1 AND q.deleted_at IS NULL AND q.kind = ?2 AND questions_fts MATCH ?3
+                         ORDER BY bm25(questions_fts), q.created_at DESC, q.id DESC
+                         LIMIT ?4 OFFSET ?5",
+                    )
+                    .bind(bank_id)
+                    .bind(kind)
+                    .bind(&fts_query)
+                    .bind(safe_limit)
+                    .bind(safe_offset)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("按题型 FTS5 搜索题目失败: {e}")))?;
 
-                let total: i64 = sqlx::query_scalar(
-                    "SELECT COUNT(*) FROM questions WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2 AND kind = ?3",
-                )
-                .bind(bank_id)
-                .bind(&like_kw)
-                .bind(kind)
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|e| DomainError::Database(format!("统计搜索结果失败: {e}")))?;
-                (rows, total)
+                    let total: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*)
+                         FROM questions q
+                         INNER JOIN questions_fts f ON q.id = f.rowid
+                         WHERE q.bank_id = ?1 AND q.deleted_at IS NULL AND q.kind = ?2 AND questions_fts MATCH ?3",
+                    )
+                    .bind(bank_id)
+                    .bind(kind)
+                    .bind(&fts_query)
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("统计 FTS5 搜索结果失败: {e}")))?;
+                    (rows, total)
+                } else {
+                    let like_kw = format!("%{kw}%");
+                    let rows = sqlx::query(
+                        "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                         FROM questions
+                         WHERE bank_id = ?1 AND deleted_at IS NULL
+                           AND (stem_md LIKE ?2 OR COALESCE(analysis_md, '') LIKE ?2) AND kind = ?3
+                         ORDER BY created_at DESC, id DESC
+                         LIMIT ?4 OFFSET ?5",
+                    )
+                    .bind(bank_id)
+                    .bind(&like_kw)
+                    .bind(kind)
+                    .bind(safe_limit)
+                    .bind(safe_offset)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("按题型搜索题目失败: {e}")))?;
+
+                    let total: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM questions
+                         WHERE bank_id = ?1 AND deleted_at IS NULL
+                           AND (stem_md LIKE ?2 OR COALESCE(analysis_md, '') LIKE ?2) AND kind = ?3",
+                    )
+                    .bind(bank_id)
+                    .bind(&like_kw)
+                    .bind(kind)
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(|e| DomainError::Database(format!("统计搜索结果失败: {e}")))?;
+                    (rows, total)
+                }
             }
         };
 
@@ -1465,6 +1591,10 @@ impl WrongBookPort for SqliteStore {
             changes.push(
                 record_change_tx(&mut tx, "review_states", result.question_id, "update").await?,
             );
+            let bkt_changes =
+                update_bkt_for_question_tx(&mut tx, result.question_id, result.is_correct, &now)
+                    .await?;
+            changes.extend(bkt_changes);
         }
 
         tx.commit()
@@ -1612,6 +1742,69 @@ impl StatsPort for SqliteStore {
                 r#type: r.get("qtype"),
                 count: r.get("count"),
             })
+            .collect())
+    }
+
+    async fn get_activity_heatmap(
+        &self,
+        days: u32,
+    ) -> Result<Vec<DailyActivityPoint>, DomainError> {
+        let safe_days = i64::from(days.clamp(7, 365));
+        let modifier = format!("-{safe_days} days");
+
+        let attempt_rows = sqlx::query(
+            "SELECT substr(answered_at, 1, 10) AS day,
+                    COUNT(*) AS attempt_count,
+                    SUM(CASE WHEN grade = 'correct' THEN 1 ELSE 0 END) AS correct_count
+             FROM attempts
+             WHERE answered_at >= datetime('now', ?1)
+             GROUP BY substr(answered_at, 1, 10)
+             ORDER BY day ASC",
+        )
+        .bind(&modifier)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询作答活动热力图失败: {e}")))?;
+
+        let mut daily: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+        for row in attempt_rows {
+            let day: String = row.get("day");
+            let attempt_count: i64 = row.get("attempt_count");
+            let correct_count: i64 = row.get::<Option<i64>, _>("correct_count").unwrap_or(0);
+            daily.insert(day, (attempt_count, correct_count));
+        }
+
+        // 兼容 v1.9 迁移来的历史练习会话：若某天无 attempts 明细，则用 practice_sessions 兜底
+        let session_rows = sqlx::query(
+            "SELECT substr(finished_at, 1, 10) AS day,
+                    SUM(total) AS total_count,
+                    SUM(correct) AS correct_count
+             FROM practice_sessions
+             WHERE finished_at >= datetime('now', ?1)
+             GROUP BY substr(finished_at, 1, 10)
+             ORDER BY day ASC",
+        )
+        .bind(&modifier)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询练习会话热力图失败: {e}")))?;
+
+        for row in session_rows {
+            let day: String = row.get("day");
+            let total_count: i64 = row.get::<Option<i64>, _>("total_count").unwrap_or(0);
+            let correct_count: i64 = row.get::<Option<i64>, _>("correct_count").unwrap_or(0);
+            daily.entry(day).or_insert((total_count, correct_count));
+        }
+
+        Ok(daily
+            .into_iter()
+            .map(
+                |(date, (attempt_count, correct_count))| DailyActivityPoint {
+                    date,
+                    attempt_count,
+                    correct_count,
+                },
+            )
             .collect())
     }
 }
@@ -1972,5 +2165,775 @@ impl MaintenancePort for SqliteStore {
 
     async fn create_snapshot(&self, target_path: &str) -> Result<(), DomainError> {
         vacuum_snapshot(&self.pool, Path::new(target_path)).await
+    }
+}
+
+// ── ReviewPort（M6 FSRS-5 间隔复习调度与预测） ─────────────────────────────────
+
+#[async_trait]
+impl ReviewPort for SqliteStore {
+    async fn get_due_queue(
+        &self,
+        bank_id: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<DueReviewItem>, DomainError> {
+        let safe_limit = i64::from(limit.clamp(1, 500));
+        let now: String = sqlx::query_scalar("SELECT datetime('now')")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT rs.question_id, rs.stability, rs.difficulty, rs.lapses, rs.reps,
+                        rs.consecutive_correct, rs.state, rs.due_at, rs.last_review_at,
+                        q.id, q.bank_id, q.kind, q.stem_md, q.payload, q.analysis_md,
+                        q.created_at, q.updated_at
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.bank_id = ?1 AND (rs.due_at <= ?2 OR rs.in_wrong_book = 1)
+                 ORDER BY rs.due_at ASC, rs.lapses DESC, rs.question_id ASC
+                 LIMIT ?3",
+            )
+            .bind(bid)
+            .bind(&now)
+            .bind(safe_limit)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT rs.question_id, rs.stability, rs.difficulty, rs.lapses, rs.reps,
+                        rs.consecutive_correct, rs.state, rs.due_at, rs.last_review_at,
+                        q.id, q.bank_id, q.kind, q.stem_md, q.payload, q.analysis_md,
+                        q.created_at, q.updated_at
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.due_at <= ?1 OR rs.in_wrong_book = 1
+                 ORDER BY rs.due_at ASC, rs.lapses DESC, rs.question_id ASC
+                 LIMIT ?2",
+            )
+            .bind(&now)
+            .bind(safe_limit)
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("查询待复习队列失败: {e}")))?;
+
+        let mut items = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let question = map_question_row(row)?;
+            let last_review_at: Option<String> = row.get("last_review_at");
+            let stability: f64 = row.get("stability");
+            let review_state = ReviewState {
+                question_id: row.get("question_id"),
+                stability,
+                difficulty: row.get("difficulty"),
+                lapses: row.get("lapses"),
+                reps: row.get("reps"),
+                consecutive_correct: row.get("consecutive_correct"),
+                state: parse_card_state(&row.get::<String, _>("state")),
+                due_at: row.get("due_at"),
+                last_review_at: last_review_at.clone(),
+            };
+            let elapsed = last_review_at
+                .as_deref()
+                .map_or(0.0, |last| elapsed_days_between_utc(last, &now));
+            let retrievability = fsrs_retrievability(elapsed, stability);
+            items.push(DueReviewItem {
+                question,
+                review_state,
+                retrievability,
+            });
+        }
+        Ok(items)
+    }
+
+    async fn submit_review_rating(
+        &self,
+        question_id: i64,
+        rating: FsrsRating,
+        params: &FsrsParameters,
+    ) -> Result<FsrsReviewOutcome, DomainError> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| DomainError::Database(format!("开启 FSRS 复习评分事务失败: {e}")))?;
+
+        let bank_id: Option<i64> = sqlx::query_scalar(
+            "SELECT bank_id FROM questions WHERE id = ?1 AND deleted_at IS NULL",
+        )
+        .bind(question_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("校验复习题目失败: {e}")))?;
+
+        let Some(bank_id) = bank_id else {
+            return Err(DomainError::not_found(
+                ErrorCode::QuestionNotFound,
+                "题目不存在或已在回收站中",
+            ));
+        };
+
+        let now: String = sqlx::query_scalar("SELECT datetime('now')")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+
+        let threshold: i64 = sqlx::query_scalar(
+            "SELECT value FROM settings WHERE key = 'wrong_book_master_threshold'",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(e.to_string()))?
+        .and_then(|v: String| v.parse::<i64>().ok())
+        .unwrap_or(3)
+        .max(1);
+
+        let grade = match rating {
+            FsrsRating::Again => "incorrect",
+            FsrsRating::Hard => "partial",
+            FsrsRating::Good | FsrsRating::Easy => "correct",
+        };
+        let answer_json = json!({ "fsrsRating": rating }).to_string();
+        sqlx::query(
+            "INSERT INTO attempts (session_id, question_id, bank_id, answer, grade, duration_ms, answered_at)
+             VALUES (NULL, ?1, ?2, ?3, ?4, 0, ?5)",
+        )
+        .bind(question_id)
+        .bind(bank_id)
+        .bind(&answer_json)
+        .bind(grade)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("写入复习事件失败: {e}")))?;
+
+        let prev_row = sqlx::query(
+            "SELECT stability, difficulty, lapses, reps, consecutive_correct, state,
+                    in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at
+             FROM review_states WHERE question_id = ?1",
+        )
+        .bind(question_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(e.to_string()))?;
+
+        let prev_in_wrong_book = prev_row
+            .as_ref()
+            .is_some_and(|r| r.get::<i64, _>("in_wrong_book") == 1);
+        let prev_added_at = prev_row.as_ref().map_or_else(
+            || now.clone(),
+            |r| r.get::<String, _>("added_to_wrong_book_at"),
+        );
+        let prev_last_wrong = prev_row
+            .as_ref()
+            .map_or_else(|| now.clone(), |r| r.get::<String, _>("last_wrong_at"));
+
+        let prev_state = prev_row.map(|r| ReviewState {
+            question_id,
+            stability: r.get("stability"),
+            difficulty: r.get("difficulty"),
+            lapses: r.get("lapses"),
+            reps: r.get("reps"),
+            consecutive_correct: r.get("consecutive_correct"),
+            state: parse_card_state(&r.get::<String, _>("state")),
+            due_at: r.get("due_at"),
+            last_review_at: r.get("last_review_at"),
+        });
+
+        let outcome = schedule_fsrs_review(prev_state, question_id, rating, &now, None, params);
+        let is_recall = rating.is_recall();
+        let next_in_wrong_book = i64::from(
+            !is_recall || (prev_in_wrong_book && outcome.state.consecutive_correct < threshold),
+        );
+        let next_added_at = if !is_recall && !prev_in_wrong_book {
+            now.clone()
+        } else {
+            prev_added_at
+        };
+        let next_last_wrong = if !is_recall {
+            now.clone()
+        } else {
+            prev_last_wrong
+        };
+
+        sqlx::query(
+            "INSERT INTO review_states
+               (question_id, bank_id, stability, difficulty, lapses, reps, consecutive_correct,
+                state, in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(question_id) DO UPDATE SET
+               bank_id = excluded.bank_id,
+               stability = excluded.stability,
+               difficulty = excluded.difficulty,
+               lapses = excluded.lapses,
+               reps = excluded.reps,
+               consecutive_correct = excluded.consecutive_correct,
+               state = excluded.state,
+               in_wrong_book = excluded.in_wrong_book,
+               added_to_wrong_book_at = excluded.added_to_wrong_book_at,
+               last_wrong_at = excluded.last_wrong_at,
+               due_at = excluded.due_at,
+               last_review_at = excluded.last_review_at",
+        )
+        .bind(question_id)
+        .bind(bank_id)
+        .bind(outcome.state.stability)
+        .bind(outcome.state.difficulty)
+        .bind(outcome.state.lapses)
+        .bind(outcome.state.reps)
+        .bind(outcome.state.consecutive_correct)
+        .bind(outcome.state.state.as_str())
+        .bind(next_in_wrong_book)
+        .bind(&next_added_at)
+        .bind(&next_last_wrong)
+        .bind(&outcome.state.due_at)
+        .bind(&outcome.state.last_review_at)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新 FSRS 状态失败: {e}")))?;
+
+        let mut changes =
+            vec![record_change_tx(&mut tx, "review_states", question_id, "update").await?];
+        let bkt_changes = update_bkt_for_question_tx(&mut tx, question_id, is_recall, &now).await?;
+        changes.extend(bkt_changes);
+
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交 FSRS 复习评分事务失败: {e}")))?;
+        self.publish_changes(changes);
+        Ok(outcome)
+    }
+
+    async fn get_forecast(
+        &self,
+        bank_id: Option<i64>,
+        days: u32,
+    ) -> Result<Vec<FsrsForecastDay>, DomainError> {
+        let safe_days = days.clamp(1, 90);
+        let now: String = sqlx::query_scalar("SELECT datetime('now')")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+
+        let mut dates: Vec<String> = Vec::with_capacity(safe_days as usize);
+        let mut counts: HashMap<String, i64> = HashMap::with_capacity(safe_days as usize);
+        for offset in 0..safe_days {
+            let shifted = add_days_to_sqlite_utc(&now, f64::from(offset));
+            let day = shifted.chars().take(10).collect::<String>();
+            counts.insert(day.clone(), 0);
+            dates.push(day);
+        }
+
+        let today = dates.first().cloned().unwrap_or_default();
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT substr(rs.due_at, 1, 10) AS due_day, COUNT(*) AS cnt
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.bank_id = ?1
+                 GROUP BY substr(rs.due_at, 1, 10)",
+            )
+            .bind(bid)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT substr(rs.due_at, 1, 10) AS due_day, COUNT(*) AS cnt
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 GROUP BY substr(rs.due_at, 1, 10)",
+            )
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("查询复习预测失败: {e}")))?;
+
+        for row in rows {
+            let due_day: String = row.get("due_day");
+            let cnt: i64 = row.get("cnt");
+            if due_day <= today {
+                if let Some(slot) = counts.get_mut(&today) {
+                    *slot += cnt;
+                }
+            } else if let Some(slot) = counts.get_mut(&due_day) {
+                *slot += cnt;
+            }
+        }
+
+        Ok(dates
+            .into_iter()
+            .map(|date| {
+                let due_count = counts.get(&date).copied().unwrap_or(0);
+                FsrsForecastDay { date, due_count }
+            })
+            .collect())
+    }
+
+    async fn list_optimization_samples(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<FsrsOptimizationSample>, DomainError> {
+        let safe_limit = i64::from(limit.clamp(10, 50_000));
+        let rows = sqlx::query(
+            "SELECT question_id, answer, grade, answered_at
+             FROM attempts
+             ORDER BY question_id ASC, answered_at ASC, id ASC
+             LIMIT ?1",
+        )
+        .bind(safe_limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取 FSRS 优化样本失败: {e}")))?;
+
+        let mut samples = Vec::with_capacity(rows.len());
+        let mut prev_by_question: HashMap<i64, String> = HashMap::new();
+
+        for row in rows {
+            let qid: i64 = row.get("question_id");
+            let answered_at: String = row.get("answered_at");
+            let answer_raw: String = row.get("answer");
+            let grade: String = row.get("grade");
+
+            let rating = serde_json::from_str::<Value>(&answer_raw)
+                .ok()
+                .and_then(|v| v.get("fsrsRating").cloned())
+                .and_then(|r| serde_json::from_value::<FsrsRating>(r).ok())
+                .unwrap_or(match grade.as_str() {
+                    "incorrect" => FsrsRating::Again,
+                    "partial" => FsrsRating::Hard,
+                    _ => FsrsRating::Good,
+                });
+
+            let elapsed_days = prev_by_question
+                .get(&qid)
+                .map_or(0.0, |prev| elapsed_days_between_utc(prev, &answered_at));
+            prev_by_question.insert(qid, answered_at);
+
+            samples.push(FsrsOptimizationSample {
+                elapsed_days,
+                rating,
+            });
+        }
+        Ok(samples)
+    }
+}
+
+// ── KnowledgePort（M6 知识点树与 BKT 掌握度追踪） ────────────────────────────
+
+#[async_trait]
+impl KnowledgePort for SqliteStore {
+    async fn list_knowledge_points(
+        &self,
+        bank_id: i64,
+    ) -> Result<Vec<KnowledgePoint>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT id, bank_id, parent_id, name, created_at
+             FROM knowledge_points
+             WHERE bank_id = ?1
+             ORDER BY COALESCE(parent_id, 0) ASC, id ASC",
+        )
+        .bind(bank_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询知识点列表失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| KnowledgePoint {
+                id: r.get("id"),
+                bank_id: r.get("bank_id"),
+                parent_id: r.get("parent_id"),
+                name: r.get("name"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    async fn create_knowledge_point(
+        &self,
+        bank_id: i64,
+        name: &str,
+        parent_id: Option<i64>,
+    ) -> Result<KnowledgePoint, DomainError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(DomainError::validation(
+                ErrorCode::ValidationFailed,
+                "知识点名称不能为空",
+            ));
+        }
+        if !bank_exists(&self.pool, bank_id).await? {
+            return Err(DomainError::not_found(
+                ErrorCode::BankNotFound,
+                "题库不存在",
+            ));
+        }
+
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| DomainError::Database(format!("开启创建知识点事务失败: {e}")))?;
+
+        let res = sqlx::query(
+            "INSERT INTO knowledge_points (bank_id, parent_id, name, created_at)
+             VALUES (?1, ?2, ?3, datetime('now'))",
+        )
+        .bind(bank_id)
+        .bind(parent_id.filter(|v| *v > 0))
+        .bind(trimmed)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("创建知识点失败: {e}")))?;
+
+        let id = res.last_insert_rowid();
+        sqlx::query(
+            "INSERT OR IGNORE INTO mastery_states (kp_id, p_mastered, evidence_count, updated_at)
+             VALUES (?1, 0.2, 0, datetime('now'))",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("初始化知识点掌握度失败: {e}")))?;
+
+        let change = record_change_tx(&mut tx, "knowledge_points", id, "insert").await?;
+        let created_at: String =
+            sqlx::query_scalar("SELECT created_at FROM knowledge_points WHERE id = ?1")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(e.to_string()))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交创建知识点事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+
+        Ok(KnowledgePoint {
+            id,
+            bank_id,
+            parent_id: parent_id.filter(|v| *v > 0),
+            name: trimmed.to_string(),
+            created_at,
+        })
+    }
+
+    async fn delete_knowledge_point(&self, id: i64) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        sqlx::query("DELETE FROM knowledge_points WHERE id = ?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("删除知识点失败: {e}")))?;
+        let change = record_change_tx(&mut tx, "knowledge_points", id, "delete").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+
+    async fn link_question_knowledge_points(
+        &self,
+        question_id: i64,
+        kp_ids: &[i64],
+    ) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| DomainError::Database(format!("开启知识点关联事务失败: {e}")))?;
+
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM questions WHERE id = ?1 AND deleted_at IS NULL)",
+        )
+        .bind(question_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(e.to_string()))?;
+        if exists == 0 {
+            return Err(DomainError::not_found(
+                ErrorCode::QuestionNotFound,
+                "题目不存在",
+            ));
+        }
+
+        sqlx::query("DELETE FROM question_knowledge_points WHERE question_id = ?1")
+            .bind(question_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("清理旧知识点关联失败: {e}")))?;
+
+        let unique_ids: HashSet<i64> = kp_ids.iter().copied().filter(|id| *id > 0).collect();
+        for kp_id in unique_ids {
+            sqlx::query(
+                "INSERT OR IGNORE INTO question_knowledge_points (question_id, kp_id)
+                 VALUES (?1, ?2)",
+            )
+            .bind(question_id)
+            .bind(kp_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("绑定知识点关联失败: {e}")))?;
+        }
+
+        let change = record_change_tx(&mut tx, "knowledge_points", question_id, "update").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交知识点关联事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+
+    async fn get_knowledge_mastery(
+        &self,
+        bank_id: Option<i64>,
+    ) -> Result<Vec<KnowledgeMastery>, DomainError> {
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT kp.id AS kp_id, kp.bank_id, kp.name,
+                        COALESCE(ms.p_mastered, 0.2) AS p_mastered,
+                        COALESCE(ms.evidence_count, 0) AS evidence_count,
+                        COALESCE(ms.updated_at, kp.created_at) AS updated_at,
+                        COUNT(q.id) AS question_count
+                 FROM knowledge_points kp
+                 LEFT JOIN mastery_states ms ON ms.kp_id = kp.id
+                 LEFT JOIN question_knowledge_points qkp ON qkp.kp_id = kp.id
+                 LEFT JOIN questions q ON q.id = qkp.question_id AND q.deleted_at IS NULL
+                 WHERE kp.bank_id = ?1
+                 GROUP BY kp.id
+                 ORDER BY p_mastered ASC, kp.id ASC",
+            )
+            .bind(bid)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT kp.id AS kp_id, kp.bank_id, kp.name,
+                        COALESCE(ms.p_mastered, 0.2) AS p_mastered,
+                        COALESCE(ms.evidence_count, 0) AS evidence_count,
+                        COALESCE(ms.updated_at, kp.created_at) AS updated_at,
+                        COUNT(q.id) AS question_count
+                 FROM knowledge_points kp
+                 LEFT JOIN mastery_states ms ON ms.kp_id = kp.id
+                 LEFT JOIN question_knowledge_points qkp ON qkp.kp_id = kp.id
+                 LEFT JOIN questions q ON q.id = qkp.question_id AND q.deleted_at IS NULL
+                 GROUP BY kp.id
+                 ORDER BY p_mastered ASC, kp.id ASC",
+            )
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("查询知识点掌握度失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| KnowledgeMastery {
+                kp_id: r.get("kp_id"),
+                bank_id: r.get("bank_id"),
+                name: r.get("name"),
+                p_mastered: r.get("p_mastered"),
+                evidence_count: r.get("evidence_count"),
+                question_count: r.get("question_count"),
+                updated_at: r.get("updated_at"),
+            })
+            .collect())
+    }
+}
+
+// ── SemanticPort（M6 本地向量缓存、语义查重与相似题检索） ──────────────────────
+
+impl SqliteStore {
+    /// 懒加载并同步指定范围内的题目本地向量缓存。
+    async fn ensure_embeddings(
+        &self,
+        bank_id: Option<i64>,
+    ) -> Result<Vec<(i64, String, Vec<f32>)>, DomainError> {
+        let embedder = LocalNgramEmbedder::default();
+        let model_id = embedder.model_id();
+
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT q.id, q.stem_md, q.analysis_md, q.content_hash,
+                        qe.model_id AS emb_model, qe.content_hash AS emb_hash, qe.vector
+                 FROM questions q
+                 LEFT JOIN question_embeddings qe ON qe.question_id = q.id
+                 WHERE q.bank_id = ?1 AND q.deleted_at IS NULL
+                 ORDER BY q.created_at ASC, q.id ASC",
+            )
+            .bind(bid)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT q.id, q.stem_md, q.analysis_md, q.content_hash,
+                        qe.model_id AS emb_model, qe.content_hash AS emb_hash, qe.vector
+                 FROM questions q
+                 LEFT JOIN question_embeddings qe ON qe.question_id = q.id
+                 WHERE q.deleted_at IS NULL
+                 ORDER BY q.created_at ASC, q.id ASC",
+            )
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("读取题目向量缓存失败: {e}")))?;
+
+        let mut results = Vec::with_capacity(rows.len());
+        let mut to_upsert: Vec<(i64, String, Vec<u8>)> = Vec::new();
+
+        for row in rows {
+            let id: i64 = row.get("id");
+            let stem_md: String = row.get("stem_md");
+            let analysis_md: Option<String> = row.get("analysis_md");
+            let content_hash: String = row.get("content_hash");
+            let emb_model: Option<String> = row.get("emb_model");
+            let emb_hash: Option<String> = row.get("emb_hash");
+            let raw_blob: Option<Vec<u8>> = row.get("vector");
+
+            let cache_valid = emb_model.as_deref() == Some(model_id)
+                && emb_hash.as_deref() == Some(content_hash.as_str())
+                && raw_blob.is_some();
+
+            let vector = if cache_valid && let Some(blob) = raw_blob {
+                decode_vector_blob(&blob)
+            } else {
+                let text = match analysis_md.as_deref().filter(|s| !s.trim().is_empty()) {
+                    Some(analysis) => format!("{stem_md}\n{analysis}"),
+                    None => stem_md.clone(),
+                };
+                let vec = embedder.embed(&text);
+                to_upsert.push((id, content_hash, encode_vector_blob(&vec)));
+                vec
+            };
+
+            results.push((id, stem_md, vector));
+        }
+
+        if !to_upsert.is_empty() {
+            let mut tx = self
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(|e| DomainError::Database(format!("开启向量缓存写入事务失败: {e}")))?;
+            let dim = embedder.dimension() as i64;
+            for (qid, hash, blob) in to_upsert {
+                sqlx::query(
+                    "INSERT INTO question_embeddings (question_id, model_id, dim, vector, content_hash, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
+                     ON CONFLICT(question_id) DO UPDATE SET
+                       model_id = excluded.model_id,
+                       dim = excluded.dim,
+                       vector = excluded.vector,
+                       content_hash = excluded.content_hash,
+                       updated_at = excluded.updated_at",
+                )
+                .bind(qid)
+                .bind(model_id)
+                .bind(dim)
+                .bind(blob)
+                .bind(hash)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("写入题目向量缓存失败: {e}")))?;
+            }
+            tx.commit()
+                .await
+                .map_err(|e| DomainError::Database(format!("提交向量缓存事务失败: {e}")))?;
+        }
+
+        Ok(results)
+    }
+
+    async fn load_similar_questions(
+        &self,
+        ranked: Vec<(i64, f64)>,
+    ) -> Result<Vec<SimilarQuestion>, DomainError> {
+        let mut out = Vec::with_capacity(ranked.len());
+        for (qid, similarity) in ranked {
+            if let Some(question) = QuestionPort::find_by_id(self, qid).await? {
+                out.push(SimilarQuestion {
+                    question,
+                    similarity: (similarity * 1000.0).round() / 1000.0,
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[async_trait]
+impl SemanticPort for SqliteStore {
+    async fn find_semantic_duplicates(
+        &self,
+        bank_id: i64,
+        threshold: f64,
+    ) -> Result<SemanticDedupResult, DomainError> {
+        let embedded = self.ensure_embeddings(Some(bank_id)).await?;
+        let items: Vec<EmbeddingItem> = embedded
+            .into_iter()
+            .map(|(id, content, vector)| EmbeddingItem {
+                id,
+                content,
+                vector,
+            })
+            .collect();
+        Ok(cluster_semantic_duplicates(&items, threshold))
+    }
+
+    async fn find_similar_questions(
+        &self,
+        question_id: i64,
+        limit: u32,
+    ) -> Result<Vec<SimilarQuestion>, DomainError> {
+        let Some(target) = QuestionPort::find_by_id(self, question_id).await? else {
+            return Err(DomainError::not_found(
+                ErrorCode::QuestionNotFound,
+                "题目不存在",
+            ));
+        };
+        let safe_limit = limit.clamp(1, 50) as usize;
+        let embedded = self.ensure_embeddings(Some(target.bank_id)).await?;
+
+        let target_vec = embedded
+            .iter()
+            .find(|(id, _, _)| *id == question_id)
+            .map(|(_, _, v)| v.clone())
+            .unwrap_or_else(|| LocalNgramEmbedder::default().embed(&target.content));
+
+        let candidates: Vec<(i64, Vec<f32>)> =
+            embedded.into_iter().map(|(id, _, vec)| (id, vec)).collect();
+        let ranked = rank_similar_ids(
+            &target_vec,
+            &candidates,
+            Some(question_id),
+            safe_limit,
+            0.15,
+        );
+        self.load_similar_questions(ranked).await
+    }
+
+    async fn search_questions_semantic(
+        &self,
+        bank_id: Option<i64>,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<SimilarQuestion>, DomainError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let safe_limit = limit.clamp(1, 50) as usize;
+        let query_vec = LocalNgramEmbedder::default().embed(trimmed);
+        let embedded = self.ensure_embeddings(bank_id).await?;
+        let candidates: Vec<(i64, Vec<f32>)> =
+            embedded.into_iter().map(|(id, _, vec)| (id, vec)).collect();
+        let ranked = rank_similar_ids(&query_vec, &candidates, None, safe_limit, 0.1);
+        self.load_similar_questions(ranked).await
     }
 }

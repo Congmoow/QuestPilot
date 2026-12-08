@@ -1,0 +1,12 @@
+[package]
+name = "qp-typeset"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+qp-domain = { path = "../qp-domain" }
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true

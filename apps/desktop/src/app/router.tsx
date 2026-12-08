@@ -43,7 +43,7 @@ export const wrongBookSearchSchema = z.object({
 
 export const settingsSearchSchema = z.object({
   tab: z
-    .enum(['appearance', 'api', 'wrong-book', 'prompts', 'migration'])
+    .enum(['appearance', 'api', 'wrong-book', 'prompts', 'migration', 'mcp'])
     .optional()
     .catch(undefined),
 });

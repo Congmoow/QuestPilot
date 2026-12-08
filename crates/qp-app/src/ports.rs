@@ -1,9 +1,11 @@
 use async_trait::async_trait;
 use qp_domain::{
-    ChangeEvent, ChatHistory, CreateQuestionInput, DashboardStats, DbHealthStatus, DedupResult,
-    DomainError, ImportResult, OperationLog, PracticeRecord, PracticeRecordInput, PracticeStats,
-    Prompt, Question, QuestionBank, QuestionRevision, TypeDistribution, WrongBookCount,
-    WrongBookItem, WrongBookPracticeResult,
+    ChangeEvent, ChatHistory, CreateQuestionInput, DailyActivityPoint, DashboardStats,
+    DbHealthStatus, DedupResult, DomainError, DueReviewItem, FsrsForecastDay,
+    FsrsOptimizationSample, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportResult,
+    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeRecord, PracticeRecordInput,
+    PracticeStats, Prompt, Question, QuestionBank, QuestionRevision, SemanticDedupResult,
+    SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
 };
 use serde_json::Value;
 
@@ -128,6 +130,8 @@ pub trait StatsPort: Send + Sync {
         &self,
         bank_id: Option<i64>,
     ) -> Result<Vec<TypeDistribution>, DomainError>;
+    async fn get_activity_heatmap(&self, days: u32)
+    -> Result<Vec<DailyActivityPoint>, DomainError>;
 }
 
 #[async_trait]
@@ -184,6 +188,72 @@ pub trait MaintenancePort: Send + Sync {
     async fn create_snapshot(&self, target_path: &str) -> Result<(), DomainError>;
 }
 
+#[async_trait]
+pub trait ReviewPort: Send + Sync {
+    async fn get_due_queue(
+        &self,
+        bank_id: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<DueReviewItem>, DomainError>;
+    async fn submit_review_rating(
+        &self,
+        question_id: i64,
+        rating: FsrsRating,
+        params: &FsrsParameters,
+    ) -> Result<FsrsReviewOutcome, DomainError>;
+    async fn get_forecast(
+        &self,
+        bank_id: Option<i64>,
+        days: u32,
+    ) -> Result<Vec<FsrsForecastDay>, DomainError>;
+    async fn list_optimization_samples(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<FsrsOptimizationSample>, DomainError>;
+}
+
+#[async_trait]
+pub trait KnowledgePort: Send + Sync {
+    async fn list_knowledge_points(&self, bank_id: i64)
+    -> Result<Vec<KnowledgePoint>, DomainError>;
+    async fn create_knowledge_point(
+        &self,
+        bank_id: i64,
+        name: &str,
+        parent_id: Option<i64>,
+    ) -> Result<KnowledgePoint, DomainError>;
+    async fn delete_knowledge_point(&self, id: i64) -> Result<(), DomainError>;
+    async fn link_question_knowledge_points(
+        &self,
+        question_id: i64,
+        kp_ids: &[i64],
+    ) -> Result<(), DomainError>;
+    async fn get_knowledge_mastery(
+        &self,
+        bank_id: Option<i64>,
+    ) -> Result<Vec<KnowledgeMastery>, DomainError>;
+}
+
+#[async_trait]
+pub trait SemanticPort: Send + Sync {
+    async fn find_semantic_duplicates(
+        &self,
+        bank_id: i64,
+        threshold: f64,
+    ) -> Result<SemanticDedupResult, DomainError>;
+    async fn find_similar_questions(
+        &self,
+        question_id: i64,
+        limit: u32,
+    ) -> Result<Vec<SimilarQuestion>, DomainError>;
+    async fn search_questions_semantic(
+        &self,
+        bank_id: Option<i64>,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<SimilarQuestion>, DomainError>;
+}
+
 /// 聚合端口，由 `qp-store` 实现一次并在应用启动时注入 `AppServices`。
 pub trait StoreBackend:
     BankPort
@@ -196,6 +266,9 @@ pub trait StoreBackend:
     + PromptPort
     + ChatHistoryPort
     + MaintenancePort
+    + ReviewPort
+    + KnowledgePort
+    + SemanticPort
     + Send
     + Sync
 {
@@ -212,6 +285,9 @@ impl<T> StoreBackend for T where
         + PromptPort
         + ChatHistoryPort
         + MaintenancePort
+        + ReviewPort
+        + KnowledgePort
+        + SemanticPort
         + Send
         + Sync
 {

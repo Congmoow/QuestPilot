@@ -31,6 +31,7 @@ const CsvImport = () => {
     downloading,
     handleDownloadTemplate,
     handleSelectFile,
+    handleSelectDocumentFile,
     handleParseFile,
     handleImport,
     handleReset,
@@ -40,10 +41,22 @@ const CsvImport = () => {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
-        title="CSV 批量导入"
-        subtitle={bank ? `导入到题库：${bank.name}` : '通过 CSV 文件批量上传题目'}
+        title="表格与文档批量导入"
+        subtitle={
+          bank
+            ? `导入到题库：${bank.name}（支持 CSV / Word .docx 含公式 / Excel .xlsx）`
+            : '通过 CSV、Word (.docx) 或 Excel (.xlsx) 批量导入题目'
+        }
         actions={
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-2.5">
+            <ActionButton
+              variant="secondary"
+              icon={FileText}
+              onClick={() => void handleSelectDocumentFile()}
+              disabled={uploadStatus === 'importing'}
+            >
+              导入 Word / Excel
+            </ActionButton>
             <ActionButton
               variant="secondary"
               icon={FileDown}
@@ -111,10 +124,12 @@ const CsvImport = () => {
               className="mb-3 text-gray-500 transition-colors group-hover:text-gray-800 dark:text-gray-400 dark:group-hover:text-gray-200"
             />
             <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-              {draggingCsv ? '松开即可载入 CSV 文件' : '点击选择 CSV 文件'}
+              {draggingCsv
+                ? '松开即可载入题目文件'
+                : '点击选择 CSV 文件，或点击右上角导入 Word / Excel'}
             </h3>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              支持点击选择或直接拖拽 .csv 文件到窗口（可先点击右上角下载标准模板）
+              支持直接拖拽 .csv / .docx（自动识别 Word 公式）/ .xlsx 文件到窗口
             </p>
           </button>
         ) : (

@@ -17,7 +17,10 @@ tauri-build.workspace = true
 csv.workspace = true
 qp-app = { path = "../../../crates/qp-app" }
 qp-domain = { path = "../../../crates/qp-domain" }
+qp-ingest = { path = "../../../crates/qp-ingest" }
+qp-mcp = { path = "../../../crates/qp-mcp" }
 qp-store = { path = "../../../crates/qp-store" }
+qp-typeset = { path = "../../../crates/qp-typeset" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,7 +36,13 @@ tracing-subscriber.workspace = true
 url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["shellapi", "winuser", "wingdi", "windef"] }
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 png = "0.17"
 base64 = "0.22"
 

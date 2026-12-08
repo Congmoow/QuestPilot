@@ -1,5 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { Server, X } from 'lucide-react';
 import {
   DuotoneBookBookmark,
   DuotoneChatText,
@@ -13,11 +13,12 @@ import * as m from '../../../paraglide/messages';
 import { useLocale } from '../../../shared/i18n/locale';
 import ApiConfigSection from './ApiConfigSection';
 import AppearanceSection from './AppearanceSection';
+import McpSection from './McpSection';
 import MigrationSection from './MigrationSection';
 import PromptsSection from './PromptsSection';
 import ThresholdSection from './ThresholdSection';
 
-export type SettingsTabId = 'appearance' | 'api' | 'wrong-book' | 'prompts' | 'migration';
+export type SettingsTabId = 'appearance' | 'api' | 'wrong-book' | 'prompts' | 'migration' | 'mcp';
 
 type SettingsDialogProps = {
   open: boolean;
@@ -64,6 +65,12 @@ const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialo
       label: t(m.settings_tab_migration),
       title: t(m.settings_tab_migration_title),
       icon: DuotoneDatabase,
+    },
+    {
+      id: 'mcp',
+      label: t(m.settings_tab_mcp),
+      title: t(m.settings_tab_mcp_title),
+      icon: Server as unknown as typeof DuotonePalette,
     },
   ];
 
@@ -145,6 +152,7 @@ const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialo
               {activeTab === 'wrong-book' && <ThresholdSection embedded />}
               {activeTab === 'prompts' && <PromptsSection embedded />}
               {activeTab === 'migration' && <MigrationSection embedded />}
+              {activeTab === 'mcp' && <McpSection embedded />}
             </div>
           </div>
         </DialogPrimitive.Content>

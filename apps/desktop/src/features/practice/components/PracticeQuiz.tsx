@@ -30,6 +30,7 @@ import type {
   PracticeQuestion,
 } from '../../../types/viewModels';
 import { TYPE_LABELS } from '../../../lib/questionLabels';
+import { preloadMathEngine } from '../../../lib/mathGrading';
 import { normalizeFillAnswer } from '../../../lib/practiceHelpers';
 
 export type SharedQuizProps = {
@@ -83,6 +84,13 @@ const PracticeQuiz = ({
 }: SharedQuizProps) => {
   const [exitDialogOpen, setExitDialogOpen] = useState(false);
   const [earlyFinishOpen, setEarlyFinishOpen] = useState(false);
+
+  // 含填空题时预热符号数学等价判分引擎（不进入首屏包）
+  useEffect(() => {
+    if (questions.some((q) => q.type === 'fill')) {
+      void preloadMathEngine();
+    }
+  }, [questions]);
 
   // 键盘快捷键：数字/字母选答 + Enter 确认/下一题（输入框聚焦时不拦截字母数字）
   useEffect(() => {

@@ -31,6 +31,8 @@
   "settings_tab_prompts_title": "AI Prompt Management",
   "settings_tab_migration": "Migration",
   "settings_tab_migration_title": "Tauri Data Migration",
+  "settings_tab_mcp": "Local MCP",
+  "settings_tab_mcp_title": "Local Read-Only MCP Server",
   "settings_appearance_desc": "Customize color theme, interface language, typography scale, font family, and reduced motion. Changes take effect immediately.",
   "settings_reset_default": "Reset defaults",
   "settings_theme_label": "Color Theme",

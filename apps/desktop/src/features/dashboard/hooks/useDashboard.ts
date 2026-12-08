@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  getActivityHeatmap,
   getDashboardStats,
+  getKnowledgeMastery,
   getOperationLogs,
+  getReviewForecast,
   getTypeDistribution,
   getWrongBookCountsByBank,
 } from '../../../api';
@@ -160,6 +163,21 @@ export const useDashboard = () => {
       }),
   });
 
+  const { data: reviewForecast = [], refetch: refetchForecast } = useQuery({
+    queryKey: queryKeys.dashboard.reviewForecast(null, 14),
+    queryFn: () => getReviewForecast(null, 14).catch(() => []),
+  });
+
+  const { data: activityHeatmap = [], refetch: refetchHeatmap } = useQuery({
+    queryKey: queryKeys.dashboard.activityHeatmap(90),
+    queryFn: () => getActivityHeatmap(90).catch(() => []),
+  });
+
+  const { data: knowledgeMastery = [], refetch: refetchMastery } = useQuery({
+    queryKey: queryKeys.dashboard.knowledgeMastery(null),
+    queryFn: () => getKnowledgeMastery(null).catch(() => []),
+  });
+
   const refetchAll = async () => {
     await Promise.all([
       refetchStats(),
@@ -167,6 +185,9 @@ export const useDashboard = () => {
       refetchPracticeStats(),
       refetchTypeDist(),
       refetchWrongCounts(),
+      refetchForecast(),
+      refetchHeatmap(),
+      refetchMastery(),
     ]);
   };
 
@@ -351,6 +372,9 @@ export const useDashboard = () => {
     bankOverviewList,
     selectedBankSummary,
     practiceChartData,
+    reviewForecast,
+    activityHeatmap,
+    knowledgeMastery,
     refetchAll,
   };
 };

@@ -31,6 +31,8 @@
   "settings_tab_prompts_title": "AI Prompt 管理",
   "settings_tab_migration": "数据迁移",
   "settings_tab_migration_title": "Tauri 数据迁移",
+  "settings_tab_mcp": "本地 MCP",
+  "settings_tab_mcp_title": "本地只读 MCP 服务",
   "settings_appearance_desc": "自定义配色主题、界面语言、全局字体大小、阅读字体风格与界面动态效果，所有设置即时生效。",
   "settings_reset_default": "恢复默认",
   "settings_theme_label": "主题模式",

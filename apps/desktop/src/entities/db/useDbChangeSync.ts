@@ -3,10 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { listenDbChangedEvent, type DbChangedBatch } from '../../api';
 
 const TABLE_TO_QUERY_PREFIXES: Record<string, ReadonlyArray<readonly string[]>> = {
-  banks: [['questionBanks'], ['dashboard'], ['wrongBook']],
-  questions: [['questions'], ['questionBanks'], ['dashboard'], ['wrongBook']],
+  banks: [['questionBanks'], ['dashboard'], ['wrongBook'], ['review'], ['knowledge']],
+  questions: [['questions'], ['questionBanks'], ['dashboard'], ['wrongBook'], ['review']],
   practice_sessions: [['dashboard']],
-  review_states: [['wrongBook'], ['dashboard']],
+  review_states: [['wrongBook'], ['dashboard'], ['review']],
+  knowledge_points: [['knowledge'], ['dashboard']],
+  mastery_states: [['knowledge'], ['dashboard']],
   ai_prompts: [['prompts']],
   chat_threads: [['chatHistory']],
   settings: [['settings']],

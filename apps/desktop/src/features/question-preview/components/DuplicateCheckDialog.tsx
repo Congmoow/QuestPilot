@@ -7,14 +7,27 @@ import {
   ChevronUp,
   Loader2,
   ScanSearch,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
-import { chatWithAI, findDuplicates, getQuestionsByBankId } from '../../../api';
+import {
+  chatWithAI,
+  findDuplicates,
+  findSemanticDuplicates,
+  getQuestionsByBankId,
+} from '../../../api';
 import type { DuplicateGroup, Question } from '../../../api';
 import Dialog from '../../../components/Dialog';
 import { ActionButton } from '../../../components/ui';
 
-type DialogMode = 'idle' | 'exact-checking' | 'ai-checking' | 'results' | 'no-duplicates' | 'error';
+type DialogMode =
+  | 'idle'
+  | 'exact-checking'
+  | 'semantic-checking'
+  | 'ai-checking'
+  | 'results'
+  | 'no-duplicates'
+  | 'error';
 
 type EnrichedDuplicateGroup = DuplicateGroup & {
   reason?: string;
@@ -48,7 +61,7 @@ export function DuplicateCheckDialog({
   const [expandedKeepIds, setExpandedKeepIds] = useState<Set<number>>(new Set());
   const [truncatedNotice, setTruncatedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [checkType, setCheckType] = useState<'exact' | 'ai'>('exact');
+  const [checkType, setCheckType] = useState<'exact' | 'semantic' | 'ai'>('exact');
 
   const reset = () => {
     setMode('idle');
@@ -81,6 +94,26 @@ export function DuplicateCheckDialog({
       applyGroups(res.groups);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '查重失败，请重试');
+      setMode('error');
+    }
+  };
+
+  const handleSemanticCheck = async () => {
+    setCheckType('semantic');
+    setMode('semantic-checking');
+    setTruncatedNotice(null);
+    try {
+      const res = await findSemanticDuplicates(bankId, 0.72);
+      const enriched: EnrichedDuplicateGroup[] = res.groups.map((g) => ({
+        keepId: g.keepId,
+        duplicateIds: g.duplicateIds,
+        sampleContent: g.sampleContent,
+        count: g.count,
+        reason: `本地语义相似度 ${Math.round((g.avgSimilarity ?? 0) * 100)}%`,
+      }));
+      applyGroups(enriched);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : '本地语义查重失败，请重试');
       setMode('error');
     }
   };
@@ -219,7 +252,7 @@ ${listText}
             <p className="text-sm text-gray-500 dark:text-gray-400">
               选择查重方式，系统将自动识别重复题目并默认保留最早创建的一条，支持勾选审核后再去重。
             </p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => void handleExactCheck()}
@@ -232,6 +265,18 @@ ${listText}
                 <span className="font-semibold text-gray-900 dark:text-gray-100">精确查重</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   匹配题干 + 答案 + 选项完全一致的题目，速度快、无需联网。
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleSemanticCheck()}
+                className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
+              >
+                <Sparkles className="size-6 text-gray-800 dark:text-gray-200" strokeWidth={1.65} />
+                <span className="font-semibold text-gray-900 dark:text-gray-100">本地语义查重</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  纯离线本地向量聚类，快速识别改写或近义重复题，无需 API Key。
                 </span>
               </button>
 
@@ -250,11 +295,15 @@ ${listText}
           </div>
         )}
 
-        {(mode === 'exact-checking' || mode === 'ai-checking') && (
+        {(mode === 'exact-checking' || mode === 'semantic-checking' || mode === 'ai-checking') && (
           <div className="flex flex-col items-center gap-4 py-10">
             <Loader2 className="size-10 animate-spin text-primary" />
             <p className="font-semibold text-gray-600 dark:text-gray-300">
-              {mode === 'ai-checking' ? 'AI 正在分析题目相似度…' : '正在扫描重复题目…'}
+              {mode === 'ai-checking'
+                ? 'AI 正在分析题目相似度…'
+                : mode === 'semantic-checking'
+                  ? '正在计算本地语义向量并聚类…'
+                  : '正在扫描重复题目…'}
             </p>
           </div>
         )}

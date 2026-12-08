@@ -7,7 +7,9 @@ import {
   getQuestionBankById,
   importQuestions,
   parseCsvFile,
+  parseIngestFile,
   selectCsvFile,
+  selectIngestFile,
 } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
 import type { ImportResult, ParseResult, QuestionBank } from '../../../api';
@@ -70,14 +72,17 @@ export const useCsvImport = () => {
             return;
           }
           setDraggingCsv(false);
-          const csvPath = payload.paths?.find((p) => p.toLowerCase().endsWith('.csv'));
-          if (!csvPath) {
-            setErrorMessage('请拖入 .csv 格式的文件');
+          const supportedPath = payload.paths?.find((p) => {
+            const lower = p.toLowerCase();
+            return lower.endsWith('.csv') || lower.endsWith('.docx') || lower.endsWith('.xlsx');
+          });
+          if (!supportedPath) {
+            setErrorMessage('请拖入 .csv / .docx / .xlsx 格式的文件');
             return;
           }
-          const fileName = csvPath.split(/[/\\]/).pop() || csvPath;
-          setFile({ name: fileName, path: csvPath });
-          setFilePath(csvPath);
+          const fileName = supportedPath.split(/[/\\]/).pop() || supportedPath;
+          setFile({ name: fileName, path: supportedPath });
+          setFilePath(supportedPath);
           setUploadStatus('idle');
           setParseResult(null);
           setImportResult(null);
@@ -135,13 +140,41 @@ export const useCsvImport = () => {
     }
   };
 
+  const handleSelectDocumentFile = async () => {
+    setErrorMessage('');
+    try {
+      const result = await selectIngestFile();
+      if (result.success && result.filePath) {
+        const fileName = result.filePath.split(/[/\\]/).pop() || result.filePath;
+        setFile({ name: fileName, path: result.filePath });
+        setFilePath(result.filePath);
+        setUploadStatus('idle');
+        setParseResult(null);
+        setImportResult(null);
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '选择 Word / Excel 文档失败');
+    }
+  };
+
   const handleParseFile = async () => {
     if (!filePath) return;
     setUploadStatus('parsing');
     setErrorMessage('');
     try {
-      const result = await parseCsvFile(filePath);
-      setParseResult(result);
+      const lower = filePath.toLowerCase();
+      if (lower.endsWith('.docx') || lower.endsWith('.xlsx')) {
+        const ingested = await parseIngestFile(filePath);
+        const mapped: ParseResult = {
+          valid: ingested.questions as unknown as ParseResult['valid'],
+          errors: ingested.errors.map((msg, idx) => ({ row: idx + 1, message: msg })),
+          totalRows: ingested.questions.length + ingested.errors.length,
+        };
+        setParseResult(mapped);
+      } else {
+        const result = await parseCsvFile(filePath);
+        setParseResult(result);
+      }
       setUploadStatus('parsed');
     } catch (error) {
       setUploadStatus('error');
@@ -211,6 +244,7 @@ export const useCsvImport = () => {
     downloading,
     handleDownloadTemplate,
     handleSelectFile,
+    handleSelectDocumentFile,
     handleParseFile,
     handleImport,
     handleReset,

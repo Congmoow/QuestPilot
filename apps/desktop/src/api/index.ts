@@ -30,15 +30,25 @@ import type {
   ChatHistory,
   CreateQuestionBankInput,
   CreateQuestionInput,
+  DailyActivityPoint,
   DashboardStats,
   DbHealthStatus,
   DedupResult,
   DraftData,
+  DueReviewItem,
   FileSelectionResult,
+  FsrsForecastDay,
+  FsrsOptimizationResult,
+  FsrsRating,
+  FsrsReviewOutcome,
   ImportResult,
+  IngestParseResult,
+  KnowledgeMastery,
+  KnowledgePoint,
   LegacyDatabaseReplaceResult,
   LegacyDatabaseStatus,
   LocaleCode,
+  McpServerStatus,
   OperationLog,
   PaginatedResult,
   ParseResult,
@@ -51,9 +61,13 @@ import type {
   QuestionBank,
   QuestionRevision,
   SaveDialogResult,
+  SemanticDedupResult,
+  SimilarQuestion,
   SnapshotResult,
   SuccessResult,
   ThemeType,
+  TypesetExportOptions,
+  TypesetPreview,
   WrongBookCount,
   WrongBookItem,
   WrongBookPracticeResult,
@@ -71,19 +85,29 @@ export type {
   CreatePromptInput,
   CreateQuestionBankInput,
   CreateQuestionInput,
+  DailyActivityPoint,
   DashboardStats,
   DbChangedBatch,
   DbHealthStatus,
   DedupResult,
+  DueReviewItem,
   DuplicateGroup,
   DraftData,
   ErrorCode,
   FileSelectionResult,
+  FsrsForecastDay,
+  FsrsOptimizationResult,
+  FsrsRating,
+  FsrsReviewOutcome,
   ImportResult,
+  IngestParseResult,
+  KnowledgeMastery,
+  KnowledgePoint,
   LegacyDatabaseCandidate,
   LegacyDatabaseReplaceResult,
   LegacyDatabaseStatus,
   LocaleCode,
+  McpServerStatus,
   OperationLog,
   PaginatedResult,
   ParseError,
@@ -103,9 +127,17 @@ export type {
   ReviewCardState,
   ReviewState,
   SaveDialogResult,
+  SemanticDedupResult,
+  SemanticDuplicateGroup,
+  SimilarQuestion,
   SnapshotResult,
   SuccessResult,
   ThemeType,
+  TypesetAnswerMode,
+  TypesetExportFormat,
+  TypesetExportOptions,
+  TypesetPreview,
+  TypesetTemplate,
   WrongBookCount,
   WrongBookItem,
   WrongBookPracticeResult,
@@ -524,6 +556,134 @@ export const clearWrongBook = async (bankId?: number | null): Promise<SuccessRes
   return commands.wrongBookClear(bankId ?? null);
 };
 
+// ==================== M6 FSRS-5 复习 / 知识点掌握度 / 语义向量 API ====================
+
+export const getDueReviewQueue = async (
+  bankId?: number | null,
+  limit = 30,
+): Promise<DueReviewItem[]> => {
+  return (await commands.reviewGetDueQueue(bankId ?? null, limit)) as unknown as DueReviewItem[];
+};
+
+export const submitReviewRating = async (
+  questionId: number,
+  rating: FsrsRating,
+): Promise<FsrsReviewOutcome> => {
+  return commands.reviewSubmitRating(questionId, rating);
+};
+
+export const getReviewForecast = async (
+  bankId?: number | null,
+  days = 14,
+): Promise<FsrsForecastDay[]> => {
+  return commands.reviewGetForecast(bankId ?? null, days);
+};
+
+export const optimizeFsrsParameters = async (): Promise<FsrsOptimizationResult> => {
+  return commands.reviewOptimizeParameters();
+};
+
+export const getActivityHeatmap = async (days = 90): Promise<DailyActivityPoint[]> => {
+  return commands.statsGetActivityHeatmap(days);
+};
+
+export const listKnowledgePoints = async (bankId: number): Promise<KnowledgePoint[]> => {
+  return commands.knowledgePointList(bankId);
+};
+
+export const createKnowledgePoint = async (
+  bankId: number,
+  name: string,
+  parentId?: number | null,
+): Promise<KnowledgePoint> => {
+  return commands.knowledgePointCreate(bankId, name, parentId ?? null);
+};
+
+export const deleteKnowledgePoint = async (id: number): Promise<SuccessResult> => {
+  return commands.knowledgePointDelete(id);
+};
+
+export const linkQuestionKnowledgePoints = async (
+  questionId: number,
+  kpIds: number[],
+): Promise<SuccessResult> => {
+  return commands.knowledgePointLinkQuestion(questionId, kpIds);
+};
+
+export const getKnowledgeMastery = async (bankId?: number | null): Promise<KnowledgeMastery[]> => {
+  return commands.knowledgePointGetMastery(bankId ?? null);
+};
+
+export const findSemanticDuplicates = async (
+  bankId: number,
+  threshold = 0.72,
+): Promise<SemanticDedupResult> => {
+  return commands.questionFindSemanticDuplicates(bankId, threshold);
+};
+
+export const findSimilarQuestions = async (
+  questionId: number,
+  limit = 5,
+): Promise<SimilarQuestion[]> => {
+  return (await commands.questionFindSimilar(questionId, limit)) as unknown as SimilarQuestion[];
+};
+
+export const searchQuestionsSemantic = async (
+  query: string,
+  bankId?: number | null,
+  limit = 10,
+): Promise<SimilarQuestion[]> => {
+  return (await commands.questionSearchSemantic(
+    bankId ?? null,
+    query,
+    limit,
+  )) as unknown as SimilarQuestion[];
+};
+
+// ==================== M7 离线排版导出 API ====================
+
+export const previewTypesetBank = async (
+  options: TypesetExportOptions,
+): Promise<TypesetPreview> => {
+  return commands.typesetPreviewBank(options);
+};
+
+export const exportTypesetBank = async (
+  options: TypesetExportOptions,
+): Promise<SaveDialogResult> => {
+  return normalizeSaveDialogResult(await commands.typesetExportBank(options));
+};
+
+// ==================== M8 DOCX/XLSX 摄取 / Anki / 本地 MCP API ====================
+
+export const selectIngestFile = async (): Promise<FileSelectionResult> => {
+  return normalizeFileSelectionResult(await commands.ingestSelectFile());
+};
+
+export const parseIngestFile = async (filePath: string): Promise<IngestParseResult> => {
+  return commands.ingestParseFile(filePath);
+};
+
+export const exportAnkiApkg = async (bankId: number): Promise<SaveDialogResult> => {
+  return normalizeSaveDialogResult(await commands.ankiExportApkg(bankId));
+};
+
+export const getMcpStatus = async (): Promise<McpServerStatus> => {
+  return commands.mcpGetStatus();
+};
+
+export const startMcpServer = async (port?: number | null): Promise<McpServerStatus> => {
+  return commands.mcpStart(port ?? null);
+};
+
+export const stopMcpServer = async (): Promise<McpServerStatus> => {
+  return commands.mcpStop();
+};
+
+export const rotateMcpToken = async (): Promise<McpServerStatus> => {
+  return commands.mcpRotateToken();
+};
+
 // ==================== 默认导出 ====================
 
 export default {
@@ -627,5 +787,38 @@ export default {
     updateFromPractice: updateWrongBookFromPractice,
     removeItem: removeWrongBookItem,
     clear: clearWrongBook,
+  },
+  review: {
+    getDueQueue: getDueReviewQueue,
+    submitRating: submitReviewRating,
+    getForecast: getReviewForecast,
+    optimizeParameters: optimizeFsrsParameters,
+  },
+  knowledge: {
+    list: listKnowledgePoints,
+    create: createKnowledgePoint,
+    delete: deleteKnowledgePoint,
+    linkQuestion: linkQuestionKnowledgePoints,
+    getMastery: getKnowledgeMastery,
+  },
+  semantic: {
+    findDuplicates: findSemanticDuplicates,
+    findSimilar: findSimilarQuestions,
+    search: searchQuestionsSemantic,
+  },
+  typeset: {
+    preview: previewTypesetBank,
+    export: exportTypesetBank,
+  },
+  ingest: {
+    selectFile: selectIngestFile,
+    parseFile: parseIngestFile,
+    exportAnkiApkg,
+  },
+  mcp: {
+    getStatus: getMcpStatus,
+    start: startMcpServer,
+    stop: stopMcpServer,
+    rotateToken: rotateMcpToken,
   },
 };

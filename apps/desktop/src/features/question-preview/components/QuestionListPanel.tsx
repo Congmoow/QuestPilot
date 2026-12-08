@@ -4,6 +4,7 @@ import {
   BookOpen,
   Download,
   Edit,
+  FileOutput,
   Filter,
   Plus,
   RotateCcw,
@@ -17,6 +18,7 @@ import { cn } from '../../../lib/utils';
 import { VirtualStack } from '../../../shared/ui/VirtualStack';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import DuplicateCheckDialog from './DuplicateCheckDialog';
+import ExamExportDialog from './ExamExportDialog';
 import TrashDialog from './TrashDialog';
 import QuestionEditDialog from '../../../components/QuestionEditDialog';
 import CodeAwareText from '../../../components/CodeAwareText';
@@ -138,6 +140,7 @@ const QuestionListPanel = ({
 }: QuestionListPanelProps) => {
   const [viewingQuestion, setViewingQuestion] = useState<Question | null>(null);
   const [trashDialogOpen, setTrashDialogOpen] = useState(false);
+  const [examExportOpen, setExamExportOpen] = useState(false);
 
   if (!selectedBank) return null;
 
@@ -193,6 +196,14 @@ const QuestionListPanel = ({
               onClick={() => setTrashDialogOpen(true)}
             >
               回收站
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              icon={FileOutput}
+              onClick={() => setExamExportOpen(true)}
+              disabled={bankTotal === 0}
+            >
+              组卷排版 / Anki
             </ActionButton>
             <ActionButton
               variant="secondary"
@@ -456,6 +467,14 @@ const QuestionListPanel = ({
         open={trashDialogOpen}
         onClose={() => setTrashDialogOpen(false)}
         bankId={selectedBank.id}
+      />
+
+      <ExamExportDialog
+        open={examExportOpen}
+        onClose={() => setExamExportOpen(false)}
+        bankId={selectedBank.id}
+        bankName={selectedBank.name}
+        selectedQuestionIds={selectedIds}
       />
 
       <QuestionDetailSheet

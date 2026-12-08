@@ -23,6 +23,19 @@ export const queryKeys = {
     typeDistribution: (bankId: number | null) => ['dashboard', 'typeDistribution', bankId] as const,
     practiceStats: () => ['dashboard', 'practiceStats'] as const,
     practiceRecords: (bankId: number | null) => ['dashboard', 'practiceRecords', bankId] as const,
+    activityHeatmap: (days: number) => ['dashboard', 'activityHeatmap', days] as const,
+    reviewForecast: (bankId: number | null, days: number) =>
+      ['dashboard', 'reviewForecast', bankId, days] as const,
+    knowledgeMastery: (bankId: number | null) => ['dashboard', 'knowledgeMastery', bankId] as const,
+  },
+  review: {
+    dueQueue: (bankId: number | null) => ['review', 'dueQueue', bankId] as const,
+  },
+  knowledge: {
+    list: (bankId: number) => ['knowledge', 'list', bankId] as const,
+  },
+  mcp: {
+    status: () => ['mcp', 'status'] as const,
   },
   wrongBook: {
     items: (bankId: number | null, page: number, pageSize: number) =>

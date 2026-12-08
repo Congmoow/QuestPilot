@@ -815,3 +815,295 @@ async fn trash_restore_updates_bank_counts_revisions_and_emits_change_log() {
             .any(|c| c.op == "update" && c.table_name == "questions" && c.pk == q1.id)
     );
 }
+
+#[tokio::test]
+async fn m6_fts5_trigram_search_syncs_with_updates_and_soft_delete() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "计算机网络".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q1 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "请简述 TCP 三次握手建立连接的过程与目的".into(),
+                options: None,
+                answer: "SYN -> SYN-ACK -> ACK".into(),
+                analysis: Some("防止已失效的连接请求报文段突然传到服务端".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let _q2 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "HTTP/3 基于 QUIC 与 UDP 传输".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // 1. >= 3 字符中文 FTS5 trigram 命中题干与解析
+    let (hits, total) = app
+        .search_questions_paginated(bank.id, "三次握手".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(total, 1);
+    assert_eq!(hits[0].id, q1.id);
+
+    let (analysis_hits, analysis_total) = app
+        .search_questions_paginated(bank.id, "已失效的连接".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(analysis_total, 1);
+    assert_eq!(analysis_hits[0].id, q1.id);
+
+    // 2. 1-2 字符短关键词走 LIKE 兜底，不返回空
+    let (short_hits, short_total) = app
+        .search_questions_paginated(bank.id, "握手".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(short_total, 1);
+    assert_eq!(short_hits[0].id, q1.id);
+
+    // 3. 含 FTS5 特殊符号的查询不报错
+    let (special_hits, _) = app
+        .search_questions_paginated(bank.id, "HTTP/3".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(special_hits.len(), 1);
+
+    // 4. 更新题干后 FTS5 触发器实时同步：旧词消失、新词命中
+    app.update_question(
+        q1.id,
+        CreateQuestionInput {
+            r#type: "short".into(),
+            content: "请简述 TCP 四次挥手释放连接的过程".into(),
+            options: None,
+            answer: "FIN -> ACK -> FIN -> ACK".into(),
+            analysis: Some("TIME_WAIT 持续 2MSL".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let (_, old_total) = app
+        .search_questions_paginated(bank.id, "三次握手".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(old_total, 0);
+    let (new_hits, new_total) = app
+        .search_questions_paginated(bank.id, "四次挥手".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(new_total, 1);
+    assert_eq!(new_hits[0].id, q1.id);
+
+    // 5. 软删除后搜索不再返回该题
+    app.delete_questions(&[q1.id]).await.unwrap();
+    let (_, deleted_total) = app
+        .search_questions_paginated(bank.id, "四次挥手".into(), 0, 20, None)
+        .await
+        .unwrap();
+    assert_eq!(deleted_total, 0);
+}
+
+#[tokio::test]
+async fn m6_fsrs_review_forecast_optimizer_bkt_and_heatmap() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "数据结构".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q1 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "红黑树是最坏时间复杂度为 O(log n) 的自平衡二叉查找树".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // 创建知识点并绑定题目
+    let kp = app
+        .create_knowledge_point(bank.id, "平衡树".into(), None)
+        .await
+        .unwrap();
+    app.link_question_knowledge_points(q1.id, vec![kp.id])
+        .await
+        .unwrap();
+
+    let mastery_before = app.get_knowledge_mastery(Some(bank.id)).await.unwrap();
+    assert_eq!(mastery_before.len(), 1);
+    assert_eq!(mastery_before[0].question_count, 1);
+    let p0 = mastery_before[0].p_mastered;
+
+    // 1. 首次答错（Again）进入待复习队列与错题本
+    let out_again = app
+        .submit_review_rating(q1.id, qp_domain::FsrsRating::Again)
+        .await
+        .unwrap();
+    assert_eq!(out_again.state.lapses, 1);
+    assert_eq!(out_again.interval_days, 0.0);
+
+    let due = app
+        .get_due_review_queue(Some(bank.id), Some(20))
+        .await
+        .unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].question.id, q1.id);
+
+    // 2. 连续两次评分 Good 与 Easy：稳定度上升、间隔 > 0、BKT 掌握度提升
+    let out_good = app
+        .submit_review_rating(q1.id, qp_domain::FsrsRating::Good)
+        .await
+        .unwrap();
+    assert!(out_good.interval_days >= 1.0);
+    let out_easy = app
+        .submit_review_rating(q1.id, qp_domain::FsrsRating::Easy)
+        .await
+        .unwrap();
+    assert!(out_easy.state.stability >= out_good.state.stability);
+
+    let mastery_after = app.get_knowledge_mastery(Some(bank.id)).await.unwrap();
+    assert!(mastery_after[0].p_mastered > p0);
+    assert_eq!(mastery_after[0].evidence_count, 3);
+
+    // 3. 14 天复习预测应返回 14 天序列且总计数至少含该题
+    let forecast = app
+        .get_review_forecast(Some(bank.id), Some(14))
+        .await
+        .unwrap();
+    assert_eq!(forecast.len(), 14);
+
+    // 4. 活动热力图应记录今天 3 次作答（2 次正确 + 1 次错误）
+    let heatmap = app.get_activity_heatmap(Some(30)).await.unwrap();
+    assert_eq!(heatmap.len(), 1);
+    assert_eq!(heatmap[0].attempt_count, 3);
+    assert_eq!(heatmap[0].correct_count, 2);
+
+    // 5. FSRS 参数优化（再补 2 条记录达到 >= 4 条样本）
+    app.submit_review_rating(q1.id, qp_domain::FsrsRating::Good)
+        .await
+        .unwrap();
+    app.submit_review_rating(q1.id, qp_domain::FsrsRating::Hard)
+        .await
+        .unwrap();
+    let opt = app.optimize_fsrs_parameters().await.unwrap();
+    assert_eq!(opt.weights.len(), 19);
+    assert!(opt.sample_count >= 5);
+    assert!(opt.optimized_loss <= opt.initial_loss + 1e-9);
+}
+
+#[tokio::test]
+async fn m6_local_semantic_dedup_and_similar_question_search() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "操作系统".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q1 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "请简述操作系统中进程与线程的核心区别和调度开销差异".into(),
+                options: None,
+                answer: "进程是资源分配的基本单位，线程是CPU调度的基本单位".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let q2 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "简述操作系统里进程与线程的核心区别以及调度开销差异".into(),
+                options: None,
+                answer: "进程负责资源分配，线程负责CPU调度".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let q3 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "光合作用在植物叶绿体中进行并释放氧气".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // 精确查重发现 0 组（措辞不同），但语义查重应精准检出 q1 与 q2
+    let exact = app.find_duplicates(bank.id).await.unwrap();
+    assert_eq!(exact.total_duplicate_count, 0);
+
+    let semantic = app
+        .find_semantic_duplicates(bank.id, Some(0.65))
+        .await
+        .unwrap();
+    assert_eq!(semantic.groups.len(), 1);
+    assert_eq!(semantic.groups[0].keep_id, q1.id);
+    assert_eq!(semantic.groups[0].duplicate_ids, vec![q2.id]);
+
+    // 相似题检索应把 q2 排在 q3 之前
+    let similar = app.find_similar_questions(q1.id, Some(5)).await.unwrap();
+    assert!(!similar.is_empty());
+    assert_eq!(similar[0].question.id, q2.id);
+    assert!(similar.iter().all(|s| s.question.id != q1.id));
+
+    // 自然语言语义检索应命中生物题 q3
+    let query_hits = app
+        .search_questions_semantic(Some(bank.id), "叶绿体光合作用释放氧气".into(), Some(3))
+        .await
+        .unwrap();
+    assert!(!query_hits.is_empty());
+    assert_eq!(query_hits[0].question.id, q3.id);
+
+    // 向量缓存表应已持久化 3 条记录
+    let cached_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM question_embeddings")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(cached_count, 3);
+}

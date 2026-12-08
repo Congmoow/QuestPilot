@@ -2,13 +2,17 @@ pub mod ai_cmd;
 pub mod csv;
 pub mod draft;
 pub mod icon;
+pub mod ingest;
+pub mod mcp;
 pub mod practice;
 pub mod prompt_chat;
 pub mod question;
 pub mod question_bank;
+pub mod review;
 pub mod settings;
 pub mod stats;
 pub mod toml;
+pub mod typeset;
 pub mod wrong_book;
 
 use std::path::PathBuf;

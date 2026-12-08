@@ -1,18 +1,18 @@
-import { useContext, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import type { EChartsCoreOption } from 'echarts/core';
 import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { BookOpenCheck, ChevronRight, Loader2, Play, Plus, RefreshCw, Upload } from 'lucide-react';
+  BookOpenCheck,
+  Calendar,
+  ChevronRight,
+  Flame,
+  Loader2,
+  Play,
+  Plus,
+  Radar,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
 import { motion } from 'framer-motion';
 import {
   BankGlyphIcon,
@@ -38,12 +38,8 @@ import {
 import Dialog from '../components/Dialog';
 import { ThemeContext } from '../components/Layout';
 import { TYPE_LABELS } from '../lib/questionLabels';
-import {
-  buildAccuracyHorizontalStops,
-  buildAccuracyStrokeStops,
-  getAccuracyChartColor,
-} from '../lib/semanticColors';
-import { AccuracyTooltip, PieTooltip } from '../features/dashboard/components/ChartTooltips';
+import { getAccuracyChartColor } from '../lib/semanticColors';
+import EChartsCanvas from '../features/dashboard/components/EChartsCanvas';
 import {
   TYPE_ORDER,
   TYPE_COLORS,
@@ -52,6 +48,13 @@ import {
   formatNumber,
   useDashboard,
 } from '../features/dashboard/hooks/useDashboard';
+
+function formatIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -86,6 +89,9 @@ const Dashboard = () => {
     bankOverviewList,
     selectedBankSummary,
     practiceChartData,
+    reviewForecast,
+    activityHeatmap,
+    knowledgeMastery,
     refetchAll,
   } = useDashboard();
 
@@ -98,6 +104,13 @@ const Dashboard = () => {
       })
       .replace(/\//g, '-'),
   );
+
+  const [heatmapRange] = useState<[string, string]>(() => {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - 89);
+    return [formatIsoDate(start), formatIsoDate(end)];
+  });
 
   const intakeTrendText =
     dashboardStats.todayQuestions > 0
@@ -146,17 +159,19 @@ const Dashboard = () => {
     },
   ];
 
-  const chartData = TYPE_ORDER.map((type) => {
-    const found = typeDistribution.find((item) => item.type === type);
-    return {
-      name: TYPE_LABELS[type as keyof typeof TYPE_LABELS],
-      value: found ? found.count : 0,
-      type,
-    };
-  }).filter((item) => item.value > 0);
+  const chartData = useMemo(
+    () =>
+      TYPE_ORDER.map((type) => {
+        const found = typeDistribution.find((item) => item.type === type);
+        return {
+          name: TYPE_LABELS[type as keyof typeof TYPE_LABELS],
+          value: found ? found.count : 0,
+          type,
+        };
+      }).filter((item) => item.value > 0),
+    [typeDistribution],
+  );
 
-  const displayChartData =
-    chartData.length > 0 ? chartData : [{ name: '暂无数据', value: 1, type: 'empty' }];
   const currentTotalQuestions = typeDistribution.reduce((sum, item) => sum + item.count, 0);
   const distributionTotal = selectedTypeBankId
     ? currentTotalQuestions
@@ -164,68 +179,279 @@ const Dashboard = () => {
 
   const gridColor = isDark ? '#292929' : '#E5E5E5';
   const tickColor = isDark ? '#A3A3A3' : '#737373';
-  const cursorColor = isDark ? '#525252' : '#D4D4D4';
-  const dotFill = isDark ? '#161616' : '#FFFFFF';
+  const tooltipBg = isDark ? '#1c1c1c' : '#ffffff';
+  const tooltipBorder = isDark ? '#323232' : '#e5e7eb';
+  const tooltipText = isDark ? '#f3f4f6' : '#111827';
   const pieStroke = isDark ? '#1C1C1C' : '#FAFAFA';
   const emptyPieFill = isDark ? '#292929' : '#E5E5E5';
   const pieColors = isDark ? TYPE_COLORS_DARK : TYPE_COLORS;
 
   const accuracyValues = practiceChartData.map((item) => Number(item.accuracy || 0));
-  const minAccuracy = accuracyValues.length > 0 ? Math.min(...accuracyValues) : 0;
-  const maxAccuracy = accuracyValues.length > 0 ? Math.max(...accuracyValues) : 0;
-  const isFlatAccuracyLine = maxAccuracy - minAccuracy < 0.5;
   const latestAccuracy = accuracyValues.length > 0 ? accuracyValues[accuracyValues.length - 1] : 0;
   const latestAccuracyColor = getAccuracyChartColor(latestAccuracy, isDark);
-  const accuracyStrokeStops = buildAccuracyStrokeStops(accuracyValues, isDark);
-  const accuracyAreaStops = buildAccuracyHorizontalStops(accuracyValues, isDark);
 
-  const renderAccuracyDot = (props: {
-    cx?: number;
-    cy?: number;
-    index?: number;
-    payload?: { accuracy?: number };
-  }) => {
-    const { cx, cy, index, payload } = props;
-    if (typeof cx !== 'number' || typeof cy !== 'number') {
-      return <g key={`dot-empty-${index ?? 0}`} />;
-    }
-    const color = getAccuracyChartColor(Number(payload?.accuracy ?? 0), isDark);
-    return (
-      <circle
-        key={`dot-${index ?? cx}`}
-        cx={cx}
-        cy={cy}
-        r={3.5}
-        fill={dotFill}
-        stroke={color}
-        strokeWidth={2}
-      />
-    );
-  };
+  const accuracyOption = useMemo<EChartsCoreOption>(
+    () => ({
+      animation: false,
+      grid: { top: 14, right: 16, bottom: 24, left: 42 },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const item =
+            typeof first?.dataIndex === 'number' ? practiceChartData[first.dataIndex] : undefined;
+          if (!item) return '';
+          return `<div><strong>${item.fullDate || item.date}</strong> ${item.time}<br/>正确率：<b>${item.accuracy}%</b>（${item.correctCount}/${item.totalQuestions}）</div>`;
+        },
+      },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: practiceChartData.map((item) => item.date),
+        axisLine: { lineStyle: { color: gridColor } },
+        axisTick: { show: false },
+        axisLabel: { color: tickColor, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        min: 0,
+        max: 100,
+        interval: 25,
+        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+        axisLabel: { color: tickColor, fontSize: 11, formatter: '{value}%' },
+      },
+      series: [
+        {
+          type: 'line',
+          smooth: 0.3,
+          symbol: 'circle',
+          symbolSize: 7,
+          lineStyle: { width: 2.5, color: latestAccuracyColor },
+          areaStyle: {
+            color: {
+              type: 'linear',
+              x: 0,
+              y: 0,
+              x2: 0,
+              y2: 1,
+              colorStops: [
+                { offset: 0, color: `${latestAccuracyColor}40` },
+                { offset: 1, color: `${latestAccuracyColor}02` },
+              ],
+            },
+          },
+          data: practiceChartData.map((item) => {
+            const color = getAccuracyChartColor(Number(item.accuracy || 0), isDark);
+            return {
+              value: item.accuracy,
+              itemStyle: {
+                color: isDark ? '#161616' : '#ffffff',
+                borderColor: color,
+                borderWidth: 2,
+              },
+            };
+          }),
+        },
+      ],
+    }),
+    [
+      gridColor,
+      isDark,
+      latestAccuracyColor,
+      practiceChartData,
+      tickColor,
+      tooltipBg,
+      tooltipBorder,
+      tooltipText,
+    ],
+  );
 
-  const renderAccuracyActiveDot = (props: {
-    cx?: number;
-    cy?: number;
-    index?: number;
-    payload?: { accuracy?: number };
-  }) => {
-    const { cx, cy, index, payload } = props;
-    if (typeof cx !== 'number' || typeof cy !== 'number') {
-      return <g key={`active-dot-empty-${index ?? 0}`} />;
-    }
-    const color = getAccuracyChartColor(Number(payload?.accuracy ?? 0), isDark);
-    return (
-      <circle
-        key={`active-dot-${index ?? cx}`}
-        cx={cx}
-        cy={cy}
-        r={5}
-        fill={color}
-        stroke={dotFill}
-        strokeWidth={2}
-      />
-    );
-  };
+  const pieOption = useMemo<EChartsCoreOption>(() => {
+    const data =
+      chartData.length > 0
+        ? chartData.map((entry) => ({
+            name: entry.name,
+            value: entry.value,
+            itemStyle: {
+              color: pieColors[TYPE_ORDER.indexOf(entry.type) % pieColors.length],
+              borderColor: pieStroke,
+              borderWidth: 2.5,
+            },
+          }))
+        : [{ name: '暂无数据', value: 1, itemStyle: { color: emptyPieFill, borderWidth: 0 } }];
+
+    return {
+      animation: false,
+      tooltip:
+        chartData.length > 0
+          ? {
+              trigger: 'item',
+              backgroundColor: tooltipBg,
+              borderColor: tooltipBorder,
+              textStyle: { color: tooltipText, fontSize: 12 },
+              formatter: '{b}：{c} 题 ({d}%)',
+            }
+          : { show: false },
+      series: [
+        {
+          type: 'pie',
+          radius: ['62%', '88%'],
+          center: ['50%', '50%'],
+          padAngle: chartData.length > 1 ? 2 : 0,
+          label: { show: false },
+          emphasis: { scale: chartData.length > 0, scaleSize: 4 },
+          data,
+        },
+      ],
+    };
+  }, [chartData, emptyPieFill, pieColors, pieStroke, tooltipBg, tooltipBorder, tooltipText]);
+
+  const forecastTotalDue = useMemo(
+    () => reviewForecast.reduce((sum, day) => sum + Number(day.dueCount || 0), 0),
+    [reviewForecast],
+  );
+
+  const forecastOption = useMemo<EChartsCoreOption>(
+    () => ({
+      animation: false,
+      grid: { top: 14, right: 12, bottom: 26, left: 36 },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const item =
+            typeof first?.dataIndex === 'number' ? reviewForecast[first.dataIndex] : undefined;
+          if (!item) return '';
+          return `<div><strong>${item.date}</strong><br/>待复习：<b>${item.dueCount}</b> 题</div>`;
+        },
+      },
+      xAxis: {
+        type: 'category',
+        data: reviewForecast.map((d, idx) => (idx === 0 ? '今天' : d.date.slice(5))),
+        axisLine: { lineStyle: { color: gridColor } },
+        axisTick: { show: false },
+        axisLabel: { color: tickColor, fontSize: 10 },
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+        axisLabel: { color: tickColor, fontSize: 11 },
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 20,
+          data: reviewForecast.map((d, idx) => ({
+            value: d.dueCount,
+            itemStyle: {
+              borderRadius: [4, 4, 0, 0],
+              color: idx === 0 ? (isDark ? '#f59e0b' : '#d97706') : isDark ? '#38bdf8' : '#2563eb',
+            },
+          })),
+        },
+      ],
+    }),
+    [gridColor, isDark, reviewForecast, tickColor, tooltipBg, tooltipBorder, tooltipText],
+  );
+
+  const totalHeatmapAttempts = useMemo(
+    () => activityHeatmap.reduce((sum, item) => sum + Number(item.attemptCount || 0), 0),
+    [activityHeatmap],
+  );
+
+  const heatmapOption = useMemo<EChartsCoreOption>(() => {
+    const maxVal = Math.max(4, ...activityHeatmap.map((item) => Number(item.attemptCount || 0)));
+    return {
+      animation: false,
+      tooltip: {
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+        formatter: (params: unknown) => {
+          const val = (params as { value?: [string, number] })?.value;
+          if (!val) return '';
+          return `<div><strong>${val[0]}</strong><br/>作答：<b>${val[1]}</b> 题</div>`;
+        },
+      },
+      visualMap: {
+        show: false,
+        min: 0,
+        max: maxVal,
+        inRange: {
+          color: isDark
+            ? ['#1f2937', '#14532d', '#15803d', '#22c55e', '#4ade80']
+            : ['#f1f5f9', '#bbf7d0', '#4ade80', '#16a34a', '#15803d'],
+        },
+      },
+      calendar: {
+        top: 24,
+        left: 26,
+        right: 14,
+        bottom: 8,
+        cellSize: ['auto', 15],
+        range: heatmapRange,
+        itemStyle: {
+          borderWidth: 2,
+          borderColor: isDark ? '#161616' : '#ffffff',
+          borderRadius: 3,
+        },
+        yearLabel: { show: false },
+        monthLabel: { color: tickColor, fontSize: 10 },
+        dayLabel: { color: tickColor, fontSize: 10, nameMap: 'ZH' },
+        splitLine: { show: false },
+      },
+      series: [
+        {
+          type: 'heatmap',
+          coordinateSystem: 'calendar',
+          data: activityHeatmap.map((item) => [item.date, item.attemptCount]),
+        },
+      ],
+    };
+  }, [activityHeatmap, heatmapRange, isDark, tickColor, tooltipBg, tooltipBorder, tooltipText]);
+
+  const radarOption = useMemo<EChartsCoreOption>(() => {
+    const items = knowledgeMastery.slice(0, 8);
+    return {
+      animation: false,
+      tooltip: {
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+      },
+      radar: {
+        radius: '68%',
+        indicator: items.map((kp) => ({ name: kp.name, max: 100 })),
+        axisName: { color: tickColor, fontSize: 11 },
+        splitLine: { lineStyle: { color: gridColor } },
+        splitArea: { areaStyle: { color: ['transparent'] } },
+      },
+      series: [
+        {
+          type: 'radar',
+          data: [
+            {
+              name: '知识点掌握度 (%)',
+              value: items.map((kp) => Math.round((kp.pMastered ?? 0.2) * 100)),
+              areaStyle: { color: isDark ? 'rgba(56, 189, 248, 0.24)' : 'rgba(37, 99, 235, 0.18)' },
+              lineStyle: { color: isDark ? '#38bdf8' : '#2563eb', width: 2 },
+              itemStyle: { color: isDark ? '#38bdf8' : '#2563eb' },
+            },
+          ],
+        },
+      ],
+    };
+  }, [gridColor, isDark, knowledgeMastery, tickColor, tooltipBg, tooltipBorder, tooltipText]);
 
   const summarySubtitle = `${todayText} · 共 ${banks.length} 个题库、${formatNumber(dashboardStats.totalQuestions)} 道题目${
     totalWrongCount > 0 ? `，${formatNumber(totalWrongCount)} 道错题待复习` : ''
@@ -367,103 +593,54 @@ const Dashboard = () => {
                 className="min-h-[210px] bg-white/70 dark:bg-[#161616]"
               />
             ) : (
-              <div className="h-[210px] min-w-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={practiceChartData}
-                    margin={{ top: 10, right: 14, left: -4, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="accuracyLineStroke" x1="0" y1="0" x2="0" y2="1">
-                        {accuracyStrokeStops.map((stop, idx) => (
-                          <stop
-                            key={`stroke-stop-${idx}-${stop.offset}`}
-                            offset={stop.offset}
-                            stopColor={stop.color}
-                          />
-                        ))}
-                      </linearGradient>
-                      <linearGradient id="accuracyAreaColor" x1="0" y1="0" x2="1" y2="0">
-                        {accuracyAreaStops.map((stop, idx) => (
-                          <stop
-                            key={`area-color-stop-${idx}-${stop.offset}`}
-                            offset={stop.offset}
-                            stopColor={stop.color}
-                          />
-                        ))}
-                      </linearGradient>
-                      <linearGradient id="accuracyAreaFadeGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#FFFFFF" stopOpacity={isDark ? 0.3 : 0.24} />
-                        <stop offset="55%" stopColor="#FFFFFF" stopOpacity={isDark ? 0.16 : 0.12} />
-                        <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
-                      </linearGradient>
-                      <mask
-                        id="accuracyAreaFadeMask"
-                        x="0"
-                        y="0"
-                        width="1"
-                        height="1"
-                        maskUnits="objectBoundingBox"
-                        maskContentUnits="objectBoundingBox"
-                      >
-                        <rect x="0" y="0" width="1" height="1" fill="url(#accuracyAreaFadeGrad)" />
-                      </mask>
-                      <pattern
-                        id="accuracyAreaFill"
-                        x="0"
-                        y="0"
-                        width="1"
-                        height="1"
-                        patternUnits="objectBoundingBox"
-                        patternContentUnits="objectBoundingBox"
-                      >
-                        <rect
-                          x="0"
-                          y="0"
-                          width="1"
-                          height="1"
-                          fill="url(#accuracyAreaColor)"
-                          mask="url(#accuracyAreaFadeMask)"
-                        />
-                      </pattern>
-                    </defs>
-                    <CartesianGrid stroke={gridColor} strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tick={{ fontSize: 11, fill: tickColor }}
-                      axisLine={{ stroke: gridColor }}
-                      tickLine={false}
-                      dy={4}
-                    />
-                    <YAxis
-                      domain={[0, 100]}
-                      ticks={[0, 25, 50, 75, 100]}
-                      tick={{ fontSize: 11, fill: tickColor }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) => `${v}%`}
-                      width={42}
-                    />
-                    <Tooltip
-                      cursor={{ stroke: cursorColor, strokeWidth: 1, strokeDasharray: '3 3' }}
-                      content={<AccuracyTooltip />}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="accuracy"
-                      stroke={isFlatAccuracyLine ? latestAccuracyColor : 'url(#accuracyLineStroke)'}
-                      strokeWidth={2.25}
-                      fill="url(#accuracyAreaFill)"
-                      fillOpacity={1}
-                      isAnimationActive={false}
-                      dot={renderAccuracyDot}
-                      activeDot={renderAccuracyActiveDot}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
+              <EChartsCanvas option={accuracyOption} height={210} ariaLabel="练习正确率趋势图" />
             )}
           </ChartCard>
+
+          {/* M6/M8 FSRS 14天复习预测 + 90天学习活跃度热力图 */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <ChartCard
+              title="FSRS 未来 14 天复习预测"
+              icon={Calendar}
+              action={
+                <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                  14 天共{' '}
+                  <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                    {formatNumber(forecastTotalDue)}
+                  </strong>{' '}
+                  题
+                </span>
+              }
+            >
+              {reviewForecast.length === 0 ? (
+                <div className="flex h-[180px] items-center justify-center text-xs text-gray-400">
+                  暂无 FSRS 排期数据，完成刷题或错题复习后自动生成
+                </div>
+              ) : (
+                <EChartsCanvas
+                  option={forecastOption}
+                  height={180}
+                  ariaLabel="FSRS 未来14天复习负荷预测柱状图"
+                />
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="近 90 天学习热力图"
+              icon={Flame}
+              action={
+                <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                  累计作答{' '}
+                  <strong className="font-semibold text-gray-900 dark:text-gray-100">
+                    {formatNumber(totalHeatmapAttempts)}
+                  </strong>{' '}
+                  次
+                </span>
+              }
+            >
+              <EChartsCanvas option={heatmapOption} height={180} ariaLabel="近90天学习热力图" />
+            </ChartCard>
+          </div>
 
           <ChartCard
             title="题型分布"
@@ -488,34 +665,7 @@ const Dashboard = () => {
           >
             <div className="grid items-center gap-6 md:grid-cols-[176px_minmax(0,1fr)]">
               <div className="relative mx-auto h-[176px] w-[176px] shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={displayChartData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={54}
-                      outerRadius={76}
-                      paddingAngle={chartData.length > 1 ? 2.5 : 0}
-                      dataKey="value"
-                      stroke={pieStroke}
-                      strokeWidth={2.5}
-                      isAnimationActive={false}
-                    >
-                      {displayChartData.map((entry, index) => (
-                        <Cell
-                          key={`cell-${entry.type}-${index}`}
-                          fill={
-                            chartData.length > 0
-                              ? pieColors[TYPE_ORDER.indexOf(entry.type) % pieColors.length]
-                              : emptyPieFill
-                          }
-                        />
-                      ))}
-                    </Pie>
-                    {chartData.length > 0 && <Tooltip content={<PieTooltip />} />}
-                  </PieChart>
-                </ResponsiveContainer>
+                <EChartsCanvas option={pieOption} height={176} ariaLabel="题型分布环形图" />
                 <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
                   <p className="text-[11px] font-medium text-gray-400">
                     {selectedTypeBankId ? '题库题数' : '总题数'}
@@ -565,6 +715,38 @@ const Dashboard = () => {
               </div>
             </div>
           </ChartCard>
+
+          {knowledgeMastery.length > 0 && (
+            <ChartCard title="知识点掌握度（BKT 模型）" icon={Radar}>
+              {knowledgeMastery.length >= 3 ? (
+                <EChartsCanvas option={radarOption} height={230} ariaLabel="知识点掌握度雷达图" />
+              ) : (
+                <div className="space-y-2.5">
+                  {knowledgeMastery.map((kp) => {
+                    const pct = Math.round((kp.pMastered ?? 0.2) * 100);
+                    return (
+                      <div key={kp.kpId} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-gray-800 dark:text-gray-200">
+                            {kp.name}
+                          </span>
+                          <span className="tabular-nums text-gray-500 dark:text-gray-400">
+                            掌握度 {pct}% · {kp.evidenceCount} 次证据
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-[#292929]">
+                          <div
+                            className="h-full rounded-full bg-blue-500 transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </ChartCard>
+          )}
         </div>
 
         <div className="min-w-0 space-y-5">

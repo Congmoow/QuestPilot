@@ -241,3 +241,80 @@ pub struct DbHealthStatus {
     pub migrated_from_v1: bool,
     pub backup_path: Option<String>,
 }
+
+/// FSRS 到期待复习条目（题目 + 当前复习状态）。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DueReviewItem {
+    pub question: Question,
+    pub review_state: crate::review::ReviewState,
+    pub retrievability: f64,
+}
+
+/// FSRS 未来复习压力预测单日条目。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FsrsForecastDay {
+    pub date: String,
+    pub due_count: i64,
+}
+
+/// 知识点树节点。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgePoint {
+    pub id: i64,
+    pub bank_id: i64,
+    pub parent_id: Option<i64>,
+    pub name: String,
+    pub created_at: String,
+}
+
+/// 知识点掌握度视图（供雷达图与薄弱点专练使用）。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeMastery {
+    pub kp_id: i64,
+    pub bank_id: i64,
+    pub name: String,
+    pub p_mastered: f64,
+    pub evidence_count: i64,
+    pub question_count: i64,
+    pub updated_at: String,
+}
+
+/// 语义相似重复题分组。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticDuplicateGroup {
+    pub keep_id: i64,
+    pub duplicate_ids: Vec<i64>,
+    pub sample_content: String,
+    pub avg_similarity: f64,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticDedupResult {
+    pub groups: Vec<SemanticDuplicateGroup>,
+    pub total_duplicate_count: i64,
+    pub threshold: f64,
+}
+
+/// 相似题目检索结果（RAG / 举一反三）。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SimilarQuestion {
+    pub question: Question,
+    pub similarity: f64,
+}
+
+/// 看板学习日历热力图单日活动计数。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyActivityPoint {
+    pub date: String,
+    pub attempt_count: i64,
+    pub correct_count: i64,
+}

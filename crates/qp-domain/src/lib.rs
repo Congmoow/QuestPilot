@@ -14,7 +14,11 @@ pub use grading::{
 pub use models::*;
 pub use question::{FillBlankSpec, QuestionKind, QuestionOption, QuestionRecord, QuestionRevision};
 pub use review::{
-    ReviewCardState, ReviewState, apply_practice_outcome, synthesize_review_state_from_legacy,
+    DEFAULT_FSRS5_WEIGHTS, FsrsOptimizationResult, FsrsOptimizationSample, FsrsParameters,
+    FsrsRating, FsrsReviewOutcome, ReviewCardState, ReviewState, add_days_to_sqlite_utc,
+    apply_practice_outcome, elapsed_days_between_utc, fsrs_next_interval, fsrs_retrievability,
+    optimize_fsrs_parameters, schedule_fsrs_review, synthesize_review_state_from_legacy,
+    update_bkt_mastery,
 };
 pub use validation::{
     default_if_blank, normalize_description, validate_bank_name, validate_messages,
