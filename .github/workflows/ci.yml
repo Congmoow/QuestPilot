@@ -30,6 +30,9 @@ jobs:
       - name: i18n key parity check
         run: pnpm run i18n:check
 
+      - name: Build Paraglide i18n runtime
+        run: pnpm run i18n:build
+
       - name: Lint (oxlint)
         run: pnpm run lint
 
@@ -41,6 +44,9 @@ jobs:
 
       - name: Unit tests
         run: pnpm run test:unit
+
+      - name: API contract tests
+        run: pnpm run test:api-contract
 
       - name: Build desktop frontend
         run: pnpm run build
@@ -71,6 +77,14 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
 
+      - name: Ensure Tauri frontendDist placeholder exists
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path apps/desktop/dist | Out-Null
+          if (-not (Test-Path apps/desktop/dist/index.html)) {
+            Set-Content -Path apps/desktop/dist/index.html -Value '<!doctype html><title>QuestPilot</title>' -NoNewline
+          }
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -81,7 +95,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Check TypeScript bindings drift
-        run: git diff --exit-code packages/bindings/src/index.ts
+        run: git diff --ignore-cr-at-eol --exit-code packages/bindings/src/index.ts
 
   e2e:
     name: E2E Tests (Playwright)

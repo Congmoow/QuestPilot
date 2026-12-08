@@ -15,9 +15,9 @@
     <img src="https://github.com/Congmoow/QuestPilot/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
   </a>
   <img src="https://img.shields.io/badge/Tauri-2.x-171717?style=flat&logo=tauri&logoColor=white" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/React-18-171717?style=flat&logo=react&logoColor=white" alt="React 18" />
-  <img src="https://img.shields.io/badge/Rust-2021-171717?style=flat&logo=rust&logoColor=white" alt="Rust" />
-  <img src="https://img.shields.io/badge/SQLite-Local--First-171717?style=flat&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/React-19-171717?style=flat&logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/Rust-2024-171717?style=flat&logo=rust&logoColor=white" alt="Rust 2024" />
+  <img src="https://img.shields.io/badge/SQLite-WAL%20%2B%20sqlx-171717?style=flat&logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/TypeScript-5.9-171717?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2D7356?style=flat" alt="MIT License" />
@@ -41,7 +41,7 @@
   <img src="docs/images/dashboard-light.png" alt="QuestPilot Dashboard Preview" width="920" />
 </picture>
 
-<p><em>Local-first desktop experience built with Tauri 2 + React 18 + Rust + SQLite — zero accounts, zero cloud lock-in, full keyboard flow.</em></p>
+<p><em>Local-first desktop experience built with Tauri 2 + React 19 + Rust 2024 + SQLite (sqlx WAL) — zero accounts, zero cloud lock-in, live zh-CN/EN switching, full keyboard flow.</em></p>
 
 </div>
 
@@ -54,7 +54,7 @@ Most study and question-bank tools either trap your notes behind subscriptions o
 - **100% Local-First & Private** — All banks, practice histories, wrong-question records, and AI conversations live in a local SQLite database; API keys are stored in the OS keychain.
 - **Calm Editorial Monochrome Interface** — Inspired by modern minimalist desktop tools: pure achromatic neutrals (`R = G = B`), floating workspace canvas, and restrained data-driven accents reserved strictly for charts and semantic status.
 - **Full-Loop Study Workflow** — Multi-format ingestion (`AI / JSON / TOML / CSV / Manual`) → deduplication & search → keyboard-driven practice → automatic wrong-question review → LaTeX-capable AI tutoring.
-- **Production-Grade Rust & TypeScript Engineering** — Strict 3-layer Rust backend (`Command → Service → Repository`), atomic SQLite transactions, Zod boundary contracts, and automated CI quality gates.
+- **Production-Grade Rust & TypeScript Engineering** — Hexagonal Rust workspace (`qp-domain` / `qp-app` / `qp-store`), `sqlx 0.8` async WAL pool with lossless v1.9→v2 upgrades, `tauri-specta` end-to-end typed bindings, path allowlist security, and automated Windows/Linux CI quality gates.
 
 ---
 
@@ -146,47 +146,46 @@ QuestPilot pairs a reactive TypeScript renderer with a strictly layered Rust des
 
 ```mermaid
 flowchart LR
-    subgraph Renderer["Frontend Renderer (React 18 + TypeScript + Vite 5)"]
-        UI["Pages & Feature Modules\n(Radix UI · Tailwind · Recharts · KaTeX)"]
-        TQ["TanStack Query 5\n(Cache · Invalidation · Deduplication)"]
-        API["Typed API Layer\n(src/api/index.ts + Zod 4 Validation)"]
+    subgraph Renderer["Frontend Renderer (React 19 + React Compiler + Vite 8 + Tailwind v4)"]
+        UI["Pages & Feature Modules\n(TanStack Router · Virtual · Form · XState v5 · Paraglide i18n)"]
+        TQ["TanStack Query 5 + Live Change Sync\n(50ms Coalesced Invalidation via DbChangedEvent)"]
+        API["Typed Contract Layer\n(@questpilot/bindings via tauri-specta + Zod 4)"]
         UI --> TQ --> API
     end
 
-    subgraph Core["Desktop Core (Tauri 2 + Rust 2021)"]
-        CMD["Commands Layer\nsrc-tauri/src/commands/\n(Parse · Dispatch · No SQL)"]
-        SVC["Services Layer\nsrc-tauri/src/services/\n(Domain Rules · Coordination)"]
-        REPO["Repositories Layer\nsrc-tauri/src/database/repositories/\n(SQL via with_connection / with_transaction)"]
-        STORE["DatabaseStore\n(RefCell<Connection> · Schema Migrations)"]
-        CMD --> SVC --> REPO --> STORE
+    subgraph Core["Desktop Core (Tauri 2 + Rust 2024 Hexagonal Workspace)"]
+        CMD["Tauri Adapter Shell\napps/desktop/src-tauri/\n(Async Commands · AuthorizedPathRegistry · Strict CSP)"]
+        APP["Use-Case Layer\ncrates/qp-app/\n(Async Ports · AppServices · Secret Scrubbing)"]
+        DOM["Domain Core (Zero IO)\ncrates/qp-domain/\n(QuestionKind · AppError · BLAKE3 Dedup · Grading)"]
+        STORE["SQLite Store\ncrates/qp-store/\n(sqlx 0.8 WAL Pool · Migrations · Broadcast Change Feed)"]
+        CMD --> APP --> DOM
+        APP --> STORE
     end
 
     subgraph External["Local Storage & External Services"]
-        DB[("Local SQLite\n(bundled rusqlite)")]
-        KEY["OS Keychain\n(keyring / Credential Manager)"]
+        DB[("Local SQLite\n(WAL + VACUUM INTO snapshots)")]
+        KEY["OS Keychain\n(Windows Credential Manager)"]
         AI["AI Providers\n(OpenAI · Claude · Gemini · DeepSeek · Qwen · GLM · Kimi · Custom)"]
     end
 
-    API -- "Tauri IPC (invoke)" --> CMD
+    API -- "tauri-specta IPC & Events" --> CMD
     STORE --> DB
-    SVC --> KEY
+    APP --> KEY
     CMD -- "reqwest (rustls)" --> AI
 ```
 
 ### Engineering Highlights
 
-1. **Strict 3-Layer Rust Backend (`Command → Service → Repository`)**
-   - Commands are thin IPC adapters with zero SQL; Services own business rules (threshold math, cascade guards, pagination); Repositories execute SQL exclusively through `DatabaseStore::with_connection` and `with_transaction`. See [src-tauri/ARCHITECTURE.md](src-tauri/ARCHITECTURE.md) for full invariants.
-2. **Atomic Transaction Guarantees**
-   - Batch question imports and wrong-book updates (orphan cleanup, wrong-count upsert, correct-count increment, mastery auto-removal) run inside a single `rusqlite::Transaction` — any error rolls back cleanly.
-3. **`!Send` Two-Phase Async Pattern**
-   - Because `DatabaseStore` wraps `RefCell<Connection>` (`!Send`), async AI commands strictly finish all DB reads and drop the store **before** any `.await` point, satisfying Rust's `Send` bound with zero `unsafe`.
-4. **OS Keychain Credential Storage**
-   - AI API keys are stored in the native OS credential manager (`keyring` crate) whenever available, never echoed back in plaintext to the UI, with transparent SQLite compatibility migration for legacy databases.
-5. **Versioned, Idempotent SQLite Migrations**
-   - Tracked via `schema_migrations` so upgrades apply pending DDL safely and idempotently on launch.
-6. **Type-Safe IPC Boundary**
-   - Frontend calls converge through `src/api/index.ts`, backed by TanStack Query caching and Zod 4 runtime schema validation to catch Rust/TypeScript drift early.
+1. **Hexagonal Rust Workspace (`qp-domain` / `qp-app` / `qp-store` / `questpilot-tauri`)**
+   - Domain logic (discriminated-union `QuestionKind`, structured `AppError`/`ErrorCode`, BLAKE3 dedup, pure grading with `proptest`) has zero IO dependencies; `qp-store` opens a single persistent `sqlx 0.8` WAL `SqlitePool` once at startup. See [apps/desktop/src-tauri/ARCHITECTURE.md](apps/desktop/src-tauri/ARCHITECTURE.md).
+2. **Realtime SQLite Change Feed & Lossless v1.9→v2 Upgrades**
+   - Every write transaction records `change_log` via `INSERT ... RETURNING` and broadcasts `DbChangedBatch` over Tokio channels so views stay automatically synchronized; legacy databases trigger an automatic `VACUUM INTO` backup before single-transaction migration.
+3. **End-to-End `tauri-specta` Contract & Zero-Drift CI**
+   - All 65 Tauri commands and realtime events export deterministically into `@questpilot/bindings` (`packages/bindings/src/index.ts`), verified in CI via `git diff --exit-code`.
+4. **Defense-in-Depth Desktop Security**
+   - API keys are written exclusively to the OS credential manager with readback verification and immediate SQLite plaintext scrubbing; `AuthorizedPathRegistry` blocks arbitrary path reads/writes and directory traversal; `tauri.conf.json` enforces a strict CSP and official `@tauri-apps/api/window` capabilities.
+5. **Modern React 19 + TanStack + XState v5 + Paraglide JS 2 Frontend**
+   - React Compiler automatic memoization, Vite 8 Rolldown (~8s production builds, `< 250 KB gzip` initial JS budget), Tailwind CSS v4 `@theme` tokens, TanStack Router/Query/Form/Virtual, XState v5 keyboard-first quiz state machine, and zero-reload `zh-CN` / `en` switching.
 
 ---
 
@@ -194,14 +193,12 @@ flowchart LR
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Desktop Shell** | Tauri 2, `tauri-plugin-dialog`, custom frameless window controls |
-| **Frontend** | React 18, TypeScript 5.9, React Router 6, Vite 5 |
-| **State & Validation** | TanStack Query 5, Zod 4 |
-| **UI & Styling** | Tailwind CSS 3, Radix UI Primitives, Framer Motion 11, Sonner, `cmdk`, Phosphor Duotone + Lucide Icons |
-| **Charts & Content** | Recharts 2, `react-markdown` 10, `remark-gfm`, `remark-math`, `rehype-katex` (KaTeX) |
-| **Data Parsers** | `smol-toml`, PapaParse, Rust `csv` & `toml` crates |
-| **Backend & Storage** | Rust (edition 2021), SQLite (`rusqlite` 0.32 bundled), `reqwest` 0.13 (`rustls`), `keyring` 3, `thiserror`, `tracing` |
-| **Quality & Testing** | ESLint 9 (`--max-warnings 0`), Prettier 3, Vitest 4, Playwright E2E, Rust `cargo test`, GitHub Actions CI |
+| **Desktop Shell** | Tauri 2, `@tauri-apps/api/window` capabilities, `tauri-plugin-dialog`, `tauri-specta`, strict CSP |
+| **Frontend** | React 19 + React Compiler, TypeScript 5.9, Vite 8 (Rolldown), Tailwind CSS v4 |
+| **Routing, State & Forms** | TanStack Router, TanStack Query 5, TanStack Form, TanStack Virtual, XState v5, Zod 4 |
+| **i18n, UI & Content** | Paraglide JS 2 (`zh-CN` / `en`), Radix UI, Framer Motion 12, Sonner, `cmdk`, Recharts, KaTeX |
+| **Backend & Storage** | Rust (edition 2024 Workspace), `sqlx 0.8` SQLite (WAL), `blake3`, `reqwest` (`rustls`), `keyring` 3, `tracing` |
+| **Quality & Testing** | `oxlint` (0 warnings), `oxfmt`, Vitest 4, `proptest`, Playwright E2E, `cargo clippy -D warnings`, GitHub Actions CI |
 
 ---
 
@@ -209,34 +206,34 @@ flowchart LR
 
 ### Prerequisites
 
-- **Node.js** `>= 20` and **npm** `>= 10`
-- **Rust** stable toolchain (via [rustup](https://rustup.rs/))
+- **Node.js** `>= 22` and **pnpm** `>= 10` (via Corepack)
+- **Rust** stable toolchain (via [rustup](https://rustup.rs/)) + MSVC C++ Build Tools on Windows
 - **Windows WebView2 Runtime** (pre-installed on Windows 10 21H2+ / Windows 11)
 
 ### Installation & Development
 
 ```bash
-# 1. Clone and install dependencies
+# 1. Clone and install workspace dependencies
 git clone https://github.com/Congmoow/QuestPilot.git
 cd QuestPilot
-npm install
+pnpm install
 
-# 2. Run the full Tauri desktop app (Vite HMR + Rust backend)
-npm run tauri:dev
+# 2. Run the full Tauri desktop app (Vite 8 HMR + Rust backend)
+pnpm run tauri:dev
 
 # Or run the web renderer alone (for UI iteration)
-npm run dev
+pnpm run dev
 ```
 
 ### Production Build & Pre-Built Installer
 
 ```bash
-# Build frontend bundle
-npm run build
+# Build frontend bundle + bundle size budget check
+pnpm run build && pnpm run size-check
 
 # Build Tauri desktop binary + Windows NSIS installer
-npm run tauri:build
-# Output: src-tauri/target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
+pnpm run tauri:build
+# Output: target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
 ```
 
 Pre-built Windows installers are also published on [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases).
@@ -245,31 +242,26 @@ Pre-built Windows installers are also published on [GitHub Releases](https://git
 
 ## Configuration & Local Data
 
-- **AI API Settings** (`System Settings → AI API`): Supports **OpenAI**, **Claude (Anthropic)**, **Google Gemini**, **DeepSeek**, **Qwen**, **Zhipu GLM**, **Kimi (Moonshot)**, and **Custom (OpenAI-compatible)** endpoints. Claude and Gemini use native request protocols; other providers use `/v1/chat/completions`.
-- **Wrong-Book Threshold** (`System Settings → Wrong Book`): Configure consecutive correct answers required to graduate a question out of the wrong book (default: `3`).
+- **AI API Settings** (`System Settings → AI API`): Supports **OpenAI**, **Claude (Anthropic)**, **Google Gemini**, **DeepSeek**, **Qwen**, **Zhipu GLM**, **Kimi (Moonshot)**, and **Custom (OpenAI-compatible)** endpoints.
+- **Appearance & Language** (`System Settings → Appearance`): Live `简体中文` / `English` switching, Light/Dark/System themes, font scale & family presets, and reduced motion.
+- **Data Safety & Trash**: Soft-deleted questions can be restored anytime from the Question Bank Recycle Bin; WAL-safe snapshots (`VACUUM INTO`) and legacy migrations are managed in `System Settings → Migration`.
 - **Local Storage Path**: `%APPDATA%\com.questpilot.desktop\questpilot.db` — stays strictly on your machine.
 
 ---
 
 ## Testing & Quality Gates
 
-Every push and pull request runs automated lint, format, type-check, unit test, production build, and Playwright E2E checks via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+Every push and pull request runs automated frontend, Windows Rust (`fmt`, `clippy -D warnings`, `cargo test`, bindings drift), and Playwright E2E checks via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ```bash
-npm run lint           # ESLint (--max-warnings 0)
-npm run format:check   # Prettier style check
-npx tsc --noEmit       # Strict TypeScript check
-npm test               # Vitest unit & API contract tests (10 files, 51 tests)
-npm run build          # Vite production bundle
-npm run test:e2e       # Playwright end-to-end tests (23 tests)
-npm run test:rust      # Rust backend integration & unit tests (38 #[test] cases)
+pnpm run i18n:check && pnpm run i18n:build  # Paraglide bilingual key parity & compile
+pnpm run lint && pnpm run format:check      # oxlint (0 warnings) & oxfmt
+pnpm run typecheck                          # Strict TypeScript check
+pnpm run test:unit                          # Vitest unit & contract tests
+pnpm run build && pnpm run size-check       # Vite 8 build & < 250 KB gzip initial JS budget
+pnpm run test:e2e                           # Playwright end-to-end tests
+pnpm run test:rust                          # Rust workspace unit, property & integration tests
 ```
-
-| Suite | Location | Coverage |
-| :--- | :--- | :--- |
-| **Frontend Unit & Contract** | `tests/unit/` | API runtime adapters, Zod contracts, TOML parser, fill-blank parser, LaTeX preprocessing, appearance & semantic color helpers |
-| **End-to-End (Playwright)** | `tests/e2e/` | Question banks, manual entry, CSV import, AI/JSON/TOML file import, AI chat, settings security, Tauri release smoke harness |
-| **Rust Backend Tests** | `src-tauri/tests/` & `src-tauri/src/` | Repository CRUD, atomic transactions, schema migrations, legacy Electron DB migration, wrong-book lifecycle |
 
 ---
 
@@ -277,26 +269,23 @@ npm run test:rust      # Rust backend integration & unit tests (38 #[test] cases
 
 ```text
 QuestPilot/
-├── docs/images/                 # High-DPI README showcase screenshots
-├── src/
-│   ├── api/                     # Typed Tauri invoke layer, runtime adapters & Zod schemas
-│   ├── components/              # Shared layout, TitleBar, Radix UI primitives & monochrome icons
-│   ├── contexts/                # QuestionBank global React context
-│   ├── features/                # Domain modules (dashboard, ai-chat, ai-import, practice, questions, settings, wrong-book)
-│   ├── lib/                     # Appearance preferences, semantic chart colors, LaTeX & helpers
-│   └── pages/                   # Top-level route views
-├── src-tauri/
-│   ├── src/
-│   │   ├── commands/            # Thin Tauri IPC command handlers
-│   │   ├── services/            # Domain services & business rules
-│   │   ├── database/            # SQLite store, versioned migrations & repositories
-│   │   ├── ai.rs                # Multi-provider AI HTTP client (rustls)
-│   │   └── keystore.rs          # OS keychain credential integration
-│   └── tests/                   # Rust integration test suite
-├── tests/
-│   ├── unit/                    # Vitest unit & contract tests
-│   └── e2e/                     # Playwright browser & Tauri mock E2E suite
-└── .github/workflows/           # CI & Release pipelines
+├── apps/desktop/
+│   ├── messages/                # Paraglide JS 2 bilingual catalogs (zh-CN.json, en.json)
+│   ├── src/                     # React 19 frontend (app, entities, features, shared, components, pages)
+│   ├── src-tauri/               # Thin async Tauri 2 shell, security allowlist, AI/CSV/TOML adapters
+│   └── tests/unit/              # Vitest unit & contract tests
+├── crates/
+│   ├── qp-domain/               # Zero-IO domain models, errors, BLAKE3 dedup, grading, FSRS review state
+│   ├── qp-app/                  # Async Ports traits & AppServices orchestration
+│   └── qp-store/                # sqlx 0.8 WAL pool, migrations, v1.9 upgrader, change feed, keyring secrets
+├── packages/bindings/           # Generated tauri-specta TypeScript IPC & Event contract (@questpilot/bindings)
+├── docs/
+│   ├── adr/                     # Architecture Decision Records (0001–0004)
+│   ├── architecture/            # Target architecture design (target-architecture-v3.md)
+│   └── images/                  # High-DPI README showcase screenshots
+├── scripts/                     # i18n parity gate, bundle size budget gate, asset optimization
+├── tests/e2e/                   # Playwright browser & Tauri smoke E2E suite
+└── .github/workflows/           # Windows + Ubuntu CI & NSIS Release pipelines
 ```
 
 ---

@@ -15,9 +15,9 @@
     <img src="https://github.com/Congmoow/QuestPilot/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
   </a>
   <img src="https://img.shields.io/badge/Tauri-2.x-171717?style=flat&logo=tauri&logoColor=white" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/React-18-171717?style=flat&logo=react&logoColor=white" alt="React 18" />
-  <img src="https://img.shields.io/badge/Rust-2021-171717?style=flat&logo=rust&logoColor=white" alt="Rust" />
-  <img src="https://img.shields.io/badge/SQLite-Local--First-171717?style=flat&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/React-19-171717?style=flat&logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/Rust-2024-171717?style=flat&logo=rust&logoColor=white" alt="Rust 2024" />
+  <img src="https://img.shields.io/badge/SQLite-WAL%20%2B%20sqlx-171717?style=flat&logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/TypeScript-5.9-171717?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2D7356?style=flat" alt="MIT License" />
@@ -41,7 +41,7 @@
   <img src="docs/images/dashboard-light.png" alt="QuestPilot 数据看板预览" width="920" />
 </picture>
 
-<p><em>基于 Tauri 2 + React 18 + Rust + SQLite 构建的离线桌面应用——无需注册账号、数据完全留在本地、全链路键盘优先。</em></p>
+<p><em>基于 Tauri 2 + React 19 + Rust 2024 + SQLite（sqlx WAL）构建的离线桌面应用——无需注册账号、数据完全留在本地、实时中英双语切换、全链路键盘优先。</em></p>
 
 </div>
 
@@ -54,7 +54,7 @@
 - **100% 本地优先与隐私安全**：全部题库、刷题记录、错题本与 AI 对话保存在本地 SQLite 数据库；API Key 优先写入操作系统密钥库。
 - **极简编辑风单色界面**：纯无色相中性灰阶（`R = G = B`）、外围微灰 + 居中悬浮白卡工作区，界面主体严守黑白秩序，仅在数据图表与关键语义反馈上引入统一克制的低饱和色彩。
 - **完整学习闭环**：多格式题目导入（`AI 智能解析 / JSON / TOML / CSV / 手动录入`）→ 搜索与查重清理 → 键盘快捷刷题 → 自动错题本复习 → 支持 LaTeX 公式渲染的 AI 导师答疑。
-- **生产级 Rust 与 TypeScript 工程架构**：后端严格三层解耦（`Command → Service → Repository`）、原子化 SQLite 事务、Zod 边界契约校验与 GitHub Actions 自动化质量门禁。
+- **生产级 Rust 与 TypeScript 工程架构**：六边形 Rust 工作区（`qp-domain` / `qp-app` / `qp-store`）、`sqlx 0.8` 异步 WAL 连接池与 v1.9→v2 无损升级、`tauri-specta` 端到端强类型契约、路径白名单安全加固与 Windows/Linux 自动化质量门禁。
 
 ---
 
@@ -146,47 +146,46 @@ QuestPilot 采用响应式 TypeScript 渲染层与严格分层的 Rust 桌面内
 
 ```mermaid
 flowchart LR
-    subgraph Renderer["前端渲染层 (React 18 + TypeScript + Vite 5)"]
-        UI["页面与领域模块\n(Radix UI · Tailwind · Recharts · KaTeX)"]
-        TQ["TanStack Query 5\n(缓存 · 去重 · 失效刷新)"]
-        API["类型化 IPC 适配层\n(src/api/index.ts + Zod 4 边界校验)"]
+    subgraph Renderer["前端渲染层 (React 19 + React Compiler + Vite 8 + Tailwind v4)"]
+        UI["页面与领域模块\n(TanStack Router · Virtual · Form · XState v5 · Paraglide 双语)"]
+        TQ["TanStack Query 5 + 实时变更同步\n(消费 DbChangedEvent 50ms 合批刷新)"]
+        API["强类型契约层\n(@questpilot/bindings via tauri-specta + Zod 4)"]
         UI --> TQ --> API
     end
 
-    subgraph Core["桌面后端内核 (Tauri 2 + Rust 2021)"]
-        CMD["Command 层\nsrc-tauri/src/commands/\n(参数解析 · 薄层转发 · 零 SQL)"]
-        SVC["Service 层\nsrc-tauri/src/services/\n(领域规则 · 跨库编排)"]
-        REPO["Repository 层\nsrc-tauri/src/database/repositories/\n(with_connection / with_transaction)"]
-        STORE["DatabaseStore\n(RefCell<Connection> · 版本化迁移)"]
-        CMD --> SVC --> REPO --> STORE
+    subgraph Core["桌面后端内核 (Tauri 2 + Rust 2024 六边形工作区)"]
+        CMD["Tauri 适配壳\napps/desktop/src-tauri/\n(全异步命令 · AuthorizedPathRegistry · 严格 CSP)"]
+        APP["用例编排层\ncrates/qp-app/\n(异步 Ports · AppServices · 密钥明文清洗)"]
+        DOM["零 IO 领域核心\ncrates/qp-domain/\n(QuestionKind · AppError · BLAKE3 查重 · 纯函数判分)"]
+        STORE["SQLite 仓储层\ncrates/qp-store/\n(sqlx 0.8 WAL 连接池 · 嵌入式迁移 · 变更广播流)"]
+        CMD --> APP --> DOM
+        APP --> STORE
     end
 
     subgraph External["本地持久化与外部服务"]
-        DB[("本地 SQLite\n(bundled rusqlite)")]
-        KEY["系统密钥管理器\n(keyring / Credential Manager)"]
+        DB[("本地 SQLite\n(WAL + VACUUM INTO 快照)")]
+        KEY["系统密钥管理器\n(Windows Credential Manager)"]
         AI["主流 AI 服务商\n(OpenAI · Claude · Gemini · DeepSeek · 千问 · 智谱 · Kimi · 自定义)"]
     end
 
-    API -- "Tauri IPC (invoke)" --> CMD
+    API -- "tauri-specta IPC 与实时事件" --> CMD
     STORE --> DB
-    SVC --> KEY
+    APP --> KEY
     CMD -- "reqwest (rustls)" --> AI
 ```
 
 ### 核心工程实践
 
-1. **严格三层 Rust 后端（`Command → Service → Repository`）**
-   - Command 层仅负责解析参数与调用服务，严禁编写 SQL；Service 层聚合业务规则（阈值判断、级联保护、分页逻辑）；Repository 层统一通过 `DatabaseStore::with_connection` 与 `with_transaction` 访问数据库。完整架构约束见 [src-tauri/ARCHITECTURE.md](src-tauri/ARCHITECTURE.md)。
-2. **事务安全的原子批处理**
-   - 批量导题与错题本结算（孤儿清理、错误计数 upsert、答对计数递增、达阈值移除）封装在单个 `rusqlite::Transaction` 中，任一环节失败自动整体回滚。
-3. **异步 AI 命令的 `!Send` 两阶段模式**
-   - `DatabaseStore` 内部持有 `RefCell<Connection>`（`!Send`）。所有异步 AI 命令在任何 `.await` 之前完成数据库读写并显式释放 Store，在零 `unsafe` 前提下满足 Rust `Send` 约束。
-4. **系统级凭据保护**
-   - AI API Key 优先写入操作系统凭据管理器（Windows Credential Manager，基于 `keyring` crate），前端界面永不回显明文 Key，仅展示脱敏预览并兼容旧版本平滑迁移。
-5. **幂等的版本化 Schema 迁移**
-   - 通过 `schema_migrations` 表追踪数据库版本，`DatabaseStore::open` 启动时按序幂等执行待迁移脚本。
-6. **端到端类型契约防线**
-   - 前端所有桌面调用统一收敛至 `src/api/index.ts`，由 TanStack Query 管理缓存并通过 Zod 4 在 IPC 边界执行运行时校验，提前捕获前后端 Schema 漂移。
+1. **六边形 Rust 工作区（`qp-domain` / `qp-app` / `qp-store` / `questpilot-tauri`）**
+   - 领域层零 IO 依赖（判别联合 `QuestionKind`、结构化 `AppError`/`ErrorCode`、BLAKE3 内容哈希去重、含 `proptest` 属性测试的判分引擎）；`qp-store` 应用启动时初始化唯一 `sqlx 0.8` 异步 WAL 连接池并注入 `AppState`。详见 [apps/desktop/src-tauri/ARCHITECTURE.md](apps/desktop/src-tauri/ARCHITECTURE.md)。
+2. **实时变更广播流与 v1.9→v2 无损升级**
+   - 每次写事务同步落库 `change_log` 并广播 `DbChangedBatch`，前端自动合批失效缓存；检测到旧库先执行 `VACUUM INTO` 强制备份再单事务无损迁移。
+3. **`tauri-specta` 单一类型契约与零漂移门禁**
+   - 全量 65 条命令与事件确定性导出至 `@questpilot/bindings`（`packages/bindings/src/index.ts`），CI 强卡 `git diff --exit-code` 防止前后端类型漂移。
+4. **纵深安全加固**
+   - API Key 写入系统密钥库并回读校验成功后立刻清除 SQLite 历史明文；`AuthorizedPathRegistry` 封堵任意路径读写与目录穿越；`tauri.conf.json` 启用严格 CSP，窗口控制走官方 `@tauri-apps/api/window` 最小权限集。
+5. **现代前端底座与实时双语**
+   - React 19 + React Compiler 自动记忆化、Vite 8 Rolldown（构建 ~8s，首屏 `< 250 KB gzip` 门禁）、Tailwind CSS v4、`@tanstack/react-router` / `query` / `form` / `virtual`、XState v5 刷题状态机与 Paraglide JS 2 实时无刷新中英双语切换。
 
 ---
 
@@ -194,14 +193,12 @@ flowchart LR
 
 | 层级 | 技术选型 |
 | :--- | :--- |
-| **桌面壳层** | Tauri 2、`tauri-plugin-dialog`、无边框自定义窗口控制 |
-| **前端框架** | React 18、TypeScript 5.9、React Router 6、Vite 5 |
-| **数据与校验** | TanStack Query 5、Zod 4 |
-| **UI 与动效** | Tailwind CSS 3、Radix UI Primitives、Framer Motion 11、Sonner、`cmdk`、Phosphor Duotone + Lucide Icons |
-| **图表与富文本** | Recharts 2、`react-markdown` 10、`remark-gfm`、`remark-math`、`rehype-katex`（KaTeX） |
-| **数据解析** | `smol-toml`、PapaParse、Rust `csv` / `toml` crates |
-| **后端与存储** | Rust（edition 2021）、SQLite（`rusqlite` 0.32 bundled）、`reqwest` 0.13（`rustls`）、`keyring` 3、`thiserror`、`tracing` |
-| **质量保障** | ESLint 9（`--max-warnings 0`）、Prettier 3、Vitest 4、Playwright E2E、Rust `cargo test`、GitHub Actions CI |
+| **桌面壳层** | Tauri 2、`@tauri-apps/api/window` 能力权限、`tauri-plugin-dialog`、`tauri-specta`、严格 CSP |
+| **前端框架** | React 19 + React Compiler、TypeScript 5.9、Vite 8（Rolldown）、Tailwind CSS v4 |
+| **路由与状态** | TanStack Router、TanStack Query 5、TanStack Form、TanStack Virtual、XState v5、Zod 4 |
+| **双语、UI 与内容** | Paraglide JS 2（`zh-CN` / `en`）、Radix UI、Framer Motion 12、Sonner、`cmdk`、Recharts、KaTeX |
+| **后端与存储** | Rust（edition 2024 Workspace）、`sqlx 0.8` SQLite（WAL）、`blake3`、`reqwest`（`rustls`）、`keyring` 3、`tracing` |
+| **质量保障** | `oxlint`（零告警）、`oxfmt`、Vitest 4、`proptest`、Playwright E2E、`cargo clippy -D warnings`、GitHub Actions CI |
 
 ---
 
@@ -209,34 +206,34 @@ flowchart LR
 
 ### 环境要求
 
-- **Node.js** `>= 20` 与 **npm** `>= 10`
-- **Rust** stable 工具链（可通过 [rustup](https://rustup.rs/) 安装）
+- **Node.js** `>= 22` 与 **pnpm** `>= 10`（可通过 Corepack 启用）
+- **Rust** stable 工具链（通过 [rustup](https://rustup.rs/) 安装）与 Windows MSVC C++ Build Tools
 - **Windows WebView2 Runtime**（Windows 10 21H2+ / Windows 11 已预装）
 
 ### 安装与本地运行
 
 ```bash
-# 1. 克隆仓库并安装依赖
+# 1. 克隆仓库并安装工作区依赖
 git clone https://github.com/Congmoow/QuestPilot.git
 cd QuestPilot
-npm install
+pnpm install
 
-# 2. 启动完整 Tauri 桌面应用（Vite 热更新 + Rust 后端）
-npm run tauri:dev
+# 2. 启动完整 Tauri 桌面应用（Vite 8 热更新 + Rust 后端）
+pnpm run tauri:dev
 
 # 或仅启动前端渲染器进行界面调试
-npm run dev
+pnpm run dev
 ```
 
 ### 生产构建与安装包下载
 
 ```bash
-# 构建前端生产产物
-npm run build
+# 构建前端生产产物并校核首屏体积预算
+pnpm run build && pnpm run size-check
 
 # 构建 Tauri 桌面程序与 Windows NSIS 安装包
-npm run tauri:build
-# 产物位置：src-tauri/target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
+pnpm run tauri:build
+# 产物位置：target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
 ```
 
 也可以直接前往 [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) 下载预构建好的 Windows 安装包。
@@ -245,31 +242,26 @@ npm run tauri:build
 
 ## 配置与数据存储
 
-- **AI API 配置**（`系统设置 → AI API`）：内置 **OpenAI**、**Claude (Anthropic)**、**Google Gemini**、**DeepSeek**、**通义千问 (阿里)**、**智谱 GLM**、**Kimi (Moonshot)** 与 **自定义（OpenAI 兼容）** 8 个主流选项；Claude / Gemini 自动走专用协议，其余统一使用 `/v1/chat/completions`。
-- **错题本阈值**（`系统设置 → 错题本`）：自定义连续答对多少次后自动移出错题本（默认 `3` 次）。
+- **AI API 配置**（`系统设置 → AI API`）：内置 **OpenAI**、**Claude (Anthropic)**、**Google Gemini**、**DeepSeek**、**通义千问**、**智谱 GLM**、**Kimi** 与 **自定义（OpenAI 兼容）**。
+- **外观与双语**（`系统设置 → 外观`）：支持实时无刷新切换 **简体中文 / English**、浅色/深色/跟随系统、字号/字体预设与减弱动态效果。
+- **数据安全与回收站**：题库删除默认软删除并保留修订历史，可在「回收站」一键恢复；「数据迁移」支持数据库健康体检与在线 WAL 快照备份。
 - **本地数据库路径**：`%APPDATA%\com.questpilot.desktop\questpilot.db`，所有学习记录完全由你掌控。
 
 ---
 
 ## 测试与 CI 质量闸门
 
-每次推送与 PR 均通过 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动执行代码规范、类型检查、单元测试、生产构建与 Playwright 端到端回归：
+每次推送与 PR 均通过 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动执行前端、Windows Rust（`fmt` / `clippy -D warnings` / `cargo test` / 绑定漂移）与 Playwright 端到端回归：
 
 ```bash
-npm run lint           # ESLint 检查（--max-warnings 0）
-npm run format:check   # Prettier 格式校验
-npx tsc --noEmit       # TypeScript 严格类型检查
-npm test               # Vitest 前端单元与 API 契约测试（10 文件，51 用例）
-npm run build          # Vite 生产构建
-npm run test:e2e       # Playwright 端到端测试（23 用例）
-npm run test:rust      # Rust 后端集成与单元测试（38 个 #[test] 用例）
+pnpm run i18n:check && pnpm run i18n:build  # Paraglide 双语 key 一致性校验与编译
+pnpm run lint && pnpm run format:check      # oxlint 零告警与 oxfmt 格式校验
+pnpm run typecheck                          # TypeScript 严格类型检查
+pnpm run test:unit                          # Vitest 前端单元与 API 契约测试
+pnpm run build && pnpm run size-check       # Vite 8 构建与 < 250 KB gzip 首屏预算检查
+pnpm run test:e2e                           # Playwright 端到端测试
+pnpm run test:rust                          # Rust 全工作区单元、属性与集成测试
 ```
-
-| 测试套件 | 目录位置 | 覆盖范围 |
-| :--- | :--- | :--- |
-| **前端单元与契约测试** | `tests/unit/` | 运行时适配器、Zod 契约、TOML 解析、填空解析、LaTeX 预处理、外观偏好与语义色板算法 |
-| **端到端测试（Playwright）** | `tests/e2e/` | 题库管理、手动录入、CSV 导入、AI/JSON/TOML 文件导入、AI 问答、设置脱敏与 Tauri 发布冒烟 |
-| **Rust 后端测试** | `src-tauri/tests/` 与 `src-tauri/src/` | Repository CRUD、原子事务回滚、Schema 迁移、旧库迁移与错题本全生命周期 |
 
 ---
 
@@ -277,26 +269,23 @@ npm run test:rust      # Rust 后端集成与单元测试（38 个 #[test] 用�
 
 ```text
 QuestPilot/
-├── docs/images/                 # README 高清作品集展示截图
-├── src/
-│   ├── api/                     # 类型化 Tauri invoke 适配层、运行时归一化与 Zod Schema
-│   ├── components/              # 顶栏壳层、侧边导航、Radix UI 基础组件与极简图标库
-│   ├── contexts/                # 题库全局 React Context
-│   ├── features/                # 领域模块（dashboard / ai-chat / ai-import / practice / questions / settings / wrong-book）
-│   ├── lib/                     # 外观配置持久化、统一语义色板、LaTeX 与工具函数
-│   └── pages/                   # 路由级主视图
-├── src-tauri/
-│   ├── src/
-│   │   ├── commands/            # 薄层 Tauri IPC 命令入口
-│   │   ├── services/            # 领域服务与业务规则编排
-│   │   ├── database/            # SQLite 存储、版本化迁移与各领域 Repository
-│   │   ├── ai.rs                # 多服务商 AI HTTP 客户端（rustls）
-│   │   └── keystore.rs          # 操作系统密钥库集成
-│   └── tests/                   # Rust 集成测试套件
-├── tests/
-│   ├── unit/                    # Vitest 单元与契约测试
-│   └── e2e/                     # Playwright 端到端测试
-└── .github/workflows/           # CI 与发布流水线
+├── apps/desktop/
+│   ├── messages/                # Paraglide JS 2 双语词条（zh-CN.json / en.json）
+│   ├── src/                     # React 19 前端（app / entities / features / shared / components / pages）
+│   ├── src-tauri/               # 薄层异步 Tauri 2 适配壳、路径安全白名单与 AI/CSV/TOML 适配器
+│   └── tests/unit/              # Vitest 单元与契约测试
+├── crates/
+│   ├── qp-domain/               # 零 IO 领域模型、错误码、BLAKE3 查重、判分与 FSRS 状态
+│   ├── qp-app/                  # 异步 Ports Trait 与 AppServices 用例编排
+│   └── qp-store/                # sqlx 0.8 WAL 连接池、迁移、旧库升级器、变更流与密钥库
+├── packages/bindings/           # tauri-specta 自动生成的 TypeScript 契约（@questpilot/bindings）
+├── docs/
+│   ├── adr/                     # 架构决策记录（0001–0004）
+│   ├── architecture/            # 目标架构设计文档（target-architecture-v3.md）
+│   └── images/                  # README 高清展示截图
+├── scripts/                     # 双语一致性门禁、首屏体积预算脚本与资源优化
+├── tests/e2e/                   # Playwright 端到端与 Tauri 发布冒烟测试
+└── .github/workflows/           # Windows + Ubuntu CI 与 NSIS 发布流水线
 ```
 
 ---
