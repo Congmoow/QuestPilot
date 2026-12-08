@@ -1,11 +1,21 @@
-仅供学习参考许可说明
+MIT License
 
-版权所有 (c) 2026 WangZhongWu
+Copyright (c) 2026 WangZhongWu
 
-本仓库代码、文档、资源及相关内容仅供学习、课程作业、技术交流和个人研究参考使用。
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-未经作者或权利人明确书面许可，不得将本仓库内容用于商业用途，不得直接复制、修改、再分发、转售、打包发布或作为生产环境项目使用。
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-如需引用、学习或二次开发，请保留原作者信息和本许可说明，并自行承担因使用本仓库内容产生的全部风险。
-
-本仓库按“现状”提供，不作任何明示或默示担保，包括但不限于适用性、稳定性、安全性、准确性或不侵权担保。
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
