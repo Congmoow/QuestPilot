@@ -249,22 +249,30 @@ export function PasswordInput({
   onToggleShow: () => void;
   className?: string;
 }) {
+  const hasValue = typeof props.value === 'string' ? props.value.length > 0 : Boolean(props.value);
+
   return (
     <div className="relative">
       <input
-        type={show ? 'text' : 'password'}
-        className={cn('ui-control w-full px-4 pr-12 text-sm placeholder:text-gray-400', className)}
+        type={show && hasValue ? 'text' : 'password'}
+        className={cn(
+          'ui-control w-full px-4 text-sm placeholder:text-gray-400',
+          hasValue && 'pr-12',
+          className,
+        )}
         {...props}
       />
-      <button
-        type="button"
-        onClick={onToggleShow}
-        aria-label={show ? '隐藏 API Key' : '显示 API Key'}
-        title={show ? '隐藏 API Key' : '显示 API Key'}
-        className="absolute right-3 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-      >
-        {show ? <EyeOff size={17} /> : <Eye size={17} />}
-      </button>
+      {hasValue && (
+        <button
+          type="button"
+          onClick={onToggleShow}
+          aria-label={show ? '隐藏 API Key' : '显示 API Key'}
+          title={show ? '隐藏 API Key' : '显示 API Key'}
+          className="absolute right-3 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+        >
+          {show ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      )}
     </div>
   );
 }

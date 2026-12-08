@@ -8,7 +8,6 @@ import {
   SurfaceCard,
   TextInput,
 } from '../../../components/ui';
-import { cn } from '../../../lib/utils';
 import { useApiConfig } from '../hooks/useApiConfig';
 import { AI_PROVIDERS } from '../utils/providers';
 
@@ -140,7 +139,11 @@ const ApiConfigSection = ({ embedded = false }: { embedded?: boolean }) => {
             show={showApiKey}
             onToggleShow={() => setShowApiKey(!showApiKey)}
             value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            onChange={(e) => {
+              const nextValue = e.target.value;
+              setApiKey(nextValue);
+              if (!nextValue) setShowApiKey(false);
+            }}
             placeholder={
               hasSavedApiKey ? '留空则保留已保存 Key' : currentProvider.apiKeyPlaceholder
             }
@@ -155,40 +158,16 @@ const ApiConfigSection = ({ embedded = false }: { embedded?: boolean }) => {
             </span>
           }
           hint={
-            currentProvider.models.length > 0
-              ? '可直接点击下方推荐模型快速填入，或手动输入其他模型 ID'
+            currentProvider.models[0]
+              ? `请输入目标服务支持的模型 ID，如 ${currentProvider.models[0]}`
               : '请输入目标服务支持的模型 ID，如 gpt-4o'
           }
         >
-          <div className="space-y-2.5">
-            <TextInput
-              value={modelId}
-              onChange={(e) => setModelId(e.target.value)}
-              placeholder={currentProvider.models[0] || '输入模型 ID，如 gpt-4o'}
-            />
-            {currentProvider.models.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {currentProvider.models.map((model) => {
-                  const selected = modelId.trim() === model;
-                  return (
-                    <button
-                      key={model}
-                      type="button"
-                      onClick={() => setModelId(model)}
-                      className={cn(
-                        'rounded-chip border px-2.5 py-1 text-xs font-medium transition-colors',
-                        selected
-                          ? 'border-gray-900 bg-gray-900 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900'
-                          : 'border-gray-200 bg-gray-50 text-gray-600 hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:text-white',
-                      )}
-                    >
-                      {model}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <TextInput
+            value={modelId}
+            onChange={(e) => setModelId(e.target.value)}
+            placeholder={currentProvider.models[0] || '输入模型 ID，如 gpt-4o'}
+          />
         </Field>
       </div>
 

@@ -113,6 +113,7 @@ export const useApiConfig = () => {
       const nextModel = config.modelId || resolvedModelId;
       const nextProvider = config.provider || provider;
       setApiKey('');
+      setShowApiKey(false);
       setApiKeyPreview(config.apiKeyPreview || '');
       setHasSavedApiKey(Boolean(config.hasApiKey || config.apiKey));
       setApiUrl(nextUrl);
