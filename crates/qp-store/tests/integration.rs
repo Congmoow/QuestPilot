@@ -552,3 +552,265 @@ async fn broadcast_change_feed_delivers_committed_batches_in_order() {
     assert_eq!(replayed.len(), 2);
     assert_eq!(replayed.last().unwrap().seq, batch2.latest_seq);
 }
+
+struct FailingSecretStore;
+
+impl SecretStore for FailingSecretStore {
+    fn read_api_key(&self) -> Option<String> {
+        None
+    }
+
+    fn write_api_key(&self, _key: &str) -> Result<(), qp_domain::DomainError> {
+        Err(qp_domain::DomainError::SecretStore(
+            "模拟系统凭据库不可用".into(),
+        ))
+    }
+
+    fn delete_api_key(&self) -> Result<(), qp_domain::DomainError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn secret_store_write_failure_never_persists_plaintext_api_key() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(FailingSecretStore));
+
+    let err = app
+        .set_api_config(ApiConfig {
+            provider: "openai".into(),
+            api_key: "sk-secret-must-not-hit-sqlite".into(),
+            api_url: "https://api.openai.com/v1".into(),
+            model_id: "gpt-4o".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, qp_domain::ErrorCode::SecretStoreUnavailable);
+
+    // 直接查询 SQLite settings 表，确认绝无明文 API Key 落盘
+    let row: Option<(String,)> =
+        sqlx::query_as("SELECT value FROM settings WHERE key = 'ai_api_key'")
+            .fetch_optional(store.pool())
+            .await
+            .unwrap();
+    assert!(row.is_none());
+}
+
+#[tokio::test]
+async fn vacuum_snapshot_captures_live_wal_writes_and_passes_quick_check() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("live.db");
+    let snapshot_path = dir.path().join("backups").join("manual-snapshot.db");
+
+    let store = Arc::new(SqliteStore::open(&db_path).await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "快照压测题库".into(),
+            description: Some("验证 WAL 实时快照完整性".into()),
+        })
+        .await
+        .unwrap();
+    let q = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "VACUUM INTO 会在单一事务视图内生成自包含快照".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: Some("不会遗漏未 checkpoint 的 WAL 页".into()),
+            },
+        )
+        .await
+        .unwrap();
+    app.update_question(
+        q.id,
+        CreateQuestionInput {
+            r#type: "boolean".into(),
+            content: "VACUUM INTO 可在 WAL 模式下安全生成一致快照".into(),
+            options: None,
+            answer: "正确".into(),
+            analysis: Some("已编辑产生第 2 条 revision".into()),
+        },
+    )
+    .await
+    .unwrap();
+    app.set_locale("en".to_string()).await.unwrap();
+
+    // 在线不关闭连接的情况下创建快照
+    app.create_snapshot(snapshot_path.to_str().unwrap())
+        .await
+        .unwrap();
+    assert!(snapshot_path.exists());
+
+    // 独立打开快照文件并校验完整性与全部数据
+    let snap_store = Arc::new(SqliteStore::open(&snapshot_path).await.unwrap());
+    assert!(snap_store.health().ok);
+    let snap_app = AppServices::new(snap_store, Arc::new(InMemorySecretStore::default()));
+
+    let banks = snap_app.list_banks().await.unwrap();
+    assert_eq!(banks.len(), 1);
+    assert_eq!(banks[0].question_count, 1);
+
+    let revisions = snap_app.list_question_revisions(q.id).await.unwrap();
+    assert_eq!(revisions.len(), 2);
+    assert_eq!(snap_app.get_locale().await.unwrap(), "en");
+}
+
+#[tokio::test]
+async fn concurrent_wal_reads_and_writes_never_hit_sqlite_busy() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("concurrent.db");
+    let store = Arc::new(SqliteStore::open(&db_path).await.unwrap());
+    let app = Arc::new(AppServices::new(
+        store.clone(),
+        Arc::new(InMemorySecretStore::default()),
+    ));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "并发题库".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let mut handles = Vec::new();
+    for i in 0..12 {
+        let app_w = app.clone();
+        let bank_id = bank.id;
+        handles.push(tokio::spawn(async move {
+            app_w
+                .create_question(
+                    bank_id,
+                    CreateQuestionInput {
+                        r#type: "boolean".into(),
+                        content: format!("并发写入题目 #{i}"),
+                        options: None,
+                        answer: "正确".into(),
+                        analysis: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }));
+
+        let app_r = app.clone();
+        handles.push(tokio::spawn(async move {
+            let _ = app_r.get_dashboard().await.unwrap();
+            let _ = app_r
+                .get_questions_paginated(bank_id, 0, 10, None)
+                .await
+                .unwrap();
+        }));
+    }
+
+    for handle in handles {
+        handle.await.unwrap();
+    }
+
+    let (_, total) = app
+        .get_questions_paginated(bank.id, 0, 50, None)
+        .await
+        .unwrap();
+    assert_eq!(total, 12);
+    let banks = app.list_banks().await.unwrap();
+    assert_eq!(banks[0].question_count, 12);
+}
+
+#[tokio::test]
+async fn trash_restore_updates_bank_counts_revisions_and_emits_change_log() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "回收站一致性题库".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q1 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "待删除题目 1".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let q2 = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "保留题目 2".into(),
+                options: None,
+                answer: "错误".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    app.update_question(
+        q1.id,
+        CreateQuestionInput {
+            r#type: "boolean".into(),
+            content: "待删除题目 1（已修订）".into(),
+            options: None,
+            answer: "正确".into(),
+            analysis: Some("保留修订记录".into()),
+        },
+    )
+    .await
+    .unwrap();
+
+    let seq_before_delete = app
+        .list_changes_since(0, 100)
+        .await
+        .unwrap()
+        .last()
+        .unwrap()
+        .seq;
+
+    app.delete_questions(&[q1.id]).await.unwrap();
+    assert_eq!(app.list_banks().await.unwrap()[0].question_count, 1);
+    assert_eq!(
+        app.list_trash_questions(Some(bank.id)).await.unwrap().len(),
+        1
+    );
+
+    let restored_count = app.restore_questions(&[q1.id]).await.unwrap();
+    assert_eq!(restored_count, 1);
+    assert_eq!(app.list_banks().await.unwrap()[0].question_count, 2);
+    assert!(
+        app.list_trash_questions(Some(bank.id))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // 恢复后修订历史应完整保留，且非删除题不受影响
+    assert_eq!(app.list_question_revisions(q1.id).await.unwrap().len(), 2);
+    assert!(app.get_question_by_id(q2.id).await.unwrap().is_some());
+
+    let changes_after = app.list_changes_since(seq_before_delete, 50).await.unwrap();
+    assert!(
+        changes_after
+            .iter()
+            .any(|c| c.op == "delete" && c.table_name == "questions" && c.pk == q1.id)
+    );
+    assert!(
+        changes_after
+            .iter()
+            .any(|c| c.op == "update" && c.table_name == "questions" && c.pk == q1.id)
+    );
+}

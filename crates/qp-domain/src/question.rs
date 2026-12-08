@@ -358,6 +358,7 @@ pub struct QuestionRevision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use serde_json::json;
 
     #[test]
@@ -392,5 +393,25 @@ mod tests {
                 .code(),
             ErrorCode::InvalidAnswer
         );
+    }
+
+    proptest! {
+        #[test]
+        fn legacy_and_json_roundtrip_preserves_fill_blanks(
+            a1 in "[a-zA-Z0-9]{1,12}",
+            a2 in "[a-zA-Z0-9]{1,12}",
+        ) {
+            let stem = "第一空 ___ 与第二空 ___";
+            let raw_answer = format!("{a1}|{a2}");
+            let kind = QuestionKind::from_legacy("fill", stem, None, &raw_answer).unwrap();
+            let serialized = serde_json::to_string(&kind).unwrap();
+            let deserialized: QuestionKind = serde_json::from_str(&serialized).unwrap();
+            prop_assert_eq!(&kind, &deserialized);
+
+            let (qtype, opts, back_answer) = deserialized.to_legacy_fields();
+            prop_assert_eq!(qtype, "fill");
+            prop_assert!(opts.is_none());
+            prop_assert_eq!(back_answer, raw_answer);
+        }
     }
 }

@@ -15,6 +15,7 @@ export const queryKeys = {
       pageSize: number,
       filterType: QuestionType | null,
     ) => ['questions', bankId, 'search', keyword, page, pageSize, filterType] as const,
+    trash: (bankId: number | null) => ['questions', 'trash', bankId] as const,
   },
   dashboard: {
     stats: () => ['dashboard', 'stats'] as const,

@@ -12,6 +12,18 @@ export interface TauriInvocation {
 const DEFAULT_HANDLERS: Record<string, unknown> = {
   question_bank_get_all: [],
   question_get_by_bank_id: { data: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
+  question_list_trash: [],
+  question_restore: 0,
+  db_health_status: {
+    ok: true,
+    integrityMessages: ['ok'],
+    migratedFromV1: false,
+    backupPath: null,
+  },
+  db_create_snapshot: {
+    success: true,
+    path: 'D:\\release-smoke\\backups\\snapshot-mock.db',
+  },
   stats_get_dashboard: {
     totalQuestions: 0,
     todayQuestions: 0,

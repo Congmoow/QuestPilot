@@ -6,6 +6,7 @@ import {
   Edit,
   Filter,
   Plus,
+  RotateCcw,
   ScanSearch,
   Search,
   Trash2,
@@ -16,6 +17,7 @@ import { cn } from '../../../lib/utils';
 import { VirtualStack } from '../../../shared/ui/VirtualStack';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import DuplicateCheckDialog from './DuplicateCheckDialog';
+import TrashDialog from './TrashDialog';
 import QuestionEditDialog from '../../../components/QuestionEditDialog';
 import CodeAwareText from '../../../components/CodeAwareText';
 import {
@@ -135,6 +137,7 @@ const QuestionListPanel = ({
   handleConfirmDedup,
 }: QuestionListPanelProps) => {
   const [viewingQuestion, setViewingQuestion] = useState<Question | null>(null);
+  const [trashDialogOpen, setTrashDialogOpen] = useState(false);
 
   if (!selectedBank) return null;
 
@@ -183,6 +186,13 @@ const QuestionListPanel = ({
               disabled={bankTotal === 0}
             >
               查重去重
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              icon={RotateCcw}
+              onClick={() => setTrashDialogOpen(true)}
+            >
+              回收站
             </ActionButton>
             <ActionButton
               variant="secondary"
@@ -442,6 +452,12 @@ const QuestionListPanel = ({
         submitting={submitting}
       />
 
+      <TrashDialog
+        open={trashDialogOpen}
+        onClose={() => setTrashDialogOpen(false)}
+        bankId={selectedBank.id}
+      />
+
       <QuestionDetailSheet
         question={viewingQuestion}
         open={viewingQuestion !== null}
@@ -455,7 +471,7 @@ const QuestionListPanel = ({
         onClose={handleCloseDeleteQuestionsDialog}
         onConfirm={handleDeleteQuestions}
         title="删除题目"
-        message={`确定要删除选中的 ${pendingDeleteCount} 道题目吗？删除后将无法恢复。`}
+        message={`确定要删除选中的 ${pendingDeleteCount} 道题目吗？题目将移入回收站，可随时恢复。`}
         confirmText="删除"
         type="danger"
         loading={submitting}

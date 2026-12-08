@@ -136,4 +136,60 @@ test.describe('M4 双语切换、主题切换与虚拟列表验证', () => {
       timeout: 5000,
     });
   });
+
+  test('题库回收站支持查看软删除题目并一键恢复', async ({ page }) => {
+    await injectTauriSmokeHarness(page, {
+      question_bank_get_all: MOCK_BANKS,
+      question_get_by_bank_id: {
+        data: MOCK_QUESTIONS.slice(0, 2),
+        total: 2,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      },
+      question_list_trash: [
+        {
+          id: 999,
+          bankId: 1,
+          type: 'boolean',
+          content: '回收站中的待恢复测试题目',
+          options: null,
+          answer: '正确',
+          analysis: null,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      question_restore: 1,
+    });
+
+    await page.goto('/#/question-preview?bankId=1&page=1');
+    await page.getByRole('button', { name: '回收站' }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('题库回收站')).toBeVisible();
+    await expect(dialog.getByText('回收站中的待恢复测试题目')).toBeVisible();
+
+    await dialog.getByRole('button', { name: '恢复', exact: true }).click();
+    await expect(await readTauriInvocations(page, 'question_restore')).toContainEqual(
+      expect.objectContaining({
+        command: 'question_restore',
+        args: { ids: [999] },
+      }),
+    );
+  });
+
+  test('设置页数据迁移区展示数据库健康体检并支持一键创建快照', async ({ page }) => {
+    await injectTauriSmokeHarness(page);
+
+    await page.goto('/#/settings?tab=migration');
+    await expect(page.getByText('数据库完整性与快照备份')).toBeVisible();
+    await expect(page.getByText('PRAGMA quick_check 通过')).toBeVisible();
+
+    await page.getByRole('button', { name: '立即备份快照' }).click();
+    await expect(page.getByText(/已生成快照：/)).toBeVisible();
+    const calls = await readTauriInvocations(page, 'db_create_snapshot');
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0].args.targetPath)).toContain('backups');
+  });
 });

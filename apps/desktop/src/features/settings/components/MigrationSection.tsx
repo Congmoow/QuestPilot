@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Copy, RefreshCw } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  HardDriveDownload,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { DuotoneDatabase } from '../../../components/MinimalIcons';
 import {
@@ -29,9 +36,13 @@ const MigrationSection = ({ embedded = false }: { embedded?: boolean }) => {
     replacingLegacyPath,
     migrationResult,
     migrationError,
+    dbHealth,
+    creatingSnapshot,
+    snapshotResult,
     legacyCandidatesWithData,
     needsExplicitReset,
     loadMigrationStatus,
+    handleCreateSnapshot,
     handleBackupAndReplace,
   } = useMigration();
 
@@ -124,6 +135,53 @@ const MigrationSection = ({ embedded = false }: { embedded?: boolean }) => {
 
       {isExpanded && (
         <div className="mt-4 space-y-4">
+          {/* 数据库健康状态与一键 WAL 快照备份 */}
+          <div className="rounded-2xl border border-gray-200/80 bg-gray-50/70 p-4 dark:border-[#292929] dark:bg-[#1a1a1a]">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ShieldCheck size={16} className="shrink-0 text-gray-600 dark:text-gray-300" />
+                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                    数据库完整性与快照备份
+                  </span>
+                  {dbHealth && (
+                    <StatusBadge variant={dbHealth.ok ? 'success' : 'danger'}>
+                      {dbHealth.ok ? 'PRAGMA quick_check 通过' : '检测到完整性异常'}
+                    </StatusBadge>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  使用 SQLite 在线 <code>VACUUM INTO</code> 在应用 <code>backups/</code>{' '}
+                  目录生成自包含快照，无需关闭应用。
+                </p>
+              </div>
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                icon={HardDriveDownload}
+                loading={creatingSnapshot}
+                disabled={creatingSnapshot || !migrationStatus?.targetPath}
+                onClick={() => void handleCreateSnapshot()}
+              >
+                立即备份快照
+              </ActionButton>
+            </div>
+
+            {snapshotResult && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-green-200/80 bg-green-50/70 px-3 py-2 text-xs text-green-900 dark:border-green-900/50 dark:bg-green-950/40 dark:text-green-200">
+                <span className="break-all">已生成快照：{snapshotResult.path}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBackupPath(snapshotResult.path)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-green-100 px-2 py-1 font-semibold text-green-800 transition-colors hover:bg-green-200 dark:bg-green-900/50 dark:text-green-200"
+                >
+                  <Copy size={12} />
+                  复制路径
+                </button>
+              </div>
+            )}
+          </div>
+
           {migrationError && (
             <AlertBanner type="danger" title="迁移状态异常">
               {migrationError}

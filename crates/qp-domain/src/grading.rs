@@ -221,5 +221,48 @@ mod tests {
                 AttemptGrade::Correct
             );
         }
+
+        #[test]
+        fn multiple_choice_is_order_and_case_invariant(reverse in any::<bool>(), lowercase in any::<bool>()) {
+            let kind = QuestionKind::Multiple {
+                options: vec![
+                    QuestionOption { id: "A".into(), text: "1".into() },
+                    QuestionOption { id: "B".into(), text: "2".into() },
+                    QuestionOption { id: "C".into(), text: "3".into() },
+                    QuestionOption { id: "D".into(), text: "4".into() },
+                ],
+                answer_ids: vec!["A".into(), "C".into()],
+            };
+            let mut submitted = vec!["A".to_string(), "C".to_string()];
+            if reverse {
+                submitted.reverse();
+            }
+            if lowercase {
+                submitted = submitted.into_iter().map(|s| s.to_lowercase()).collect();
+            }
+            prop_assert_eq!(
+                grade_attempt(&kind, &AttemptAnswer::Multiple(submitted)),
+                AttemptGrade::Correct
+            );
+            prop_assert_eq!(
+                grade_attempt(&kind, &AttemptAnswer::Multiple(vec!["a".into()])),
+                AttemptGrade::Partial
+            );
+            prop_assert_eq!(
+                grade_attempt(&kind, &AttemptAnswer::Multiple(vec!["A".into(), "D".into()])),
+                AttemptGrade::Incorrect
+            );
+        }
+
+        #[test]
+        fn boolean_grading_matches_exact_truth_value(expected in any::<bool>(), actual in any::<bool>()) {
+            let kind = QuestionKind::Boolean { answer: expected };
+            let expected_grade = if expected == actual {
+                AttemptGrade::Correct
+            } else {
+                AttemptGrade::Incorrect
+            };
+            prop_assert_eq!(grade_attempt(&kind, &AttemptAnswer::Boolean(actual)), expected_grade);
+        }
     }
 }
