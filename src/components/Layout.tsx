@@ -166,7 +166,7 @@ const Layout: FC = () => {
     },
     { path: '/practice', label: '随机练题', icon: SidebarPracticeIcon },
     { path: '/wrong-book', label: '错题本', icon: SidebarWrongBookIcon },
-    { path: '/ai-import', label: 'AI智能录入', icon: SidebarAiImportIcon },
+    { path: '/ai-import', label: '题目导入', icon: SidebarAiImportIcon },
     { path: '/ai-chat', label: 'AI问答', icon: SidebarAiChatIcon },
   ];
 

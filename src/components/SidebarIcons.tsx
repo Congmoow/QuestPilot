@@ -3,10 +3,10 @@ import {
   DuotoneBookBookmark,
   DuotoneChatsCircle,
   DuotoneFiles,
-  DuotoneMagicWand,
   DuotonePlayCircle,
   DuotoneSlidersHorizontal,
   DuotoneSquaresFour,
+  DuotoneUploadSimple,
 } from './MinimalIcons';
 
 type SidebarIconProps = SVGAttributes<SVGElement> & { size?: number };
@@ -28,7 +28,7 @@ export const SidebarWrongBookIcon = ({ size = 19, ...props }: SidebarIconProps) 
 );
 
 export const SidebarAiImportIcon = ({ size = 19, ...props }: SidebarIconProps) => (
-  <DuotoneMagicWand size={size} {...props} />
+  <DuotoneUploadSimple size={size} {...props} />
 );
 
 export const SidebarAiChatIcon = ({ size = 19, ...props }: SidebarIconProps) => (

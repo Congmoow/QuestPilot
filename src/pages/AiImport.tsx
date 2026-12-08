@@ -202,7 +202,7 @@ const AiImport = () => {
   return (
     <div className="relative">
       <div className="space-y-6">
-        <PageHeader title="AI 智能录入" subtitle="支持 AI 解析、JSON 与 TOML 批量导入" />
+        <PageHeader title="题目导入" subtitle="支持 AI 解析、JSON 与 TOML 批量导入" />
 
         <SegmentedTabs
           tabs={MODE_TABS.map((tab) => ({

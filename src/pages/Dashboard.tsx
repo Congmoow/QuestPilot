@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { BookOpenCheck, ChevronRight, Loader2, Play, Plus, RefreshCw, Wand2 } from 'lucide-react';
+import { BookOpenCheck, ChevronRight, Loader2, Play, Plus, RefreshCw, Upload } from 'lucide-react';
 import { motion } from 'framer-motion';
 import {
   BankGlyphIcon,
@@ -270,8 +270,8 @@ const Dashboard = () => {
             >
               错题复习{totalWrongCount > 0 ? ` (${formatNumber(totalWrongCount)})` : ''}
             </ActionButton>
-            <ActionButton variant="secondary" icon={Wand2} onClick={() => navigate('/ai-import')}>
-              AI 录题
+            <ActionButton variant="secondary" icon={Upload} onClick={() => navigate('/ai-import')}>
+              题目导入
             </ActionButton>
           </div>
         }

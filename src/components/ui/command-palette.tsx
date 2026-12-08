@@ -7,7 +7,6 @@ import {
   DuotoneBookBookmark,
   DuotoneChatsCircle,
   DuotoneFiles,
-  DuotoneMagicWand,
   DuotoneNotebook,
   DuotonePlayCircle,
   DuotoneSlidersHorizontal,
@@ -53,10 +52,10 @@ const NAV_ITEMS = [
   },
   {
     path: '/ai-import',
-    label: 'AI 智能录入',
+    label: '题目导入',
     description: 'AI 解析题目、JSON 与 TOML 批量导入',
-    keywords: 'ai json toml import 导入 解析',
-    icon: DuotoneMagicWand,
+    keywords: 'ai json toml import 题目导入 导入 解析',
+    icon: DuotoneUploadSimple,
   },
   {
     path: '/csv-import',
