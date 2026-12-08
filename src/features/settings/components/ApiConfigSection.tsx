@@ -1,4 +1,4 @@
-import { Cpu, Globe, Key, RotateCcw, TestTube } from 'lucide-react';
+import { Cpu, Globe, Key, RotateCcw, Server, TestTube } from 'lucide-react';
 import { DuotoneKey } from '../../../components/MinimalIcons';
 import {
   ActionButton,
@@ -76,7 +76,7 @@ const ApiConfigSection = ({ embedded = false }: { embedded?: boolean }) => {
         <Field
           label={
             <span className="inline-flex items-center gap-2">
-              <Globe size={16} />
+              <Server size={16} />
               AI 服务提供商
             </span>
           }
