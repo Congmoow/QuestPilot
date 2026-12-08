@@ -10,7 +10,12 @@ test.describe('手动录入题目', () => {
     await page.goto('/#/manual-entry');
     await expect(page.locator('body')).not.toContainText('页面加载失败');
     // 应有题型选择
-    await expect(page.getByRole('combobox').or(page.getByLabel(/题型/)).first()).toBeVisible({
+    await expect(
+      page
+        .getByRole('combobox')
+        .or(page.getByLabel(/题型/))
+        .first(),
+    ).toBeVisible({
       timeout: 5000,
     });
   });

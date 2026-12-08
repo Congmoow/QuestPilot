@@ -103,11 +103,11 @@ test.describe('Tauri 发布闸门 smoke harness', () => {
     await expect(page.locator('button[title="还原"]')).toBeVisible();
     await page.locator('button[title="关闭"]').click();
 
-    await expect(await readTauriInvocations(page, 'window_minimize')).toHaveLength(1);
-    await expect(await readTauriInvocations(page, 'window_maximize')).toHaveLength(1);
-    await expect(await readTauriInvocations(page, 'window_close')).toHaveLength(1);
-    await expect((await readTauriInvocations(page, 'window_is_maximized')).length).toBeGreaterThan(
-      1,
-    );
+    await expect(await readTauriInvocations(page, 'plugin:window|minimize')).toHaveLength(1);
+    await expect(await readTauriInvocations(page, 'plugin:window|toggle_maximize')).toHaveLength(1);
+    await expect(await readTauriInvocations(page, 'plugin:window|close')).toHaveLength(1);
+    await expect(
+      (await readTauriInvocations(page, 'plugin:window|is_maximized')).length,
+    ).toBeGreaterThan(1);
   });
 });

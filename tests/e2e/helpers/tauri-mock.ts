@@ -30,11 +30,19 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
     provider: 'openai',
   },
   settings_get_theme: 'system',
+  settings_get_locale: 'zh-CN',
   settings_get_wrong_book_threshold: 3,
   prompt_get_all: [],
   chat_history_get_all: [],
   draft_load: null,
-  window_is_maximized: false,
+  'plugin:window|is_maximized': false,
+  'plugin:window|minimize': null,
+  'plugin:window|toggle_maximize': null,
+  'plugin:window|maximize': null,
+  'plugin:window|unmaximize': null,
+  'plugin:window|close': null,
+  'plugin:event|listen': 1,
+  'plugin:event|unlisten': null,
   wrong_book_get_counts_by_bank: [],
   wrong_book_get_items: { data: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
 };
@@ -65,7 +73,12 @@ export async function injectTauriMock(
     // 此 mock 使 invoke 直接从本地 Map 返回数据，不经过 IPC
     (window as unknown as Record<string, unknown>)['__TAURI_INTERNALS__'] = {
       invoke: (cmd: string) => Promise.resolve(mockHandlers[cmd] ?? null),
-      metadata: {},
+      transformCallback: () => 1,
+      unregisterCallback: () => {},
+      metadata: {
+        currentWindow: { label: 'main' },
+        currentWebview: { windowLabel: 'main', label: 'main' },
+      },
     };
   }, handlers);
 }
@@ -84,7 +97,7 @@ export async function injectTauriSmokeHarness(
     const calls: TauriInvocation[] = [];
     const smokeState = {
       calls,
-      maximized: Boolean(mockHandlers.window_is_maximized),
+      maximized: Boolean(mockHandlers['plugin:window|is_maximized']),
     };
 
     const browserWindow = window as unknown as Record<string, unknown>;
@@ -93,18 +106,33 @@ export async function injectTauriSmokeHarness(
       invoke: (cmd: string, args: Record<string, unknown> = {}) => {
         calls.push({ command: cmd, args });
 
-        if (cmd === 'window_maximize') {
+        if (cmd === 'plugin:window|toggle_maximize') {
           smokeState.maximized = !smokeState.maximized;
           return Promise.resolve(null);
         }
 
-        if (cmd === 'window_is_maximized') {
+        if (cmd === 'plugin:window|maximize') {
+          smokeState.maximized = true;
+          return Promise.resolve(null);
+        }
+
+        if (cmd === 'plugin:window|unmaximize') {
+          smokeState.maximized = false;
+          return Promise.resolve(null);
+        }
+
+        if (cmd === 'plugin:window|is_maximized') {
           return Promise.resolve(smokeState.maximized);
         }
 
         return Promise.resolve(mockHandlers[cmd] ?? null);
       },
-      metadata: {},
+      transformCallback: () => 1,
+      unregisterCallback: () => {},
+      metadata: {
+        currentWindow: { label: 'main' },
+        currentWebview: { windowLabel: 'main', label: 'main' },
+      },
     };
   }, handlers);
 }
