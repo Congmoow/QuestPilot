@@ -86,7 +86,8 @@ mod win {
             let n = (size * size * 4) as usize;
             let raw = unsafe { std::slice::from_raw_parts(bits_ptr as *const u8, n) };
             let mut rgba: Vec<u8> = raw.to_vec();
-            for px in rgba.chunks_exact_mut(4) {
+            let (pixels, _) = rgba.as_chunks_mut::<4>();
+            for px in pixels {
                 px.swap(0, 2);
             }
             encode_png_base64(&rgba, size as u32)
