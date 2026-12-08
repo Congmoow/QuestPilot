@@ -115,6 +115,7 @@ const AiImport = () => {
   const navigate = useNavigate();
   const { openSettings } = useContext(ThemeContext);
   const editorRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [editingDraft, setEditingDraft] = useState<ParsedQuestionDraft | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
@@ -129,7 +130,7 @@ const AiImport = () => {
     setJsonInput,
     tomlInput,
     setTomlInput,
-    tomlFile,
+    loadedFile,
     draggingTomlFile,
     draggingOverEditor,
     draggingFilePaths,
@@ -152,7 +153,7 @@ const AiImport = () => {
     handleClearCurrent,
     handleJsonParse,
     handleTomlParse,
-    handleSelectTomlFile,
+    handleSelectLocalFile,
     handleModeChange,
   } = useAiImport(editorRef);
 
@@ -163,10 +164,18 @@ const AiImport = () => {
     mode === 'ai' ? '输入题目文本' : mode === 'json' ? '输入 JSON 数据' : '输入 TOML 数据';
   const currentSupportText =
     mode === 'toml'
-      ? '拖拽 .toml 文件到左侧编辑区自动解析，也可点击选择文件'
+      ? '拖拽 .toml 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴'
       : mode === 'json'
-        ? '拖拽 .json 文件到左侧编辑区自动解析，也可粘贴文本'
-        : '拖拽 .md / .txt 文件到左侧编辑区自动解析，也可粘贴文本';
+        ? '拖拽 .json 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴'
+        : '拖拽 .md / .txt 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴';
+  const currentFileAccept =
+    mode === 'toml' ? '.toml' : mode === 'json' ? '.json,application/json' : '.md,.markdown,.txt';
+
+  const handleOpenFilePicker = () => {
+    if (!fileInputRef.current) return;
+    fileInputRef.current.value = '';
+    fileInputRef.current.click();
+  };
 
   const handleEditorChange = (value: string) => {
     if (mode === 'ai') setInputText(value);
@@ -232,6 +241,16 @@ const AiImport = () => {
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
           <div ref={editorRef} className="flex flex-col gap-4">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={currentFileAccept}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleSelectLocalFile(file);
+              }}
+            />
             <JsonEditorPanel
               title={currentTitle}
               supportText={currentSupportText}
@@ -240,17 +259,15 @@ const AiImport = () => {
               placeholder={currentPlaceholder}
               monospace={mode !== 'ai'}
               headerExtra={
-                mode === 'toml' ? (
-                  <ActionButton
-                    size="sm"
-                    variant="secondary"
-                    icon={FolderOpen}
-                    onClick={() => void handleSelectTomlFile()}
-                    disabled={parsing || importing}
-                  >
-                    选择文件
-                  </ActionButton>
-                ) : undefined
+                <ActionButton
+                  size="sm"
+                  variant="secondary"
+                  icon={FolderOpen}
+                  onClick={handleOpenFilePicker}
+                  disabled={parsing || importing}
+                >
+                  选择文件
+                </ActionButton>
               }
               className={
                 draggingOverEditor
@@ -302,9 +319,9 @@ const AiImport = () => {
               </ActionButton>
             </div>
 
-            {mode === 'toml' && tomlFile && (
+            {loadedFile?.mode === mode && (
               <AlertBanner type="info" title="已从文件加载">
-                <span className="break-all">{tomlFile.name}</span>
+                <span className="break-all">{loadedFile.name}</span>
               </AlertBanner>
             )}
 

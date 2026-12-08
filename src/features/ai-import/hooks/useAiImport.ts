@@ -72,7 +72,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
   const [inputText, setInputText] = useState('');
   const [jsonInput, setJsonInput] = useState('');
   const [tomlInput, setTomlInput] = useState('');
-  const [tomlFile, setTomlFile] = useState<{ name: string; path: string } | null>(null);
+  const [loadedFile, setLoadedFile] = useState<{ mode: ImportMode; name: string } | null>(null);
   const [draggingTomlFile, setDraggingTomlFile] = useState(false);
   const [draggingOverEditor, setDraggingOverEditor] = useState(false);
   const [draggingFilePaths, setDraggingFilePaths] = useState<string[]>([]);
@@ -181,7 +181,9 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
       setImportResult(null);
       try {
         const content = await api.file.readText(filePath);
+        const fileName = filePath.split(/[/\\]/).pop() || filePath;
         setInputText(content);
+        setLoadedFile({ mode: 'ai', name: fileName });
         void parseAiText(content);
       } catch (err) {
         showError('读取文件失败', err instanceof Error ? err.message : '读取文件失败');
@@ -235,10 +237,8 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
           setParsedQuestions([]);
           if (mode === 'ai') setInputText('');
           if (mode === 'json') setJsonInput('');
-          if (mode === 'toml') {
-            setTomlInput('');
-            setTomlFile(null);
-          }
+          if (mode === 'toml') setTomlInput('');
+          setLoadedFile((prev) => (prev?.mode === mode ? null : prev));
         } else {
           const errorMap = new Map<number, string>();
           errors.forEach((e: ParseError) => {
@@ -280,10 +280,8 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
   const handleClearCurrent = () => {
     if (mode === 'ai') setInputText('');
     if (mode === 'json') setJsonInput('');
-    if (mode === 'toml') {
-      setTomlInput('');
-      setTomlFile(null);
-    }
+    if (mode === 'toml') setTomlInput('');
+    setLoadedFile((prev) => (prev?.mode === mode ? null : prev));
     setParsedQuestions([]);
     setError(null);
     setImportResult(null);
@@ -377,23 +375,28 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
 
   const handleJsonParse = () => parseJsonText(jsonInput);
 
-  const handleTomlParse = () => {
-    setError(null);
-    setParsedQuestions([]);
-    setImportResult(null);
-    setParseWarnings(null);
-    setShowParseWarnings(false);
-    try {
-      setParsedQuestions(attachDraftUids(parseTomlQuestions(tomlInput)));
-    } catch (err) {
-      showError('TOML 解析失败', err instanceof Error ? err.message : '解析失败');
-    }
-  };
+  const parseTomlText = useCallback(
+    (text: string) => {
+      setError(null);
+      setParsedQuestions([]);
+      setImportResult(null);
+      setParseWarnings(null);
+      setShowParseWarnings(false);
+      try {
+        setParsedQuestions(attachDraftUids(parseTomlQuestions(text)));
+      } catch (err) {
+        showError('TOML 解析失败', err instanceof Error ? err.message : '解析失败');
+      }
+    },
+    [showError],
+  );
+
+  const handleTomlParse = () => parseTomlText(tomlInput);
 
   const parseTomlFilePath = useCallback(
     async (filePath: string) => {
       const fileName = filePath.split(/[/\\]/).pop() || filePath;
-      setTomlFile({ name: fileName, path: filePath });
+      setLoadedFile({ mode: 'toml', name: fileName });
       setParsing(true);
       setError(null);
       setParsedQuestions([]);
@@ -441,17 +444,54 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
     [showError],
   );
 
-  const handleSelectTomlFile = async () => {
-    setError(null);
-    try {
-      const result = await api.toml.selectFile();
-      if (result.success && result.filePath) {
-        await parseTomlFilePath(result.filePath);
+  const handleSelectLocalFile = useCallback(
+    async (file: File) => {
+      const lowerName = file.name.toLowerCase();
+      const matched =
+        mode === 'json'
+          ? lowerName.endsWith('.json')
+          : mode === 'toml'
+            ? lowerName.endsWith('.toml')
+            : lowerName.endsWith('.md') ||
+              lowerName.endsWith('.markdown') ||
+              lowerName.endsWith('.txt');
+
+      if (!matched) {
+        showError(
+          '文件格式不匹配',
+          mode === 'json'
+            ? '请选择 .json 文件'
+            : mode === 'toml'
+              ? '请选择 .toml 文件'
+              : '请选择 .md 或 .txt 文件',
+        );
+        return;
       }
-    } catch (err) {
-      showError('选择文件失败', err instanceof Error ? err.message : '选择 TOML 文件失败');
-    }
-  };
+
+      setError(null);
+      setImportResult(null);
+      setParseWarnings(null);
+      setShowParseWarnings(false);
+
+      try {
+        const content = await file.text();
+        setLoadedFile({ mode, name: file.name });
+        if (mode === 'json') {
+          setJsonInput(content);
+          parseJsonText(content);
+        } else if (mode === 'toml') {
+          setTomlInput(content);
+          parseTomlText(content);
+        } else {
+          setInputText(content);
+          void parseAiText(content);
+        }
+      } catch (err) {
+        showError('读取文件失败', err instanceof Error ? err.message : '读取文件失败');
+      }
+    },
+    [mode, parseAiText, parseJsonText, parseTomlText, showError],
+  );
 
   const loadJsonFilePath = useCallback(
     async (filePath: string) => {
@@ -461,7 +501,9 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
       setImportResult(null);
       try {
         const content = await api.file.readText(filePath);
+        const fileName = filePath.split(/[/\\]/).pop() || filePath;
         setJsonInput(content);
+        setLoadedFile({ mode: 'json', name: fileName });
         parseJsonText(content);
       } catch (err) {
         showError('读取 JSON 文件失败', err instanceof Error ? err.message : '读取 JSON 文件失败');
@@ -582,9 +624,19 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
     };
   }, [mode, dropZoneRef, parseTomlFilePath, loadJsonFilePath, loadAiFilePath, showError]);
 
+  const handleInputTextChange = (val: string) => {
+    setInputText(val);
+    setLoadedFile((prev) => (prev?.mode === 'ai' ? null : prev));
+  };
+
+  const handleJsonInputChange = (val: string) => {
+    setJsonInput(val);
+    setLoadedFile((prev) => (prev?.mode === 'json' ? null : prev));
+  };
+
   const handleTomlInputChange = (val: string) => {
     setTomlInput(val);
-    if (tomlFile) setTomlFile(null);
+    setLoadedFile((prev) => (prev?.mode === 'toml' ? null : prev));
   };
 
   const handleModeChange = (nextMode: ImportMode) => {
@@ -602,12 +654,12 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
     setSelectedBankId,
     mode,
     inputText,
-    setInputText,
+    setInputText: handleInputTextChange,
     jsonInput,
-    setJsonInput,
+    setJsonInput: handleJsonInputChange,
     tomlInput,
     setTomlInput: handleTomlInputChange,
-    tomlFile,
+    loadedFile,
     draggingTomlFile,
     draggingOverEditor,
     draggingFilePaths,
@@ -630,7 +682,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement>) => {
     handleClearCurrent,
     handleJsonParse,
     handleTomlParse,
-    handleSelectTomlFile,
+    handleSelectLocalFile,
     handleModeChange,
   };
 };
