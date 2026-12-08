@@ -78,7 +78,7 @@ pub async fn csv_parse_file(
 ) -> Result<CsvParseResult, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        let content = fs::read_to_string(&authorized_path)
+        let content = fs::read_to_string(authorized_path)
             .map_err(|e| AppError::config(format!("读取 CSV 文件失败: {e}")))?;
         csv_tools::parse_csv_content(content.as_str()).map_err(AppError::config)
     })

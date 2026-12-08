@@ -225,7 +225,7 @@ mod bindings_export {
         let content = fs::read_to_string(&out_path).expect("读取生成绑定失败");
         let normalized = content.replace("\r\n", "\n");
         if normalized != content {
-            fs::write(&out_path, normalized).expect("写入规范化 LF 绑定失败");
+            fs::write(out_path, normalized).expect("写入规范化 LF 绑定失败");
         }
     }
 }

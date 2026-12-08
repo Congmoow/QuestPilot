@@ -40,7 +40,7 @@ pub async fn toml_parse_file(
 ) -> Result<TomlParseResult, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        let content = fs::read_to_string(&authorized_path)
+        let content = fs::read_to_string(authorized_path)
             .map_err(|e| AppError::config(format!("读取 TOML 文件失败: {e}")))?;
         toml_tools::parse_toml_content(content.as_str()).map_err(AppError::config)
     })
@@ -57,7 +57,7 @@ pub async fn read_text_file(
 ) -> Result<String, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        fs::read_to_string(&authorized_path)
+        fs::read_to_string(authorized_path)
             .map_err(|e| AppError::config(format!("读取文件失败: {e}")))
     })
     .await

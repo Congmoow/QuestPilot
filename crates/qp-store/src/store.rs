@@ -1411,13 +1411,10 @@ impl WrongBookPort for SqliteStore {
 
             let next =
                 apply_practice_outcome(prev_state, result.question_id, result.is_correct, &now);
-            let next_in_wrong_book = if !result.is_correct {
-                1
-            } else if prev_in_wrong_book && next.consecutive_correct < safe_threshold {
-                1
-            } else {
-                0
-            };
+            let next_in_wrong_book = i64::from(
+                !result.is_correct
+                    || (prev_in_wrong_book && next.consecutive_correct < safe_threshold),
+            );
             let next_added_at = if !result.is_correct && !prev_in_wrong_book {
                 now.clone()
             } else {
