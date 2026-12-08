@@ -130,10 +130,10 @@ pub async fn migrate_legacy_database(
         return Ok(());
     }
 
-    let mut found: Option<&PathBuf> = None;
+    let mut found: Option<&Path> = None;
     for candidate in legacy_candidates {
         if candidate.exists() && database_has_user_data(candidate).await.unwrap_or(false) {
-            found = Some(candidate);
+            found = Some(candidate.as_path());
             break;
         }
     }

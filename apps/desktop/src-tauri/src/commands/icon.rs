@@ -9,6 +9,7 @@ mod win {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
+    use base64::Engine;
     use winapi::shared::windef::HGDIOBJ;
     use winapi::um::shellapi::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
     use winapi::um::wingdi::{
@@ -111,7 +112,6 @@ mod win {
             let mut writer = enc.write_header().map_err(|e| e.to_string())?;
             writer.write_image_data(rgba).map_err(|e| e.to_string())?;
         }
-        use base64::Engine;
         Ok(base64::engine::general_purpose::STANDARD.encode(&buf))
     }
 }

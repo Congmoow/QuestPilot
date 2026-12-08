@@ -519,12 +519,12 @@ fn extract_json_candidates(content: &str) -> Vec<String> {
         candidates.push(fenced);
     }
 
-    if let (Some(first), Some(last)) = (content.find('{'), content.rfind('}')) {
-        if last > first {
-            let braced = content[first..=last].trim().to_string();
-            if !braced.is_empty() && !candidates.contains(&braced) {
-                candidates.push(braced);
-            }
+    if let (Some(first), Some(last)) = (content.find('{'), content.rfind('}'))
+        && last > first
+    {
+        let braced = content[first..=last].trim().to_string();
+        if !braced.is_empty() && !candidates.contains(&braced) {
+            candidates.push(braced);
         }
     }
 

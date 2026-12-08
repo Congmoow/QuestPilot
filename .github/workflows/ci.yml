@@ -89,7 +89,25 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        shell: pwsh
+        run: |
+          $output = cargo clippy --workspace --all-targets --message-format=json-diagnostic-rendered-ansi -- -D warnings
+          $exitCode = $LASTEXITCODE
+          foreach ($line in $output) {
+            if (-not $line.StartsWith('{')) { continue }
+            $msg = $line | ConvertFrom-Json -ErrorAction SilentlyContinue
+            if ($msg.reason -eq 'compiler-message' -and ($msg.message.level -eq 'error' -or $msg.message.level -eq 'warning')) {
+              $primary = $msg.message.spans | Where-Object { $_.is_primary } | Select-Object -First 1
+              $code = if ($msg.message.code) { " [$($msg.message.code.code)]" } else { "" }
+              if ($primary) {
+                Write-Output "::$($msg.message.level) file=$($primary.file_name),line=$($primary.line_start)::$($msg.message.message)$code"
+              } else {
+                Write-Output "::$($msg.message.level)::$($msg.message.message)$code"
+              }
+              Write-Host $msg.message.rendered
+            }
+          }
+          exit $exitCode
 
       - name: Workspace tests
         run: cargo test --workspace
