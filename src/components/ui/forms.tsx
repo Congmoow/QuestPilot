@@ -199,7 +199,7 @@ export function SelectInput({
           collisionPadding={12}
           style={{ minWidth: 'var(--radix-dropdown-menu-trigger-width)' }}
           className={cn(
-            'z-[60] max-h-64 max-w-[min(90vw,360px)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-popover outline-none dark:border-[#2e2e2e] dark:bg-[#1a1a1a]',
+            'z-[60] max-h-80 max-w-[min(90vw,360px)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-popover outline-none dark:border-[#2e2e2e] dark:bg-[#1a1a1a]',
             'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out',
           )}
         >

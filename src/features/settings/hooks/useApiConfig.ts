@@ -23,6 +23,11 @@ type SavedSnapshot = {
   modelId: string;
 };
 
+const resolveSelectableProvider = (raw?: string | null): string => {
+  if (!raw) return 'custom';
+  return AI_PROVIDERS.some((p) => p.id === raw) ? raw : 'custom';
+};
+
 export const useApiConfig = () => {
   const qc = useQueryClient();
   const [provider, setProvider] = useState('openai');
@@ -44,7 +49,7 @@ export const useApiConfig = () => {
     const loadConfig = async () => {
       try {
         const config = await api.settings.getApiConfig();
-        const loadedProvider = config.provider || 'custom';
+        const loadedProvider = resolveSelectableProvider(config.provider);
         const loadedUrl = config.apiUrl || '';
         const loadedModel = config.modelId || '';
         setApiKey('');
@@ -111,7 +116,7 @@ export const useApiConfig = () => {
       const config = await api.settings.getApiConfig();
       const nextUrl = config.apiUrl || trimmedUrl;
       const nextModel = config.modelId || resolvedModelId;
-      const nextProvider = config.provider || provider;
+      const nextProvider = resolveSelectableProvider(config.provider || provider);
       setApiKey('');
       setShowApiKey(false);
       setApiKeyPreview(config.apiKeyPreview || '');
