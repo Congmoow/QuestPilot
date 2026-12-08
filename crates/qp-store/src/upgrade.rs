@@ -26,7 +26,7 @@ pub async fn open_and_initialize_pool(
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .foreign_keys(true)
-        .busy_timeout(Duration::from_secs(5))
+        .busy_timeout(Duration::from_secs(10))
         .synchronous(SqliteSynchronous::Normal);
 
     let pool = SqlitePoolOptions::new()

@@ -76,6 +76,8 @@ jobs:
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: 'true'
 
       - name: Ensure Tauri frontendDist placeholder exists
         shell: pwsh
@@ -110,7 +112,18 @@ jobs:
           exit $exitCode
 
       - name: Workspace tests
-        run: cargo test --workspace
+        shell: pwsh
+        run: |
+          $output = cargo test --workspace 2>&1
+          $exitCode = $LASTEXITCODE
+          foreach ($line in $output) {
+            Write-Host $line
+            $s = "$line"
+            if ($exitCode -ne 0 -and ($s -match 'FAILED|panicked at|^error(\[|:)|assertion')) {
+              Write-Output "::error::$s"
+            }
+          }
+          exit $exitCode
 
       - name: Check TypeScript bindings drift
         run: git diff --ignore-cr-at-eol --exit-code packages/bindings/src/index.ts

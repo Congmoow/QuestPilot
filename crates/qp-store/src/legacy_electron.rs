@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use qp_domain::{DomainError, ErrorCode};
 use serde::Serialize;
 use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{ConnectOptions, Row};
+use sqlx::{ConnectOptions, Connection, Row};
 
 const LEGACY_DATABASE_FILE_NAMES: [&str; 2] = ["questpilot.db", "question-bank.db"];
 const LEGACY_USER_DATA_DIRS: [&str; 4] = [
@@ -190,23 +190,26 @@ pub async fn replace_target_with_legacy_candidate(
 
     let backup_path = if target_path.exists() {
         let backup_path = unique_sibling_path(target_path, "backup", "")?;
-        fs::rename(target_path, &backup_path)
+        rename_with_windows_retry(target_path, &backup_path)
+            .await
             .map_err(|error| DomainError::Migration(format!("备份现有数据库失败: {error}")))?;
         remove_wal_sidecars(target_path);
-        match fs::rename(&temp_path, target_path) {
+        match rename_with_windows_retry(&temp_path, target_path).await {
             Ok(()) => Some(backup_path),
             Err(error) => {
-                let _ = fs::rename(&backup_path, target_path);
+                let _ = rename_with_windows_retry(&backup_path, target_path).await;
                 let _ = fs::remove_file(&temp_path);
                 return Err(DomainError::Migration(format!("替换数据库失败: {error}")));
             }
         }
     } else {
         remove_wal_sidecars(target_path);
-        fs::rename(&temp_path, target_path).map_err(|error| {
-            let _ = fs::remove_file(&temp_path);
-            DomainError::Migration(format!("替换数据库失败: {error}"))
-        })?;
+        rename_with_windows_retry(&temp_path, target_path)
+            .await
+            .map_err(|error| {
+                let _ = fs::remove_file(&temp_path);
+                DomainError::Migration(format!("替换数据库失败: {error}"))
+            })?;
         None
     };
 
@@ -216,6 +219,25 @@ pub async fn replace_target_with_legacy_candidate(
         source_path: legacy_path.to_path_buf(),
         target_path: target_path.to_path_buf(),
     })
+}
+
+async fn rename_with_windows_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..10 {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(err)
+                if attempt < 9
+                    && (err.raw_os_error() == Some(32)
+                        || err.kind() == std::io::ErrorKind::PermissionDenied) =>
+            {
+                last_err = Some(err);
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("重命名数据库文件失败")))
 }
 
 fn remove_wal_sidecars(db_path: &Path) {
@@ -326,25 +348,39 @@ async fn database_has_user_data(path: &Path) -> Result<bool, DomainError> {
         ),
     ];
 
+    let mut outcome: Result<bool, DomainError> = Ok(false);
     for (table_name, row_sql) in checks {
-        let exists: i64 = sqlx::query_scalar(
+        let exists: i64 = match sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         )
         .bind(table_name)
         .fetch_one(&mut conn)
         .await
-        .map_err(|e| DomainError::Database(format!("检查数据表失败: {e}")))?;
+        {
+            Ok(val) => val,
+            Err(e) => {
+                outcome = Err(DomainError::Database(format!("检查数据表失败: {e}")));
+                break;
+            }
+        };
 
         if exists == 1 {
-            let row = sqlx::query(row_sql)
-                .fetch_one(&mut conn)
-                .await
-                .map_err(|e| DomainError::Database(format!("检查数据表内容失败: {e}")))?;
-            if row.get::<i64, _>(0) == 1 {
-                return Ok(true);
+            match sqlx::query(row_sql).fetch_one(&mut conn).await {
+                Ok(row) => {
+                    if row.get::<i64, _>(0) == 1 {
+                        outcome = Ok(true);
+                        break;
+                    }
+                }
+                Err(e) => {
+                    outcome = Err(DomainError::Database(format!("检查数据表内容失败: {e}")));
+                    break;
+                }
             }
         }
     }
 
-    Ok(false)
+    // 显式等待 sqlx-sqlite 后台 worker 释放文件句柄，杜绝 Windows rename 共享冲突 (os error 32)
+    let _ = conn.close().await;
+    outcome
 }

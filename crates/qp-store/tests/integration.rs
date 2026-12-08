@@ -9,7 +9,7 @@ use qp_domain::{
 use qp_store::{InMemorySecretStore, SqliteStore};
 use serde_json::json;
 use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{ConnectOptions, Executor};
+use sqlx::{ConnectOptions, Connection, Executor};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -236,6 +236,7 @@ async fn upgrades_v1_9_database_with_automatic_backup_and_scrubs_plaintext_key()
         )
         .await
         .unwrap();
+        conn.close().await.unwrap();
     }
 
     // 2. 用新版 SqliteStore 打开 -> 自动备份并无损升级

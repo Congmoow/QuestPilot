@@ -241,7 +241,7 @@ impl BankPort for SqliteStore {
     ) -> Result<QuestionBank, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启创建题库事务失败: {e}")))?;
 
@@ -307,7 +307,7 @@ impl BankPort for SqliteStore {
     ) -> Result<Option<QuestionBank>, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启更新题库事务失败: {e}")))?;
 
@@ -337,7 +337,7 @@ impl BankPort for SqliteStore {
     async fn delete(&self, id: i64) -> Result<(), DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启删除题库事务失败: {e}")))?;
 
@@ -394,7 +394,7 @@ impl QuestionPort for SqliteStore {
 
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启创建题目事务失败: {e}")))?;
 
@@ -500,7 +500,7 @@ impl QuestionPort for SqliteStore {
         if success > 0 {
             let mut tx = self
                 .pool
-                .begin()
+                .begin_with("BEGIN IMMEDIATE")
                 .await
                 .map_err(|e| DomainError::Database(format!("开启批量导入事务失败: {e}")))?;
             let mut changes = Vec::with_capacity(valid_rows.len());
@@ -786,7 +786,7 @@ impl QuestionPort for SqliteStore {
 
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启更新题目事务失败: {e}")))?;
 
@@ -860,7 +860,7 @@ impl QuestionPort for SqliteStore {
         }
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启软删除事务失败: {e}")))?;
 
@@ -911,7 +911,7 @@ impl QuestionPort for SqliteStore {
         }
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启恢复题目事务失败: {e}")))?;
 
@@ -1072,7 +1072,7 @@ impl PracticePort for SqliteStore {
         }
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启保存练习记录事务失败: {e}")))?;
 
@@ -1331,7 +1331,7 @@ impl WrongBookPort for SqliteStore {
         let safe_threshold = threshold.max(1);
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启错题更新事务失败: {e}")))?;
 
@@ -1477,7 +1477,7 @@ impl WrongBookPort for SqliteStore {
     async fn remove_item(&self, question_id: i64) -> Result<(), DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         sqlx::query("UPDATE review_states SET in_wrong_book = 0 WHERE question_id = ?1")
@@ -1496,7 +1496,7 @@ impl WrongBookPort for SqliteStore {
     async fn clear(&self, bank_id: Option<i64>) -> Result<(), DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         let change = if let Some(bid) = bank_id.filter(|v| *v > 0) {
@@ -1631,7 +1631,7 @@ impl SettingsPort for SqliteStore {
     async fn set_setting(&self, key: &str, value: &str) -> Result<(), DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(format!("开启保存设置事务失败: {e}")))?;
         sqlx::query("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)")
@@ -1741,7 +1741,7 @@ impl PromptPort for SqliteStore {
     async fn create(&self, name: &str, content: &str) -> Result<Prompt, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         let res = sqlx::query(
@@ -1773,7 +1773,7 @@ impl PromptPort for SqliteStore {
     ) -> Result<Option<Prompt>, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         let res = sqlx::query(
@@ -1809,7 +1809,7 @@ impl PromptPort for SqliteStore {
         }
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         sqlx::query("DELETE FROM ai_prompts WHERE id = ?1")
@@ -1837,7 +1837,7 @@ impl ChatHistoryPort for SqliteStore {
     ) -> Result<ChatHistory, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         let res = sqlx::query(
@@ -1864,7 +1864,7 @@ impl ChatHistoryPort for SqliteStore {
     async fn update(&self, id: i64, messages: Value) -> Result<Option<ChatHistory>, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         let res = sqlx::query(
@@ -1916,7 +1916,7 @@ impl ChatHistoryPort for SqliteStore {
     async fn delete(&self, id: i64) -> Result<(), DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
         sqlx::query("DELETE FROM chat_threads WHERE id = ?1")
