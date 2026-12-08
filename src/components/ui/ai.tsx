@@ -320,32 +320,28 @@ export function ChatMessageBubble({
   className?: string;
 }) {
   const isUser = role === 'user';
-  return (
-    <div className={cn('flex gap-3', isUser && 'flex-row-reverse', className)}>
-      {avatar && (
-        <div
-          className={cn(
-            'flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg',
-            isUser
-              ? 'bg-primary text-primary-foreground'
-              : 'border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100',
-          )}
-        >
-          {avatar}
+
+  if (isUser) {
+    return (
+      <div className={cn('flex justify-end', className)}>
+        <div className="flex max-w-[78%] flex-col items-end gap-1.5">
+          <div className="min-w-0 max-w-full break-words rounded-2xl bg-[#f2f2f2] px-4 py-2.5 text-sm leading-6 text-gray-900 dark:bg-[#242424] dark:text-gray-100">
+            {children}
+          </div>
+          {actions && <div className="flex items-center gap-1 px-1">{actions}</div>}
         </div>
-      )}
-      <div className={cn('flex min-w-0 max-w-[82%] flex-col gap-1.5', isUser && 'items-end')}>
-        <div
-          className={cn(
-            'min-w-0 max-w-full break-words rounded-2xl px-4 py-3 text-sm leading-7',
-            isUser
-              ? 'rounded-tr-sm bg-primary text-primary-foreground'
-              : 'rounded-tl-sm border border-gray-200/90 bg-surface text-gray-800 dark:border-[#292929] dark:bg-[#1c1c1c] dark:text-gray-100',
-          )}
-        >
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn('flex items-start gap-3.5', className)}>
+      {avatar && <div className="mt-1 shrink-0">{avatar}</div>}
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="min-w-0 max-w-full break-words text-sm leading-7 text-gray-800 dark:text-gray-100">
           {children}
         </div>
-        {actions && <div className="flex items-center gap-1 px-1">{actions}</div>}
+        {actions && <div className="flex items-center gap-1">{actions}</div>}
       </div>
     </div>
   );

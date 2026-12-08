@@ -7,7 +7,6 @@ import {
   MessageSquarePlus,
   RotateCcw,
   Settings,
-  User,
   X,
 } from 'lucide-react';
 import { ThemeContext } from '../components/Layout';
@@ -200,29 +199,22 @@ const AiChat = () => {
               />
             </div>
           ) : (
-            <div className="mx-auto max-w-4xl space-y-5 py-2">
+            <div className="mx-auto max-w-3xl space-y-6 py-3">
               {messages.map((msg, index) => (
                 <ChatMessageBubble
                   key={`${currentChatId ?? 'new'}-${index}`}
                   role={msg.role}
                   avatar={
-                    msg.role === 'user' ? (
-                      <User size={15} strokeWidth={1.8} />
-                    ) : (
-                      <AiIcon
-                        provider={aiConfig.provider}
-                        modelId={aiConfig.modelId}
-                        size={32}
-                        className="border-0 bg-transparent"
-                      />
-                    )
+                    msg.role === 'assistant' ? (
+                      <AiIcon provider={aiConfig.provider} modelId={aiConfig.modelId} size={20} />
+                    ) : undefined
                   }
                   actions={
                     msg.role === 'assistant' ? (
                       <button
                         type="button"
                         onClick={() => handleCopyMessage(msg.content, index)}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+                        className="-ml-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-800 dark:hover:text-gray-200"
                       >
                         {copiedIndex === index ? (
                           <>
@@ -250,16 +242,11 @@ const AiChat = () => {
                 <ChatMessageBubble
                   role="assistant"
                   avatar={
-                    <AiIcon
-                      provider={aiConfig.provider}
-                      modelId={aiConfig.modelId}
-                      size={32}
-                      className="border-0 bg-transparent"
-                    />
+                    <AiIcon provider={aiConfig.provider} modelId={aiConfig.modelId} size={20} />
                   }
                 >
                   <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                    <Loader2 size={16} className="animate-spin" />
+                    <Loader2 size={15} className="animate-spin" />
                     <span className="text-xs">正在思考中...</span>
                   </div>
                 </ChatMessageBubble>
@@ -311,7 +298,7 @@ const AiChat = () => {
           </div>
         )}
 
-        <div className="mx-auto w-full max-w-4xl pt-2">
+        <div className="mx-auto w-full max-w-3xl pt-2">
           <ChatComposer
             inputRef={inputRef}
             value={input}

@@ -15,13 +15,13 @@ const AiIcon = ({ provider, modelId, size = 24, className = '' }: AiIconProps) =
   return (
     <span
       className={cn(
-        'inline-flex items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100',
+        'inline-flex items-center justify-center text-gray-800 dark:text-gray-200',
         className,
       )}
       style={{ width: size, height: size }}
       aria-label={info.name}
     >
-      <AiProviderMonochromeIcon provider={actualProvider} size={Math.max(15, size * 0.62)} />
+      <AiProviderMonochromeIcon provider={actualProvider} size={size} />
     </span>
   );
 };
