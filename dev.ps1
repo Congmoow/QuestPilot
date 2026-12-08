@@ -1,2 +1,2 @@
 Set-Location $PSScriptRoot
-npm run tauri:dev
+pnpm run tauri:dev

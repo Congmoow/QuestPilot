@@ -1,0 +1,480 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use qp_domain::{
+    DbHealthStatus, DomainError, QuestionKind, compute_content_hash,
+    synthesize_review_state_from_legacy,
+};
+use serde_json::{Value, json};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{Executor, Row, SqlitePool};
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
+/// 初始化文件型 SQLite 连接池：执行 `PRAGMA quick_check`、自动备份升级 v1.9.x 旧库并运行嵌入迁移。
+pub async fn open_and_initialize_pool(
+    db_path: &Path,
+) -> Result<(SqlitePool, DbHealthStatus), DomainError> {
+    if let Some(parent) = db_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| DomainError::Config(format!("创建数据库目录失败: {e}")))?;
+    }
+
+    let options = SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5))
+        .synchronous(SqliteSynchronous::Normal);
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(8)
+        .connect_with(options)
+        .await
+        .map_err(|e| DomainError::Database(format!("打开 SQLite 连接池失败: {e}")))?;
+
+    let integrity_messages = run_quick_check(&pool).await?;
+    let is_v1 = is_legacy_v1_schema(&pool).await?;
+
+    let (migrated_from_v1, backup_path) = if is_v1 {
+        let backup = create_pre_v2_backup(&pool, db_path).await?;
+        tracing::info!("检测到 v1.9.x 旧库，已自动备份至 {}", backup.display());
+        rename_v1_tables_for_upgrade(&pool).await?;
+        MIGRATOR
+            .run(&pool)
+            .await
+            .map_err(|e| DomainError::Migration(format!("执行 v2 迁移脚本失败: {e}")))?;
+        migrate_v1_data_into_v2(&pool).await?;
+        (true, Some(backup.to_string_lossy().to_string()))
+    } else {
+        MIGRATOR
+            .run(&pool)
+            .await
+            .map_err(|e| DomainError::Migration(format!("执行数据库迁移失败: {e}")))?;
+        (false, None)
+    };
+
+    ensure_default_prompt(&pool).await?;
+
+    Ok((
+        pool,
+        DbHealthStatus {
+            ok: true,
+            integrity_messages,
+            migrated_from_v1,
+            backup_path,
+        },
+    ))
+}
+
+/// 测试用内存 SQLite 连接池（开启外键与 v2 迁移）。
+pub async fn open_in_memory_pool() -> Result<(SqlitePool, DbHealthStatus), DomainError> {
+    let options = SqliteConnectOptions::new()
+        .filename(":memory:")
+        .foreign_keys(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|e| DomainError::Database(format!("打开内存 SQLite 失败: {e}")))?;
+    MIGRATOR
+        .run(&pool)
+        .await
+        .map_err(|e| DomainError::Migration(format!("运行内存库迁移失败: {e}")))?;
+    ensure_default_prompt(&pool).await?;
+    Ok((
+        pool,
+        DbHealthStatus {
+            ok: true,
+            integrity_messages: vec!["ok".to_string()],
+            migrated_from_v1: false,
+            backup_path: None,
+        },
+    ))
+}
+
+pub async fn vacuum_snapshot(pool: &SqlitePool, target_path: &Path) -> Result<(), DomainError> {
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| DomainError::Config(format!("创建备份目录失败: {e}")))?;
+    }
+    if target_path.exists() {
+        fs::remove_file(target_path)
+            .map_err(|e| DomainError::Config(format!("覆盖旧备份文件失败: {e}")))?;
+    }
+    let escaped = target_path.to_string_lossy().replace('\'', "''");
+    let sql = format!("VACUUM INTO '{escaped}'");
+    sqlx::query(&sql)
+        .execute(pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("VACUUM INTO 备份失败: {e}")))?;
+    Ok(())
+}
+
+async fn run_quick_check(pool: &SqlitePool) -> Result<Vec<String>, DomainError> {
+    let rows = sqlx::query("PRAGMA quick_check")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| DomainError::Corrupted(format!("执行 PRAGMA quick_check 失败: {e}")))?;
+
+    let messages: Vec<String> = rows
+        .into_iter()
+        .map(|row| row.get::<String, _>(0))
+        .collect();
+
+    if messages.len() != 1 || !messages[0].eq_ignore_ascii_case("ok") {
+        return Err(DomainError::Corrupted(format!(
+            "SQLite 完整性体检未通过: {}",
+            messages.join("; ")
+        )));
+    }
+    Ok(messages)
+}
+
+async fn table_exists(pool: &SqlitePool, name: &str) -> Result<bool, DomainError> {
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+    )
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| DomainError::Database(format!("查询表存在性失败: {e}")))?;
+    Ok(exists == 1)
+}
+
+async fn is_legacy_v1_schema(pool: &SqlitePool) -> Result<bool, DomainError> {
+    Ok(table_exists(pool, "question_banks").await? && !table_exists(pool, "banks").await?)
+}
+
+async fn create_pre_v2_backup(pool: &SqlitePool, db_path: &Path) -> Result<PathBuf, DomainError> {
+    let backup_dir = db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| DomainError::Config(format!("生成备份时间戳失败: {e}")))?
+        .as_millis();
+    let backup_path = backup_dir.join(format!("pre-v2-{ts}.db"));
+    vacuum_snapshot(pool, &backup_path).await?;
+    Ok(backup_path)
+}
+
+async fn rename_v1_tables_for_upgrade(pool: &SqlitePool) -> Result<(), DomainError> {
+    let mut conn = pool
+        .acquire()
+        .await
+        .map_err(|e| DomainError::Migration(format!("获取升级连接失败: {e}")))?;
+
+    conn.execute("PRAGMA foreign_keys = OFF")
+        .await
+        .map_err(|e| DomainError::Migration(e.to_string()))?;
+
+    let rename_pairs = [
+        ("question_banks", "_v1_question_banks"),
+        ("questions", "_v1_questions"),
+        ("practice_records", "_v1_practice_records"),
+        ("wrong_book", "_v1_wrong_book"),
+        ("chat_history", "_v1_chat_history"),
+    ];
+
+    for (old_name, new_name) in rename_pairs {
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        )
+        .bind(old_name)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| DomainError::Migration(e.to_string()))?;
+        if exists == 1 {
+            let sql = format!("ALTER TABLE {old_name} RENAME TO {new_name}");
+            conn.execute(sql.as_str())
+                .await
+                .map_err(|e| DomainError::Migration(format!("重命名旧表 {old_name} 失败: {e}")))?;
+        }
+    }
+
+    let old_indexes = [
+        "idx_questions_bank_id",
+        "idx_questions_type",
+        "idx_questions_content",
+        "idx_wrong_book_bank_id",
+        "idx_wrong_book_last_wrong_at",
+        "idx_practice_bank_id",
+        "idx_chat_history_updated",
+    ];
+    for idx in old_indexes {
+        let sql = format!("DROP INDEX IF EXISTS {idx}");
+        conn.execute(sql.as_str())
+            .await
+            .map_err(|e| DomainError::Migration(format!("清理旧索引 {idx} 失败: {e}")))?;
+    }
+
+    conn.execute("PRAGMA foreign_keys = ON")
+        .await
+        .map_err(|e| DomainError::Migration(e.to_string()))?;
+    Ok(())
+}
+
+async fn migrate_v1_data_into_v2(pool: &SqlitePool) -> Result<(), DomainError> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| DomainError::Migration(format!("开启 v1→v2 数据迁移事务失败: {e}")))?;
+
+    // 1. 题库：保留原始 ID
+    if table_exists_tx(&mut tx, "_v1_question_banks").await? {
+        sqlx::query(
+            "INSERT INTO banks (id, name, description, created_at, updated_at)
+             SELECT id, name, description,
+                    COALESCE(created_at, datetime('now')),
+                    COALESCE(updated_at, datetime('now'))
+             FROM _v1_question_banks",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Migration(format!("迁移题库表失败: {e}")))?;
+    }
+
+    // 2. 题目：转换为强类型 JSONB 载荷 + 计算内容哈希 + 写入 v1 初始版本快照
+    if table_exists_tx(&mut tx, "_v1_questions").await? {
+        let rows = sqlx::query(
+            "SELECT q.id, q.bank_id, q.type, q.content, q.options, q.answer, q.analysis,
+                    COALESCE(q.created_at, datetime('now')) AS created_at,
+                    COALESCE(q.updated_at, datetime('now')) AS updated_at
+             FROM _v1_questions q
+             INNER JOIN banks b ON b.id = q.bank_id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Migration(format!("读取旧题目失败: {e}")))?;
+
+        for row in rows {
+            let id: i64 = row.get("id");
+            let bank_id: i64 = row.get("bank_id");
+            let qtype: String = row.get("type");
+            let content: String = row.get("content");
+            let options_raw: Option<String> = row.get("options");
+            let answer: String = row.get("answer");
+            let analysis: Option<String> = row.get("analysis");
+            let created_at: String = row.get("created_at");
+            let updated_at: String = row.get("updated_at");
+
+            let parsed_options: Option<Value> = options_raw
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok());
+            let kind = QuestionKind::from_legacy_lenient(&qtype, parsed_options.as_ref(), &answer);
+            let payload_json = serde_json::to_string(&kind)
+                .map_err(|e| DomainError::Migration(format!("序列化题目载荷失败: {e}")))?;
+            let content_hash = compute_content_hash(&content, &kind);
+
+            sqlx::query(
+                "INSERT INTO questions
+                   (id, bank_id, kind, stem_md, payload, analysis_md, content_hash, version, deleted_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, NULL, ?8, ?9)",
+            )
+            .bind(id)
+            .bind(bank_id)
+            .bind(kind.kind_str())
+            .bind(&content)
+            .bind(&payload_json)
+            .bind(&analysis)
+            .bind(&content_hash)
+            .bind(&created_at)
+            .bind(&updated_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Migration(format!("写入新题目 {id} 失败: {e}")))?;
+
+            let snapshot = json!({
+                "kind": kind,
+                "stemMd": content,
+                "analysisMd": analysis,
+            })
+            .to_string();
+            sqlx::query(
+                "INSERT INTO question_revisions (question_id, version, snapshot, created_at)
+                 VALUES (?1, 1, ?2, ?3)",
+            )
+            .bind(id)
+            .bind(&snapshot)
+            .bind(&created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Migration(format!("写入题目初始版本快照失败: {e}")))?;
+        }
+    }
+
+    // 3. 练习汇总记录 -> practice_sessions
+    if table_exists_tx(&mut tx, "_v1_practice_records").await? {
+        sqlx::query(
+            "INSERT INTO practice_sessions (id, bank_id, mode, total, correct, wrong, accuracy, started_at, finished_at)
+             SELECT pr.id, pr.bank_id, 'legacy_practice', pr.total, pr.correct, pr.wrong, pr.accuracy,
+                    COALESCE(pr.created_at, datetime('now')),
+                    COALESCE(pr.created_at, datetime('now'))
+             FROM _v1_practice_records pr
+             INNER JOIN banks b ON b.id = pr.bank_id",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Migration(format!("迁移练习记录失败: {e}")))?;
+    }
+
+    // 4. 错题本 -> review_states（初始化 FSRS 状态）+ 合成 attempts 历史记录（自动过滤孤儿题目）
+    if table_exists_tx(&mut tx, "_v1_wrong_book").await? {
+        let rows = sqlx::query(
+            "SELECT wb.question_id, q.bank_id, wb.wrong_count, wb.correct_count,
+                    COALESCE(wb.added_at, datetime('now')) AS added_at,
+                    COALESCE(wb.last_wrong_at, datetime('now')) AS last_wrong_at
+             FROM _v1_wrong_book wb
+             INNER JOIN questions q ON q.id = wb.question_id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Migration(format!("读取旧错题本失败: {e}")))?;
+
+        for row in rows {
+            let question_id: i64 = row.get("question_id");
+            let bank_id: i64 = row.get("bank_id");
+            let wrong_count: i64 = row.get("wrong_count");
+            let correct_count: i64 = row.get("correct_count");
+            let added_at: String = row.get("added_at");
+            let last_wrong_at: String = row.get("last_wrong_at");
+
+            let review = synthesize_review_state_from_legacy(
+                question_id,
+                wrong_count,
+                correct_count,
+                &last_wrong_at,
+            );
+
+            sqlx::query(
+                "INSERT INTO review_states
+                   (question_id, bank_id, stability, difficulty, lapses, reps, consecutive_correct,
+                    state, in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11, ?12)",
+            )
+            .bind(question_id)
+            .bind(bank_id)
+            .bind(review.stability)
+            .bind(review.difficulty)
+            .bind(review.lapses)
+            .bind(review.reps)
+            .bind(review.consecutive_correct)
+            .bind(review.state.as_str())
+            .bind(&added_at)
+            .bind(&last_wrong_at)
+            .bind(&review.due_at)
+            .bind(&review.last_review_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Migration(format!("写入复习状态失败: {e}")))?;
+
+            let synth_answer = json!({ "syntheticFromV1WrongBook": true, "wrongCount": wrong_count, "correctCount": correct_count }).to_string();
+            sqlx::query(
+                "INSERT INTO attempts (session_id, question_id, bank_id, answer, grade, duration_ms, answered_at)
+                 VALUES (NULL, ?1, ?2, ?3, 'incorrect', 0, ?4)",
+            )
+            .bind(question_id)
+            .bind(bank_id)
+            .bind(&synth_answer)
+            .bind(&last_wrong_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Migration(format!("写入合成作答事件失败: {e}")))?;
+        }
+    }
+
+    // 5. 聊天记录 -> chat_threads
+    if table_exists_tx(&mut tx, "_v1_chat_history").await? {
+        sqlx::query(
+            "INSERT INTO chat_threads (id, title, messages, prompt_id, created_at, updated_at)
+             SELECT id, title, messages, prompt_id,
+                    COALESCE(created_at, datetime('now')),
+                    COALESCE(updated_at, datetime('now'))
+             FROM _v1_chat_history",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Migration(format!("迁移聊天记录失败: {e}")))?;
+    }
+
+    // 6. 清理旧表与旧版迁移元数据表
+    for drop_table in [
+        "_v1_wrong_book",
+        "_v1_practice_records",
+        "_v1_questions",
+        "_v1_question_banks",
+        "_v1_chat_history",
+        "schema_migrations",
+    ] {
+        let sql = format!("DROP TABLE IF EXISTS {drop_table}");
+        sqlx::query(&sql)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Migration(format!("清理旧表 {drop_table} 失败: {e}")))?;
+    }
+
+    sqlx::query(
+        "INSERT INTO operation_logs (action, detail, created_at)
+         VALUES ('数据库升级', '已从 v1.9.x 无损升级至 v2 事件日志模型', datetime('now'))",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| DomainError::Migration(format!("写入升级日志失败: {e}")))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| DomainError::Migration(format!("提交 v1→v2 数据迁移事务失败: {e}")))?;
+
+    let fk_violations = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| DomainError::Migration(format!("外键一致性校验失败: {e}")))?;
+    if !fk_violations.is_empty() {
+        return Err(DomainError::Migration(format!(
+            "迁移后发现 {} 条外键冲突",
+            fk_violations.len()
+        )));
+    }
+
+    Ok(())
+}
+
+async fn table_exists_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    name: &str,
+) -> Result<bool, DomainError> {
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+    )
+    .bind(name)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| DomainError::Migration(e.to_string()))?;
+    Ok(exists == 1)
+}
+
+async fn ensure_default_prompt(pool: &SqlitePool) -> Result<(), DomainError> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ai_prompts")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("检查默认 Prompt 失败: {e}")))?;
+
+    if count > 0 {
+        return Ok(());
+    }
+
+    sqlx::query(
+        "INSERT INTO ai_prompts (name, content, is_default, created_at, updated_at)
+         VALUES (?1, ?2, 1, datetime('now'), datetime('now'))",
+    )
+    .bind("默认")
+    .bind("你是一个智能学习助手，专门帮助用户解答学习相关的问题。请用简洁清晰的语言回答，必要时可以使用示例说明。")
+    .execute(pool)
+    .await
+    .map_err(|e| DomainError::Database(format!("创建默认 Prompt 失败: {e}")))?;
+    Ok(())
+}

@@ -3,8 +3,12 @@ node_modules/
 
 # Build outputs
 dist/
+apps/desktop/dist/
+apps/desktop/src/paraglide/
 release/
+target/
 src-tauri/target/
+apps/desktop/src-tauri/target/
 
 # Local Dev
 .codex/

@@ -1,0 +1,41 @@
+[package]
+name = "questpilot-tauri"
+version.workspace = true
+description = "QuestPilot Tauri desktop app"
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "questpilot_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+csv.workspace = true
+qp-app = { path = "../../../crates/qp-app" }
+qp-domain = { path = "../../../crates/qp-domain" }
+qp-store = { path = "../../../crates/qp-store" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-specta.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["shellapi", "winuser", "wingdi", "windef"] }
+png = "0.17"
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile.workspace = true

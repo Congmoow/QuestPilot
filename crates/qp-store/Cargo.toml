@@ -1,0 +1,21 @@
+[package]
+name = "qp-store"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+keyring.workspace = true
+qp-app = { path = "../qp-app" }
+qp-domain = { path = "../qp-domain" }
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

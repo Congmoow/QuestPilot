@@ -3,7 +3,7 @@ const path = require('path')
 const sharp = require('sharp')
 
 const rootDir = path.resolve(__dirname, '..')
-const publicDir = path.join(rootDir, 'public')
+const publicDir = path.join(rootDir, 'apps', 'desktop', 'public')
 const sourceDir = path.join(rootDir, 'assets', 'source-images')
 
 const imageTargets = [

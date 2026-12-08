@@ -1,0 +1,194 @@
+import type { z } from 'zod';
+import type {
+  AiMessage as BindingAiMessage,
+  AppError,
+  ChangeEvent,
+  CreatePromptInput,
+  DbChangedBatch,
+  DbHealthStatus,
+  DedupResult as BindingDedupResult,
+  DuplicateGroup as BindingDuplicateGroup,
+  ErrorCode,
+  LegacyDatabaseCandidate as BindingLegacyDatabaseCandidate,
+  LegacyDatabaseReplaceResult as BindingLegacyDatabaseReplaceResult,
+  LegacyDatabaseStatus as BindingLegacyDatabaseStatus,
+  OperationLog as BindingOperationLog,
+  PracticeRecord as BindingPracticeRecord,
+  PracticeRecordInput as BindingPracticeRecordInput,
+  PracticeStats as BindingPracticeStats,
+  QuestionKind,
+  QuestionRecord,
+  QuestionRevision,
+  ReviewCardState,
+  ReviewState,
+  SnapshotResult,
+  SuccessResult,
+  WrongBookCount,
+  WrongBookPracticeResult as BindingWrongBookPracticeResult,
+} from '@questpilot/bindings';
+import type {
+  QuestionTypeSchema,
+  ThemeTypeSchema,
+  QuestionBankSchema,
+  QuestionOptionSchema,
+  QuestionSchema,
+  ApiConfigSchema,
+  AiParseResultSchema,
+} from './schemas';
+
+export type {
+  AppError,
+  ChangeEvent,
+  CreatePromptInput,
+  DbChangedBatch,
+  DbHealthStatus,
+  ErrorCode,
+  QuestionKind,
+  QuestionRecord,
+  QuestionRevision,
+  ReviewCardState,
+  ReviewState,
+  SnapshotResult,
+  SuccessResult,
+  WrongBookCount,
+};
+
+export type LocaleCode = 'zh-CN' | 'en';
+export type QuestionType = z.infer<typeof QuestionTypeSchema>;
+export type ThemeType = z.infer<typeof ThemeTypeSchema>;
+export type QuestionBank = z.infer<typeof QuestionBankSchema>;
+export type QuestionOption = z.infer<typeof QuestionOptionSchema>;
+export type Question = z.infer<typeof QuestionSchema>;
+export type ApiConfig = z.infer<typeof ApiConfigSchema>;
+export type AiParseResult = z.infer<typeof AiParseResultSchema>;
+
+export type OperationLog = BindingOperationLog;
+export type AiMessage = BindingAiMessage;
+export type PracticeRecordInput = BindingPracticeRecordInput;
+export type PracticeRecord = BindingPracticeRecord;
+export type PracticeStats = BindingPracticeStats;
+export type WrongBookPracticeResult = BindingWrongBookPracticeResult;
+export type DuplicateGroup = BindingDuplicateGroup;
+export type DedupResult = BindingDedupResult;
+export type LegacyDatabaseCandidate = BindingLegacyDatabaseCandidate;
+export type LegacyDatabaseStatus = BindingLegacyDatabaseStatus;
+export type LegacyDatabaseReplaceResult = Omit<BindingLegacyDatabaseReplaceResult, 'sourcePath'> & {
+  sourcePath?: string;
+};
+
+export interface CreateQuestionBankInput {
+  name: string;
+  description?: string | null;
+}
+
+export interface CreateQuestionInput {
+  bankId?: number;
+  type: QuestionType;
+  content: string;
+  options?: QuestionOption[] | null;
+  answer: string;
+  analysis?: string | null;
+}
+
+export interface PaginatedResult<T> {
+  data: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface QueryOptions {
+  page?: number;
+  pageSize?: number;
+  type?: QuestionType | null;
+}
+
+export interface DashboardStats {
+  totalQuestions: number;
+  todayQuestions: number;
+  weekQuestions: number;
+  typeDistribution: Array<{ type: QuestionType; count: number }>;
+}
+
+export interface DraftData {
+  type: QuestionType;
+  content: string;
+  options?: QuestionOption[];
+  answer?: string;
+  answers?: string[];
+  fillAnswers?: string[];
+  analysis?: string;
+  savedAt: string;
+}
+
+export interface ParseError {
+  row?: number;
+  index?: number;
+  field?: string;
+  message: string;
+}
+
+export interface ParseResult {
+  valid: CreateQuestionInput[];
+  errors: ParseError[];
+  totalRows: number;
+}
+
+export interface ImportResult {
+  success: number;
+  failed: number;
+  errors: ParseError[];
+}
+
+export interface FileSelectionResult {
+  success: boolean;
+  canceled: boolean;
+  filePath: string | null;
+}
+
+export interface SaveDialogResult {
+  success: boolean;
+  canceled: boolean;
+  filePath?: string;
+  count?: number;
+}
+
+export interface ApiConnectionResult {
+  success: boolean;
+  message?: string;
+}
+
+export interface AiChatResult {
+  success: boolean;
+  message?: string;
+  content: string;
+}
+
+export interface Prompt {
+  id: number;
+  name: string;
+  content: string;
+  isDefault?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatHistory {
+  id: number;
+  title?: string | null;
+  messages: unknown;
+  promptId?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WrongBookItem {
+  questionId: number;
+  bankId: number;
+  wrongCount: number;
+  correctCount: number;
+  addedAt: string;
+  lastWrongAt: string;
+  question: Question;
+}

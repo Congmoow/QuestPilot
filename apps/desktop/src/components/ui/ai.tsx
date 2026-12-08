@@ -1,0 +1,425 @@
+import React, {
+  useEffect,
+  useRef,
+  useCallback,
+  useState,
+  type ChangeEventHandler,
+  type ElementType,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, Edit3, Sparkles } from 'lucide-react';
+import { AiProviderMonochromeIcon, ParseEmptySvg } from '../MinimalIcons';
+import { cn } from '../../lib/utils';
+import { EmptyState, SurfaceCard } from './base';
+
+export function JsonEditorPanel({
+  value,
+  onChange,
+  placeholder,
+  title = '输入 JSON 数据',
+  supportText,
+  headerExtra,
+  showLineNumbers = false,
+  monospace = false,
+  className,
+}: {
+  value: string;
+  onChange: ChangeEventHandler<HTMLTextAreaElement>;
+  placeholder?: string;
+  title?: ReactNode;
+  supportText?: ReactNode;
+  headerExtra?: ReactNode;
+  showLineNumbers?: boolean;
+  monospace?: boolean;
+  className?: string;
+}) {
+  const lineCount = showLineNumbers
+    ? Math.max(18, String(value || placeholder || '').split('\n').length)
+    : 0;
+  const lineNumbersRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleScroll = useCallback(() => {
+    if (lineNumbersRef.current && textareaRef.current) {
+      lineNumbersRef.current.scrollTop = textareaRef.current.scrollTop;
+    }
+  }, []);
+
+  return (
+    <SurfaceCard className={cn('overflow-hidden', className)} padding="p-0">
+      <div className="flex min-h-[66px] flex-wrap items-center justify-between gap-2 border-b border-gray-200/80 px-5 py-3.5 dark:border-gray-800">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
+          {supportText && (
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{supportText}</p>
+          )}
+        </div>
+        {headerExtra}
+      </div>
+      <div
+        className={cn(
+          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#131313] xl:h-[430px]',
+          showLineNumbers ? 'grid-cols-[48px_1fr]' : 'grid-cols-1',
+          monospace || showLineNumbers ? 'font-mono' : 'font-sans',
+        )}
+      >
+        {showLineNumbers && (
+          <div
+            ref={lineNumbersRef}
+            className="select-none overflow-y-hidden border-r border-gray-200/80 bg-gray-50 px-3 py-4 text-right text-xs leading-7 text-gray-400 dark:border-gray-800 dark:bg-[#191919]"
+          >
+            {Array.from({ length: lineCount }).map((_, i) => (
+              <div key={i}>{i + 1}</div>
+            ))}
+            <div className="h-14" />
+          </div>
+        )}
+        <textarea
+          ref={textareaRef}
+          onScroll={showLineNumbers ? handleScroll : undefined}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          spellCheck={false}
+          wrap={showLineNumbers ? 'off' : 'soft'}
+          className={cn(
+            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-4 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500',
+            showLineNumbers && 'whitespace-pre',
+          )}
+        />
+      </div>
+    </SurfaceCard>
+  );
+}
+
+export function ParsedQuestionItem({
+  question,
+  index,
+  typeLabel,
+  errorMessage,
+  onEdit,
+  onRemove,
+  removeIcon: RemoveIcon,
+}: {
+  question: {
+    content: string;
+    answer: string;
+    options?: Array<{ id: string; text: string }> | null;
+    analysis?: string | null;
+  };
+  index: number;
+  typeLabel: ReactNode;
+  errorMessage?: string;
+  onEdit?: () => void;
+  onRemove?: () => void;
+  removeIcon?: ElementType;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails =
+    (question.options && question.options.length > 0) || Boolean(question.analysis);
+
+  return (
+    <div
+      className={cn(
+        'rounded-card border bg-white p-4 transition-colors dark:bg-[#161616]',
+        errorMessage
+          ? 'border-red-300 bg-red-50/40 dark:border-red-900 dark:bg-red-950/20'
+          : 'border-gray-200/90 hover:border-gray-300 hover:bg-gray-50/60 dark:border-gray-800 dark:hover:border-gray-700 dark:hover:bg-gray-800/40',
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="rounded-chip border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+              {typeLabel}
+            </span>
+            <span className="text-xs font-medium text-gray-400">#{index + 1}</span>
+            {hasDetails && (
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                className="inline-flex items-center gap-0.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
+              >
+                {expanded ? (
+                  <>
+                    收起 <ChevronUp size={13} />
+                  </>
+                ) : (
+                  <>
+                    展开详情 <ChevronDown size={13} />
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+          <p
+            className={cn(
+              'text-sm font-medium leading-6 text-gray-900 dark:text-gray-100',
+              !expanded && 'line-clamp-2',
+            )}
+          >
+            {question.content}
+          </p>
+          {expanded && question.options && question.options.length > 0 && (
+            <ul className="mt-2 space-y-1 rounded-control border border-gray-200/80 bg-gray-50 p-2.5 text-xs text-gray-600 dark:border-gray-800 dark:bg-[#121212] dark:text-gray-300">
+              {question.options.map((opt) => (
+                <li key={opt.id}>
+                  <span className="font-semibold">{opt.id}.</span> {opt.text}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs font-medium text-success dark:text-green-400">
+            答案：{question.answer || '（未填写）'}
+          </p>
+          {expanded && question.analysis && (
+            <p className="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              解析：{question.analysis}
+            </p>
+          )}
+          {errorMessage && (
+            <p className="mt-2 rounded-lg bg-red-100/80 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300">
+              导入失败：{errorMessage}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+              aria-label="编辑题目"
+              title="编辑题目"
+            >
+              <Edit3 size={15} />
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-red-50 hover:text-danger dark:hover:bg-red-900/20"
+              aria-label="删除解析结果"
+              title="删除解析结果"
+            >
+              {RemoveIcon && <RemoveIcon size={15} />}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export type AIChatWelcomeFeature = {
+  title: string;
+  description: string;
+  prompt?: string;
+  icon?: ElementType;
+};
+
+export function AIChatWelcome({
+  features,
+  onFeatureClick,
+  provider = 'custom',
+  heroTitle = 'AI 学习助手',
+  heroSubtitle,
+}: {
+  features?: AIChatWelcomeFeature[];
+  onFeatureClick?: (feature: AIChatWelcomeFeature) => void;
+  provider?: string;
+  heroTitle?: string;
+  heroSubtitle?: string | null;
+}) {
+  return (
+    <div className="flex w-full max-w-[840px] flex-col items-center text-center">
+      <div className="mb-7 flex flex-col items-center justify-center gap-3">
+        <div className="flex items-center justify-center text-gray-900 dark:text-gray-100">
+          <AiProviderMonochromeIcon provider={provider} size={34} />
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-gray-100">
+            {heroTitle}
+          </h2>
+          {heroSubtitle && (
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{heroSubtitle}</p>
+          )}
+        </div>
+      </div>
+
+      {features && (
+        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+          {features.map((feature) => {
+            const Icon = feature.icon || Sparkles;
+            const clickable = Boolean(onFeatureClick);
+            const cardClassName = cn(
+              'group relative flex flex-col rounded-card border border-gray-200/90 bg-surface p-4 text-left transition-colors duration-150 dark:border-[#292929] dark:bg-[#1c1c1c]',
+              clickable &&
+                'cursor-pointer hover:border-gray-300 hover:bg-gray-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/40 dark:hover:border-[#3d3d3d] dark:hover:bg-[#242424]',
+            );
+
+            const content = (
+              <>
+                <div className="mb-3 flex items-center justify-between">
+                  <Icon
+                    size={20}
+                    className="shrink-0 text-gray-600 transition-colors group-hover:text-gray-900 dark:text-gray-400 dark:group-hover:text-gray-100"
+                  />
+                  {clickable && (
+                    <ArrowRight
+                      size={14}
+                      strokeWidth={1.7}
+                      className="text-gray-300 transition-colors group-hover:text-gray-900 dark:text-gray-600 dark:group-hover:text-gray-100"
+                    />
+                  )}
+                </div>
+                <h3 className="text-[14px] font-semibold text-gray-900 dark:text-gray-100">
+                  {feature.title}
+                </h3>
+                <p className="mt-1 whitespace-pre-line text-xs leading-5 text-gray-500 dark:text-gray-400">
+                  {feature.description}
+                </p>
+              </>
+            );
+
+            return clickable ? (
+              <button
+                key={feature.title}
+                type="button"
+                onClick={() => onFeatureClick?.(feature)}
+                className={cardClassName}
+              >
+                {content}
+              </button>
+            ) : (
+              <div key={feature.title} className={cardClassName}>
+                {content}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ChatMessageBubble({
+  role,
+  children,
+  avatar,
+  actions,
+  className,
+}: {
+  role: string;
+  children?: ReactNode;
+  avatar?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
+  const isUser = role === 'user';
+
+  if (isUser) {
+    return (
+      <div className={cn('flex justify-end', className)}>
+        <div className="flex max-w-[78%] flex-col items-end gap-1.5">
+          <div className="min-w-0 max-w-full break-words rounded-2xl bg-[#f2f2f2] px-4 py-2.5 text-sm leading-6 text-gray-900 dark:bg-[#242424] dark:text-gray-100">
+            {children}
+          </div>
+          {actions && <div className="flex items-center gap-1 px-1">{actions}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn('flex items-start gap-3.5', className)}>
+      {avatar && <div className="mt-1 shrink-0">{avatar}</div>}
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="min-w-0 max-w-full break-words text-sm leading-7 text-gray-800 dark:text-gray-100">
+          {children}
+        </div>
+        {actions && <div className="flex items-center gap-1">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function ChatComposer({
+  value,
+  onChange,
+  onKeyDown,
+  onSend,
+  loading,
+  disabled,
+  inputRef,
+  placeholder = '输入你的问题...',
+}: {
+  value: string;
+  onChange: ChangeEventHandler<HTMLTextAreaElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
+  onSend: () => void;
+  loading?: boolean;
+  disabled?: boolean;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  placeholder?: string;
+}) {
+  const localRef = useRef<HTMLTextAreaElement>(null);
+  const resolvedRef = inputRef || localRef;
+
+  useEffect(() => {
+    const el = resolvedRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [value, resolvedRef]);
+
+  return (
+    <div className="rounded-2xl border border-gray-200/90 bg-white p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] transition-colors focus-within:border-gray-400 dark:border-[#303030] dark:bg-[#1c1c1c] dark:focus-within:border-gray-500">
+      <textarea
+        ref={resolvedRef}
+        value={value}
+        onChange={onChange}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        rows={1}
+        className="max-h-40 min-h-[24px] w-full resize-none overflow-y-auto border-0 bg-transparent px-1 py-0.5 text-sm leading-6 text-gray-900 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100"
+      />
+      <div className="mt-2.5 flex items-center justify-between gap-3 px-1">
+        <span className="text-xs text-gray-400">按 Enter 发送，Shift + Enter 换行</span>
+        <button
+          type="button"
+          onClick={onSend}
+          disabled={disabled || loading}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+          aria-label="发送问题"
+          title="发送问题"
+        >
+          {loading ? (
+            <Sparkles size={15} className="animate-pulse" />
+          ) : (
+            <ArrowUp size={16} strokeWidth={2} />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const JiexiIcon = ({ size = 34, ...props }: { size?: number; [key: string]: unknown }) => (
+  <ParseEmptySvg size={Math.min(size, 48)} {...props} />
+);
+
+export function ParseEmptyState() {
+  return (
+    <EmptyState
+      icon={JiexiIcon}
+      title="解析结果将显示在这里"
+      description="粘贴题目数据并完成解析后，可以在这里检查题型、题干和答案。"
+      className="flex-1"
+      bareIcon
+    />
+  );
+}

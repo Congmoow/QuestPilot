@@ -1,0 +1,225 @@
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::question::QuestionKind;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttemptGrade {
+    Correct,
+    Partial,
+    Incorrect,
+    Unreviewed,
+}
+
+impl AttemptGrade {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Correct => "correct",
+            Self::Partial => "partial",
+            Self::Incorrect => "incorrect",
+            Self::Unreviewed => "unreviewed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum AttemptAnswer {
+    Single(String),
+    Multiple(Vec<String>),
+    Boolean(bool),
+    Fill(Vec<String>),
+    Short(String),
+}
+
+/// 统计填空题空栏数量（兼容 `_`、`___`、`＿＿`、`（ ）`、`( )`）。
+pub fn count_fill_blanks(content: &str) -> usize {
+    let chars: Vec<char> = content.chars().collect();
+    let mut count = 0;
+    let mut index = 0;
+
+    while index < chars.len() {
+        match chars[index] {
+            '_' | '＿' => {
+                count += 1;
+                let current = chars[index];
+                while index < chars.len() && chars[index] == current {
+                    index += 1;
+                }
+            }
+            '（' => {
+                let mut cursor = index + 1;
+                while cursor < chars.len() && chars[cursor].is_whitespace() {
+                    cursor += 1;
+                }
+                if cursor < chars.len() && chars[cursor] == '）' {
+                    count += 1;
+                    index = cursor + 1;
+                } else {
+                    index += 1;
+                }
+            }
+            '(' => {
+                let mut cursor = index + 1;
+                while cursor < chars.len() && chars[cursor].is_whitespace() {
+                    cursor += 1;
+                }
+                if cursor < chars.len() && chars[cursor] == ')' {
+                    count += 1;
+                    index = cursor + 1;
+                } else {
+                    index += 1;
+                }
+            }
+            _ => index += 1,
+        }
+    }
+
+    count
+}
+
+pub fn normalize_fill_answer(input: &str) -> String {
+    input
+        .trim()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// 纯函数客观题/常规填空题判分；简答题默认返回 `Unreviewed`（交由自评或 AI 评分）。
+pub fn grade_attempt(kind: &QuestionKind, answer: &AttemptAnswer) -> AttemptGrade {
+    match (kind, answer) {
+        (QuestionKind::Single { answer_id, .. }, AttemptAnswer::Single(user)) => {
+            if answer_id.trim().eq_ignore_ascii_case(user.trim()) {
+                AttemptGrade::Correct
+            } else {
+                AttemptGrade::Incorrect
+            }
+        }
+        (QuestionKind::Multiple { answer_ids, .. }, AttemptAnswer::Multiple(users)) => {
+            let expected: BTreeSet<String> = answer_ids
+                .iter()
+                .map(|s| s.trim().to_uppercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let actual: BTreeSet<String> = users
+                .iter()
+                .map(|s| s.trim().to_uppercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !expected.is_empty() && expected == actual {
+                AttemptGrade::Correct
+            } else if !actual.is_empty() && actual.is_subset(&expected) {
+                AttemptGrade::Partial
+            } else {
+                AttemptGrade::Incorrect
+            }
+        }
+        (QuestionKind::Boolean { answer: expected }, AttemptAnswer::Boolean(actual)) => {
+            if expected == actual {
+                AttemptGrade::Correct
+            } else {
+                AttemptGrade::Incorrect
+            }
+        }
+        (QuestionKind::Fill { blanks }, AttemptAnswer::Fill(user_blanks)) => {
+            if blanks.is_empty() || blanks.len() != user_blanks.len() {
+                return AttemptGrade::Incorrect;
+            }
+            let matched = blanks
+                .iter()
+                .zip(user_blanks.iter())
+                .filter(|(spec, u)| {
+                    let norm_u = normalize_fill_answer(u);
+                    spec.acceptable_answers
+                        .iter()
+                        .any(|acc| normalize_fill_answer(acc) == norm_u)
+                })
+                .count();
+            if matched == blanks.len() {
+                AttemptGrade::Correct
+            } else if matched > 0 {
+                AttemptGrade::Partial
+            } else {
+                AttemptGrade::Incorrect
+            }
+        }
+        (QuestionKind::Short { .. }, AttemptAnswer::Short(_)) => AttemptGrade::Unreviewed,
+        _ => AttemptGrade::Incorrect,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::question::{FillBlankSpec, QuestionOption};
+    use proptest::prelude::*;
+
+    #[test]
+    fn multiple_choice_is_order_insensitive_and_supports_partial() {
+        let kind = QuestionKind::Multiple {
+            options: vec![
+                QuestionOption {
+                    id: "A".into(),
+                    text: "1".into(),
+                },
+                QuestionOption {
+                    id: "B".into(),
+                    text: "2".into(),
+                },
+                QuestionOption {
+                    id: "C".into(),
+                    text: "3".into(),
+                },
+            ],
+            answer_ids: vec!["A".into(), "C".into()],
+        };
+        assert_eq!(
+            grade_attempt(
+                &kind,
+                &AttemptAnswer::Multiple(vec!["c".into(), "A".into()])
+            ),
+            AttemptGrade::Correct
+        );
+        assert_eq!(
+            grade_attempt(&kind, &AttemptAnswer::Multiple(vec!["A".into()])),
+            AttemptGrade::Partial
+        );
+        assert_eq!(
+            grade_attempt(
+                &kind,
+                &AttemptAnswer::Multiple(vec!["A".into(), "B".into()])
+            ),
+            AttemptGrade::Incorrect
+        );
+    }
+
+    #[test]
+    fn fill_blank_counts_various_markers() {
+        assert_eq!(count_fill_blanks("A ___ B ＿＿ C ( ) D （  ） E _"), 5);
+        assert_eq!(count_fill_blanks("函数 f(x) 不算空栏"), 0);
+    }
+
+    proptest! {
+        #[test]
+        fn normalize_fill_answer_is_idempotent(s in ".*") {
+            let once = normalize_fill_answer(&s);
+            let twice = normalize_fill_answer(&once);
+            prop_assert_eq!(once, twice);
+        }
+
+        #[test]
+        fn fill_exact_answer_always_grades_correct(ans in "[a-zA-Z0-9]{1,20}") {
+            let kind = QuestionKind::Fill {
+                blanks: vec![FillBlankSpec { acceptable_answers: vec![ans.clone()] }],
+            };
+            prop_assert_eq!(
+                grade_attempt(&kind, &AttemptAnswer::Fill(vec![format!("  {}  ", ans.to_uppercase())])),
+                AttemptGrade::Correct
+            );
+        }
+    }
+}

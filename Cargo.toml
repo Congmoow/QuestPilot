@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = [
+  "apps/desktop/src-tauri",
+  "crates/qp-domain",
+  "crates/qp-app",
+  "crates/qp-store",
+]
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+edition = "2024"
+authors = ["WangZhongWu"]
+license = "MIT"
+
+[workspace.dependencies]
+async-trait = "0.1"
+blake3 = "1.8"
+csv = "1"
+keyring = { version = "3", features = ["windows-native"] }
+proptest = "1"
+reqwest = { version = "0.13", features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+specta = { version = "=2.0.0-rc.28", features = ["derive", "function", "serde_json"] }
+specta-typescript = "=0.0.15"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
+tauri = { version = "2", features = ["specta"] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"

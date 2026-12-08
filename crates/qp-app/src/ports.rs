@@ -1,0 +1,218 @@
+use async_trait::async_trait;
+use qp_domain::{
+    ChangeEvent, ChatHistory, CreateQuestionInput, DashboardStats, DbHealthStatus, DedupResult,
+    DomainError, ImportResult, OperationLog, PracticeRecord, PracticeRecordInput, PracticeStats,
+    Prompt, Question, QuestionBank, QuestionRevision, TypeDistribution, WrongBookCount,
+    WrongBookItem, WrongBookPracticeResult,
+};
+use serde_json::Value;
+
+/// 系统密钥库抽象，支持生产环境（Windows 凭据管理器）与测试环境内存实现解耦。
+pub trait SecretStore: Send + Sync {
+    fn read_api_key(&self) -> Option<String>;
+    fn write_api_key(&self, key: &str) -> Result<(), DomainError>;
+    fn delete_api_key(&self) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait BankPort: Send + Sync {
+    async fn create(
+        &self,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<QuestionBank, DomainError>;
+    async fn list_all(&self) -> Result<Vec<QuestionBank>, DomainError>;
+    async fn find_by_id(&self, id: i64) -> Result<Option<QuestionBank>, DomainError>;
+    async fn update(
+        &self,
+        id: i64,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<Option<QuestionBank>, DomainError>;
+    async fn delete(&self, id: i64) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait QuestionPort: Send + Sync {
+    async fn create(
+        &self,
+        bank_id: i64,
+        data: CreateQuestionInput,
+    ) -> Result<Question, DomainError>;
+    async fn create_batch(
+        &self,
+        bank_id: i64,
+        questions: Vec<CreateQuestionInput>,
+    ) -> Result<ImportResult, DomainError>;
+    async fn get_by_bank_paginated(
+        &self,
+        bank_id: i64,
+        offset: u32,
+        limit: u32,
+        question_type: Option<&str>,
+    ) -> Result<(Vec<Question>, i64), DomainError>;
+    async fn search_paginated(
+        &self,
+        bank_id: i64,
+        keyword: &str,
+        offset: u32,
+        limit: u32,
+        question_type: Option<&str>,
+    ) -> Result<(Vec<Question>, i64), DomainError>;
+    async fn get_random(
+        &self,
+        bank_id: i64,
+        limit: Option<u32>,
+        question_type: Option<&str>,
+    ) -> Result<Vec<Question>, DomainError>;
+    async fn find_by_id(&self, id: i64) -> Result<Option<Question>, DomainError>;
+    async fn update(
+        &self,
+        id: i64,
+        data: CreateQuestionInput,
+    ) -> Result<Option<Question>, DomainError>;
+    /// 软删除（移入回收站）。
+    async fn soft_delete(&self, ids: &[i64]) -> Result<(), DomainError>;
+    /// 从回收站恢复题目。
+    async fn restore(&self, ids: &[i64]) -> Result<u64, DomainError>;
+    /// 查看回收站内题目。
+    async fn list_trash(&self, bank_id: Option<i64>) -> Result<Vec<Question>, DomainError>;
+    /// 查询题目编辑版本历史。
+    async fn list_revisions(&self, question_id: i64) -> Result<Vec<QuestionRevision>, DomainError>;
+    async fn find_duplicates(&self, bank_id: i64) -> Result<DedupResult, DomainError>;
+    async fn prepare_export(&self, bank_id: i64) -> Result<(String, Vec<Question>), DomainError>;
+}
+
+#[async_trait]
+pub trait PracticePort: Send + Sync {
+    async fn save_record(&self, record: PracticeRecordInput) -> Result<(), DomainError>;
+    async fn get_records(
+        &self,
+        bank_id: i64,
+        limit: Option<u32>,
+    ) -> Result<Vec<PracticeRecord>, DomainError>;
+    async fn get_all_stats(&self) -> Result<Vec<PracticeStats>, DomainError>;
+}
+
+#[async_trait]
+pub trait WrongBookPort: Send + Sync {
+    async fn get_counts_by_bank(&self) -> Result<Vec<WrongBookCount>, DomainError>;
+    async fn get_items_paginated(
+        &self,
+        bank_id: Option<i64>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<WrongBookItem>, i64), DomainError>;
+    async fn get_random_questions(
+        &self,
+        bank_id: Option<i64>,
+        limit: Option<u32>,
+    ) -> Result<Vec<Question>, DomainError>;
+    async fn update_from_practice(
+        &self,
+        results: &[WrongBookPracticeResult],
+        threshold: i64,
+    ) -> Result<(), DomainError>;
+    async fn remove_item(&self, question_id: i64) -> Result<(), DomainError>;
+    async fn clear(&self, bank_id: Option<i64>) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait StatsPort: Send + Sync {
+    async fn get_dashboard(&self) -> Result<DashboardStats, DomainError>;
+    async fn get_operation_logs(
+        &self,
+        limit: Option<u32>,
+    ) -> Result<Vec<OperationLog>, DomainError>;
+    async fn get_type_distribution(
+        &self,
+        bank_id: Option<i64>,
+    ) -> Result<Vec<TypeDistribution>, DomainError>;
+}
+
+#[async_trait]
+pub trait SettingsPort: Send + Sync {
+    async fn get_setting(&self, key: &str) -> Result<Option<String>, DomainError>;
+    async fn set_setting(&self, key: &str, value: &str) -> Result<(), DomainError>;
+    async fn delete_setting(&self, key: &str) -> Result<(), DomainError>;
+    async fn add_operation_log(&self, action: &str, detail: &str) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait DraftPort: Send + Sync {
+    async fn save(&self, data: Value) -> Result<(), DomainError>;
+    async fn load(&self) -> Result<Option<Value>, DomainError>;
+    async fn clear(&self) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait PromptPort: Send + Sync {
+    async fn list_all(&self) -> Result<Vec<Prompt>, DomainError>;
+    async fn find_by_id(&self, id: i64) -> Result<Option<Prompt>, DomainError>;
+    async fn create(&self, name: &str, content: &str) -> Result<Prompt, DomainError>;
+    async fn update(
+        &self,
+        id: i64,
+        name: &str,
+        content: &str,
+    ) -> Result<Option<Prompt>, DomainError>;
+    async fn delete(&self, id: i64) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait ChatHistoryPort: Send + Sync {
+    async fn save(
+        &self,
+        title: &str,
+        messages: Value,
+        prompt_id: Option<i64>,
+    ) -> Result<ChatHistory, DomainError>;
+    async fn update(&self, id: i64, messages: Value) -> Result<Option<ChatHistory>, DomainError>;
+    async fn list_all(&self, limit: Option<u32>) -> Result<Vec<ChatHistory>, DomainError>;
+    async fn find_by_id(&self, id: i64) -> Result<Option<ChatHistory>, DomainError>;
+    async fn delete(&self, id: i64) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait MaintenancePort: Send + Sync {
+    async fn health_status(&self) -> Result<DbHealthStatus, DomainError>;
+    async fn list_changes_since(
+        &self,
+        since_seq: i64,
+        limit: u32,
+    ) -> Result<Vec<ChangeEvent>, DomainError>;
+    async fn create_snapshot(&self, target_path: &str) -> Result<(), DomainError>;
+}
+
+/// 聚合端口，由 `qp-store` 实现一次并在应用启动时注入 `AppServices`。
+pub trait StoreBackend:
+    BankPort
+    + QuestionPort
+    + PracticePort
+    + WrongBookPort
+    + StatsPort
+    + SettingsPort
+    + DraftPort
+    + PromptPort
+    + ChatHistoryPort
+    + MaintenancePort
+    + Send
+    + Sync
+{
+}
+
+impl<T> StoreBackend for T where
+    T: BankPort
+        + QuestionPort
+        + PracticePort
+        + WrongBookPort
+        + StatsPort
+        + SettingsPort
+        + DraftPort
+        + PromptPort
+        + ChatHistoryPort
+        + MaintenancePort
+        + Send
+        + Sync
+{
+}

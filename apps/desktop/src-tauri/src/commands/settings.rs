@@ -1,0 +1,250 @@
+use std::path::Path;
+
+use qp_app::{PublicApiConfig, mask_api_key};
+use qp_domain::{ApiConfig, AppError};
+use qp_store::{LegacyDatabaseReplaceResult, LegacyDatabaseStatus, legacy_database_status};
+use tauri::{AppHandle, State};
+
+use crate::state::AppState;
+
+use super::{SuccessResult, ai_config_from_domain, database_path, legacy_candidates};
+
+pub fn public_api_config_from_domain(config: ApiConfig) -> PublicApiConfig {
+    let api_key = config.api_key.trim().to_string();
+    PublicApiConfig {
+        api_key: String::new(),
+        api_key_preview: mask_api_key(api_key.as_str()),
+        has_api_key: !api_key.is_empty(),
+        api_url: config.api_url,
+        model_id: config.model_id,
+        provider: config.provider,
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_theme(state: State<'_, AppState>) -> Result<String, AppError> {
+    state.services().await.get_theme().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_theme(state: State<'_, AppState>, theme: String) -> Result<(), AppError> {
+    state.services().await.set_theme(theme).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_locale(state: State<'_, AppState>) -> Result<String, AppError> {
+    state.services().await.get_locale().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_locale(
+    state: State<'_, AppState>,
+    locale: String,
+) -> Result<(), AppError> {
+    state.services().await.set_locale(locale).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_wrong_book_threshold(
+    state: State<'_, AppState>,
+) -> Result<i64, AppError> {
+    state.services().await.get_wrong_book_threshold().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_wrong_book_threshold(
+    state: State<'_, AppState>,
+    threshold: i64,
+) -> Result<(), AppError> {
+    state
+        .services()
+        .await
+        .set_wrong_book_threshold(threshold)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_api_config(
+    state: State<'_, AppState>,
+) -> Result<PublicApiConfig, AppError> {
+    state.services().await.get_public_api_config().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, config), err)]
+pub async fn settings_set_api_config(
+    state: State<'_, AppState>,
+    config: ApiConfig,
+) -> Result<SuccessResult, AppError> {
+    state.services().await.set_api_config(config).await?;
+    Ok(SuccessResult::ok())
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TestApiConfigInput {
+    #[specta(optional)]
+    pub api_key: String,
+    #[specta(optional)]
+    pub api_url: String,
+    #[specta(optional)]
+    pub model_id: String,
+    #[specta(optional)]
+    pub provider: String,
+}
+
+pub fn merge_test_api_config(
+    saved: ApiConfig,
+    override_cfg: Option<TestApiConfigInput>,
+) -> ApiConfig {
+    let Some(override_cfg) = override_cfg else {
+        return saved;
+    };
+    let pick = |override_val: String, fallback: String| {
+        let trimmed = override_val.trim();
+        if trimmed.is_empty() {
+            fallback
+        } else {
+            trimmed.to_string()
+        }
+    };
+    ApiConfig {
+        api_key: pick(override_cfg.api_key, saved.api_key),
+        api_url: pick(override_cfg.api_url, saved.api_url),
+        model_id: pick(override_cfg.model_id, saved.model_id),
+        provider: pick(override_cfg.provider, saved.provider),
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, config), err)]
+pub async fn settings_test_api_connection(
+    state: State<'_, AppState>,
+    config: Option<TestApiConfigInput>,
+) -> Result<serde_json::Value, AppError> {
+    let saved = state.services().await.get_api_config_internal().await?;
+    let effective = merge_test_api_config(saved, config);
+    crate::ai::test_connection(&ai_config_from_domain(effective))
+        .await
+        .map_err(AppError::ai)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(app), err)]
+pub async fn migration_get_legacy_status(app: AppHandle) -> Result<LegacyDatabaseStatus, AppError> {
+    let target_path = database_path(&app)?;
+    let candidates = legacy_candidates(&app)?;
+    Ok(legacy_database_status(&target_path, &candidates).await?)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(app, state), err)]
+pub async fn migration_backup_and_replace_from_legacy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    legacy_path: String,
+    confirmation: String,
+) -> Result<LegacyDatabaseReplaceResult, AppError> {
+    let candidates = legacy_candidates(&app)?;
+    state
+        .replace_from_legacy(Path::new(legacy_path.as_str()), &candidates, &confirmation)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_api_config_does_not_expose_full_api_key() {
+        let raw_key = "token-test-1234567890abcdef".to_string();
+        let public_config = public_api_config_from_domain(ApiConfig {
+            api_key: raw_key.clone(),
+            api_url: "https://api.example.com".to_string(),
+            model_id: "model-x".to_string(),
+            provider: "openai".to_string(),
+        });
+
+        assert_eq!(public_config.api_key, "");
+        assert!(public_config.has_api_key);
+        assert_eq!(public_config.api_url, "https://api.example.com");
+        assert_eq!(public_config.model_id, "model-x");
+        assert_eq!(public_config.provider, "openai");
+        assert_ne!(public_config.api_key_preview, raw_key);
+        assert!(!public_config.api_key_preview.contains(raw_key.as_str()));
+        assert!(public_config.api_key_preview.starts_with("toke"));
+        assert!(public_config.api_key_preview.ends_with("cdef"));
+    }
+
+    #[test]
+    fn merge_test_api_config_keeps_saved_key_when_override_key_is_blank() {
+        let saved = ApiConfig {
+            api_key: "saved-secret-key".to_string(),
+            api_url: "https://api.openai.com".to_string(),
+            model_id: "gpt-4o-mini".to_string(),
+            provider: "openai".to_string(),
+        };
+
+        let merged = merge_test_api_config(
+            saved.clone(),
+            Some(TestApiConfigInput {
+                api_key: "   ".to_string(),
+                api_url: "https://api.deepseek.com".to_string(),
+                model_id: "deepseek-chat".to_string(),
+                provider: "deepseek".to_string(),
+            }),
+        );
+
+        assert_eq!(merged.api_key, "saved-secret-key");
+        assert_eq!(merged.api_url, "https://api.deepseek.com");
+        assert_eq!(merged.model_id, "deepseek-chat");
+        assert_eq!(merged.provider, "deepseek");
+
+        let untouched = merge_test_api_config(saved, None);
+        assert_eq!(untouched.api_url, "https://api.openai.com");
+        assert_eq!(untouched.model_id, "gpt-4o-mini");
+    }
+
+    #[test]
+    fn merge_test_api_config_prefers_non_empty_override_key() {
+        let saved = ApiConfig {
+            api_key: "saved-secret-key".to_string(),
+            api_url: "https://api.openai.com".to_string(),
+            model_id: "gpt-4o".to_string(),
+            provider: "openai".to_string(),
+        };
+
+        let merged = merge_test_api_config(
+            saved,
+            Some(TestApiConfigInput {
+                api_key: "  temp-test-key  ".to_string(),
+                api_url: "".to_string(),
+                model_id: "".to_string(),
+                provider: "".to_string(),
+            }),
+        );
+
+        assert_eq!(merged.api_key, "temp-test-key");
+        assert_eq!(merged.api_url, "https://api.openai.com");
+        assert_eq!(merged.model_id, "gpt-4o");
+        assert_eq!(merged.provider, "openai");
+    }
+}

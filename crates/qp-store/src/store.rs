@@ -1,0 +1,1980 @@
+use std::path::{Path, PathBuf};
+
+use async_trait::async_trait;
+use qp_app::{
+    BankPort, ChatHistoryPort, DraftPort, MaintenancePort, PracticePort, PromptPort, QuestionPort,
+    SettingsPort, StatsPort, WrongBookPort,
+};
+use qp_domain::{
+    ChangeEvent, ChatHistory, CreateQuestionInput, DashboardStats, DbChangedBatch, DbHealthStatus,
+    DedupResult, DomainError, ErrorCode, ImportError, ImportResult, OperationLog, PracticeRecord,
+    PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionKind,
+    QuestionRevision, ReviewCardState, ReviewState, TypeDistribution, WrongBookCount,
+    WrongBookItem, WrongBookPracticeResult, apply_practice_outcome, compute_content_hash,
+    group_duplicates,
+};
+use serde_json::{Value, json};
+use sqlx::{Row, SqlitePool};
+use tokio::sync::broadcast;
+
+use crate::legacy_electron::migrate_legacy_database;
+use crate::upgrade::{open_and_initialize_pool, open_in_memory_pool, vacuum_snapshot};
+
+const CHANGE_BROADCAST_CAPACITY: usize = 256;
+
+/// 线程安全、支持异步连接池的 SQLite 仓储实现。
+///
+/// 在应用启动时打开一次并通过 `Arc<SqliteStore>` 注入全局状态，不再每次请求重开连接。
+#[derive(Clone)]
+pub struct SqliteStore {
+    pool: SqlitePool,
+    health: DbHealthStatus,
+    change_tx: broadcast::Sender<DbChangedBatch>,
+}
+
+impl SqliteStore {
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self, DomainError> {
+        let (pool, health) = open_and_initialize_pool(path.as_ref()).await?;
+        let (change_tx, _) = broadcast::channel(CHANGE_BROADCAST_CAPACITY);
+        Ok(Self {
+            pool,
+            health,
+            change_tx,
+        })
+    }
+
+    pub async fn open_with_legacy_candidates(
+        target_path: impl AsRef<Path>,
+        legacy_candidates: &[PathBuf],
+    ) -> Result<Self, DomainError> {
+        let target_path = target_path.as_ref();
+        migrate_legacy_database(target_path, legacy_candidates).await?;
+        Self::open(target_path).await
+    }
+
+    pub async fn open_in_memory() -> Result<Self, DomainError> {
+        let (pool, health) = open_in_memory_pool().await?;
+        let (change_tx, _) = broadcast::channel(CHANGE_BROADCAST_CAPACITY);
+        Ok(Self {
+            pool,
+            health,
+            change_tx,
+        })
+    }
+
+    /// 绑定外部共享的变更广播发送器（便于热重载数据库时保持已有订阅不断流）。
+    pub fn with_change_sender(mut self, change_tx: broadcast::Sender<DbChangedBatch>) -> Self {
+        self.change_tx = change_tx;
+        self
+    }
+
+    /// 订阅提交后的实时 SQLite 变更批次流。
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<DbChangedBatch> {
+        self.change_tx.subscribe()
+    }
+
+    pub fn change_sender(&self) -> broadcast::Sender<DbChangedBatch> {
+        self.change_tx.clone()
+    }
+
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    pub fn health(&self) -> &DbHealthStatus {
+        &self.health
+    }
+
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    fn publish_changes(&self, events: Vec<ChangeEvent>) {
+        if let Some(latest_seq) = events.last().map(|event| event.seq) {
+            let _ = self.change_tx.send(DbChangedBatch { latest_seq, events });
+        }
+    }
+}
+
+// ── 辅助映射与内部记录 ────────────────────────────────────────────────────────
+
+async fn record_change_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    table_name: &str,
+    pk: i64,
+    op: &str,
+) -> Result<ChangeEvent, DomainError> {
+    let row = sqlx::query(
+        "INSERT INTO change_log (table_name, pk, op, created_at)
+         VALUES (?1, ?2, ?3, datetime('now'))
+         RETURNING seq, table_name, pk, op, created_at",
+    )
+    .bind(table_name)
+    .bind(pk)
+    .bind(op)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("写入变更日志失败: {e}")))?;
+
+    Ok(ChangeEvent {
+        seq: row.get("seq"),
+        table_name: row.get("table_name"),
+        pk: row.get("pk"),
+        op: row.get("op"),
+        created_at: row.get("created_at"),
+    })
+}
+
+async fn add_operation_log_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    action: &str,
+    detail: &str,
+) -> Result<(), DomainError> {
+    sqlx::query(
+        "INSERT INTO operation_logs (action, detail, created_at)
+         VALUES (?1, ?2, datetime('now'))",
+    )
+    .bind(action)
+    .bind(detail)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("写入操作日志失败: {e}")))?;
+    Ok(())
+}
+
+fn map_question_row(row: &sqlx::sqlite::SqliteRow) -> Result<Question, DomainError> {
+    let payload_str: String = row.get("payload");
+    let kind: QuestionKind = serde_json::from_str(&payload_str)
+        .map_err(|e| DomainError::Database(format!("反序列化题目载荷失败: {e}")))?;
+    let (qtype, options, answer) = kind.to_legacy_fields();
+    Ok(Question {
+        id: row.get("id"),
+        bank_id: row.get("bank_id"),
+        r#type: qtype,
+        content: row.get("stem_md"),
+        options,
+        answer,
+        analysis: row.get("analysis_md"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+    })
+}
+
+fn map_bank_row(row: &sqlx::sqlite::SqliteRow) -> QuestionBank {
+    QuestionBank {
+        id: row.get("id"),
+        name: row.get("name"),
+        description: row.get("description"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+        question_count: row.get("question_count"),
+    }
+}
+
+fn map_prompt_row(row: &sqlx::sqlite::SqliteRow) -> Prompt {
+    Prompt {
+        id: row.get("id"),
+        name: row.get("name"),
+        content: row.get("content"),
+        is_default: row.get::<i64, _>("is_default") == 1,
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+    }
+}
+
+fn map_chat_row(row: &sqlx::sqlite::SqliteRow, include_messages: bool) -> ChatHistory {
+    let messages = if include_messages {
+        let raw: Option<String> = row.get("messages");
+        raw.as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+    } else {
+        None
+    };
+    ChatHistory {
+        id: row.get("id"),
+        title: row.get("title"),
+        messages,
+        prompt_id: row.get("prompt_id"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+    }
+}
+
+fn parse_card_state(raw: &str) -> ReviewCardState {
+    match raw {
+        "learning" => ReviewCardState::Learning,
+        "review" => ReviewCardState::Review,
+        "relearning" => ReviewCardState::Relearning,
+        _ => ReviewCardState::New,
+    }
+}
+
+async fn bank_exists(pool: &SqlitePool, bank_id: i64) -> Result<bool, DomainError> {
+    let exists: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM banks WHERE id = ?1)")
+        .bind(bank_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("检查题库存在性失败: {e}")))?;
+    Ok(exists == 1)
+}
+
+async fn touch_bank_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    bank_id: i64,
+) -> Result<(), DomainError> {
+    sqlx::query("UPDATE banks SET updated_at = datetime('now') WHERE id = ?1")
+        .bind(bank_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新题库时间失败: {e}")))?;
+    Ok(())
+}
+
+// ── BankPort ─────────────────────────────────────────────────────────────────
+
+#[async_trait]
+impl BankPort for SqliteStore {
+    async fn create(
+        &self,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<QuestionBank, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启创建题库事务失败: {e}")))?;
+
+        let res = sqlx::query(
+            "INSERT INTO banks (name, description, created_at, updated_at)
+             VALUES (?1, ?2, datetime('now'), datetime('now'))",
+        )
+        .bind(name)
+        .bind(description)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("创建题库失败: {e}")))?;
+
+        let id = res.last_insert_rowid();
+        add_operation_log_tx(&mut tx, "创建题库", &format!("创建题库: {name}")).await?;
+        let change = record_change_tx(&mut tx, "banks", id, "insert").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交创建题库事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+
+        BankPort::find_by_id(self, id)
+            .await?
+            .ok_or_else(|| DomainError::Database("创建题库后读取失败".to_string()))
+    }
+
+    async fn list_all(&self) -> Result<Vec<QuestionBank>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT b.id, b.name, b.description, b.created_at, b.updated_at,
+                    COUNT(q.id) AS question_count
+             FROM banks b
+             LEFT JOIN questions q ON b.id = q.bank_id AND q.deleted_at IS NULL
+             GROUP BY b.id
+             ORDER BY b.updated_at DESC, b.id DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询题库列表失败: {e}")))?;
+        Ok(rows.iter().map(map_bank_row).collect())
+    }
+
+    async fn find_by_id(&self, id: i64) -> Result<Option<QuestionBank>, DomainError> {
+        let row = sqlx::query(
+            "SELECT b.id, b.name, b.description, b.created_at, b.updated_at,
+                    COUNT(q.id) AS question_count
+             FROM banks b
+             LEFT JOIN questions q ON b.id = q.bank_id AND q.deleted_at IS NULL
+             WHERE b.id = ?1
+             GROUP BY b.id",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取题库失败: {e}")))?;
+        Ok(row.as_ref().map(map_bank_row))
+    }
+
+    async fn update(
+        &self,
+        id: i64,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<Option<QuestionBank>, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启更新题库事务失败: {e}")))?;
+
+        let res = sqlx::query(
+            "UPDATE banks SET name = ?1, description = ?2, updated_at = datetime('now') WHERE id = ?3",
+        )
+        .bind(name)
+        .bind(description)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新题库失败: {e}")))?;
+
+        let mut changes = Vec::new();
+        if res.rows_affected() > 0 {
+            add_operation_log_tx(&mut tx, "更新题库", &format!("更新题库: {name}")).await?;
+            changes.push(record_change_tx(&mut tx, "banks", id, "update").await?);
+        }
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交更新题库事务失败: {e}")))?;
+        self.publish_changes(changes);
+
+        BankPort::find_by_id(self, id).await
+    }
+
+    async fn delete(&self, id: i64) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启删除题库事务失败: {e}")))?;
+
+        sqlx::query("DELETE FROM banks WHERE id = ?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("删除题库失败: {e}")))?;
+
+        add_operation_log_tx(&mut tx, "删除题库", &format!("删除题库 ID: {id}")).await?;
+        let change = record_change_tx(&mut tx, "banks", id, "delete").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交删除题库事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+}
+
+// ── QuestionPort ─────────────────────────────────────────────────────────────
+
+#[async_trait]
+impl QuestionPort for SqliteStore {
+    async fn create(
+        &self,
+        bank_id: i64,
+        data: CreateQuestionInput,
+    ) -> Result<Question, DomainError> {
+        if !bank_exists(&self.pool, bank_id).await? {
+            return Err(DomainError::not_found(
+                ErrorCode::BankNotFound,
+                "题库不存在",
+            ));
+        }
+
+        let kind = QuestionKind::from_legacy(
+            &data.r#type,
+            &data.content,
+            data.options.as_ref(),
+            &data.answer,
+        )?;
+        let stem_md = data.content.trim().to_string();
+        let analysis_md = data.analysis.and_then(|s| {
+            let t = s.trim();
+            if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            }
+        });
+        let payload_json = serde_json::to_string(&kind)
+            .map_err(|e| DomainError::Database(format!("序列化题目载荷失败: {e}")))?;
+        let content_hash = compute_content_hash(&stem_md, &kind);
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启创建题目事务失败: {e}")))?;
+
+        let res = sqlx::query(
+            "INSERT INTO questions
+               (bank_id, kind, stem_md, payload, analysis_md, content_hash, version, deleted_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, NULL, datetime('now'), datetime('now'))",
+        )
+        .bind(bank_id)
+        .bind(kind.kind_str())
+        .bind(&stem_md)
+        .bind(&payload_json)
+        .bind(&analysis_md)
+        .bind(&content_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("创建题目失败: {e}")))?;
+
+        let id = res.last_insert_rowid();
+        let snapshot = json!({
+            "kind": kind,
+            "stemMd": stem_md,
+            "analysisMd": analysis_md,
+        })
+        .to_string();
+
+        sqlx::query(
+            "INSERT INTO question_revisions (question_id, version, snapshot, created_at)
+             VALUES (?1, 1, ?2, datetime('now'))",
+        )
+        .bind(id)
+        .bind(&snapshot)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("写入题目版本快照失败: {e}")))?;
+
+        touch_bank_tx(&mut tx, bank_id).await?;
+        add_operation_log_tx(&mut tx, "添加题目", &format!("题库 ID {bank_id} 新增题目")).await?;
+        let change = record_change_tx(&mut tx, "questions", id, "insert").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交创建题目事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+
+        QuestionPort::find_by_id(self, id)
+            .await?
+            .ok_or_else(|| DomainError::Database("创建题目后读取失败".to_string()))
+    }
+
+    async fn create_batch(
+        &self,
+        bank_id: i64,
+        questions: Vec<CreateQuestionInput>,
+    ) -> Result<ImportResult, DomainError> {
+        if bank_id <= 0 || !bank_exists(&self.pool, bank_id).await? {
+            return Err(DomainError::not_found(
+                ErrorCode::BankNotFound,
+                "题库不存在",
+            ));
+        }
+        if questions.is_empty() {
+            return Err(DomainError::validation(
+                ErrorCode::ValidationFailed,
+                "题目列表不能为空",
+            ));
+        }
+
+        let mut valid_rows = Vec::new();
+        let mut errors = Vec::new();
+
+        for (index, item) in questions.into_iter().enumerate() {
+            match QuestionKind::from_legacy(
+                &item.r#type,
+                &item.content,
+                item.options.as_ref(),
+                &item.answer,
+            ) {
+                Ok(kind) => {
+                    let stem_md = item.content.trim().to_string();
+                    let analysis_md = item.analysis.and_then(|s| {
+                        let t = s.trim();
+                        if t.is_empty() {
+                            None
+                        } else {
+                            Some(t.to_string())
+                        }
+                    });
+                    let content_hash = compute_content_hash(&stem_md, &kind);
+                    valid_rows.push((kind, stem_md, analysis_md, content_hash));
+                }
+                Err(err) => {
+                    errors.push(ImportError {
+                        index,
+                        message: err.to_string(),
+                    });
+                }
+            }
+        }
+
+        let success = valid_rows.len();
+        let failed = errors.len();
+
+        if success > 0 {
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| DomainError::Database(format!("开启批量导入事务失败: {e}")))?;
+            let mut changes = Vec::with_capacity(valid_rows.len());
+
+            for (kind, stem_md, analysis_md, content_hash) in valid_rows {
+                let payload_json = serde_json::to_string(&kind)
+                    .map_err(|e| DomainError::Database(format!("序列化题目载荷失败: {e}")))?;
+                let res = sqlx::query(
+                    "INSERT INTO questions
+                       (bank_id, kind, stem_md, payload, analysis_md, content_hash, version, deleted_at, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, NULL, datetime('now'), datetime('now'))",
+                )
+                .bind(bank_id)
+                .bind(kind.kind_str())
+                .bind(&stem_md)
+                .bind(&payload_json)
+                .bind(&analysis_md)
+                .bind(&content_hash)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("批量写入题目失败: {e}")))?;
+
+                let qid = res.last_insert_rowid();
+                let snapshot = json!({
+                    "kind": kind,
+                    "stemMd": stem_md,
+                    "analysisMd": analysis_md,
+                })
+                .to_string();
+                sqlx::query(
+                    "INSERT INTO question_revisions (question_id, version, snapshot, created_at)
+                     VALUES (?1, 1, ?2, datetime('now'))",
+                )
+                .bind(qid)
+                .bind(&snapshot)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("批量写入版本快照失败: {e}")))?;
+
+                changes.push(record_change_tx(&mut tx, "questions", qid, "insert").await?);
+            }
+
+            touch_bank_tx(&mut tx, bank_id).await?;
+            add_operation_log_tx(
+                &mut tx,
+                "批量导入",
+                &format!("导入 {success} 道题目（失败 {failed} 道）"),
+            )
+            .await?;
+            tx.commit()
+                .await
+                .map_err(|e| DomainError::Database(format!("提交批量导入事务失败: {e}")))?;
+            self.publish_changes(changes);
+        }
+
+        Ok(ImportResult {
+            success,
+            failed,
+            errors,
+        })
+    }
+
+    async fn get_by_bank_paginated(
+        &self,
+        bank_id: i64,
+        offset: u32,
+        limit: u32,
+        question_type: Option<&str>,
+    ) -> Result<(Vec<Question>, i64), DomainError> {
+        self.search_paginated(bank_id, "", offset, limit, question_type)
+            .await
+    }
+
+    async fn search_paginated(
+        &self,
+        bank_id: i64,
+        keyword: &str,
+        offset: u32,
+        limit: u32,
+        question_type: Option<&str>,
+    ) -> Result<(Vec<Question>, i64), DomainError> {
+        let safe_limit = i64::from(limit.clamp(1, 1000));
+        let safe_offset = i64::from(offset);
+        let kw = keyword.trim();
+        let qt = question_type.map(str::trim).filter(|s| !s.is_empty());
+
+        let (rows, total) = match (kw.is_empty(), qt) {
+            (true, None) => {
+                let rows = sqlx::query(
+                    "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                     FROM questions
+                     WHERE bank_id = ?1 AND deleted_at IS NULL
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ?2 OFFSET ?3",
+                )
+                .bind(bank_id)
+                .bind(safe_limit)
+                .bind(safe_offset)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("查询题目列表失败: {e}")))?;
+
+                let total: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM questions WHERE bank_id = ?1 AND deleted_at IS NULL",
+                )
+                .bind(bank_id)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("统计题目总数失败: {e}")))?;
+                (rows, total)
+            }
+            (true, Some(kind)) => {
+                let rows = sqlx::query(
+                    "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                     FROM questions
+                     WHERE bank_id = ?1 AND deleted_at IS NULL AND kind = ?2
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ?3 OFFSET ?4",
+                )
+                .bind(bank_id)
+                .bind(kind)
+                .bind(safe_limit)
+                .bind(safe_offset)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("按题型查询题目失败: {e}")))?;
+
+                let total: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM questions WHERE bank_id = ?1 AND deleted_at IS NULL AND kind = ?2",
+                )
+                .bind(bank_id)
+                .bind(kind)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("按题型统计题目失败: {e}")))?;
+                (rows, total)
+            }
+            (false, None) => {
+                let like_kw = format!("%{kw}%");
+                let rows = sqlx::query(
+                    "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                     FROM questions
+                     WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ?3 OFFSET ?4",
+                )
+                .bind(bank_id)
+                .bind(&like_kw)
+                .bind(safe_limit)
+                .bind(safe_offset)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("搜索题目失败: {e}")))?;
+
+                let total: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM questions WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2",
+                )
+                .bind(bank_id)
+                .bind(&like_kw)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("统计搜索结果失败: {e}")))?;
+                (rows, total)
+            }
+            (false, Some(kind)) => {
+                let like_kw = format!("%{kw}%");
+                let rows = sqlx::query(
+                    "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                     FROM questions
+                     WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2 AND kind = ?3
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ?4 OFFSET ?5",
+                )
+                .bind(bank_id)
+                .bind(&like_kw)
+                .bind(kind)
+                .bind(safe_limit)
+                .bind(safe_offset)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("按题型搜索题目失败: {e}")))?;
+
+                let total: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM questions WHERE bank_id = ?1 AND deleted_at IS NULL AND stem_md LIKE ?2 AND kind = ?3",
+                )
+                .bind(bank_id)
+                .bind(&like_kw)
+                .bind(kind)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("统计搜索结果失败: {e}")))?;
+                (rows, total)
+            }
+        };
+
+        let mut questions = Vec::with_capacity(rows.len());
+        for row in &rows {
+            questions.push(map_question_row(row)?);
+        }
+        Ok((questions, total))
+    }
+
+    async fn get_random(
+        &self,
+        bank_id: i64,
+        limit: Option<u32>,
+        question_type: Option<&str>,
+    ) -> Result<Vec<Question>, DomainError> {
+        let safe_limit = i64::from(limit.unwrap_or(20).clamp(1, 1000));
+        let qt = question_type.map(str::trim).filter(|s| !s.is_empty());
+
+        let rows = if let Some(kind) = qt {
+            sqlx::query(
+                "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                 FROM questions
+                 WHERE bank_id = ?1 AND deleted_at IS NULL AND kind = ?2
+                 ORDER BY RANDOM()
+                 LIMIT ?3",
+            )
+            .bind(bank_id)
+            .bind(kind)
+            .bind(safe_limit)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                 FROM questions
+                 WHERE bank_id = ?1 AND deleted_at IS NULL
+                 ORDER BY RANDOM()
+                 LIMIT ?2",
+            )
+            .bind(bank_id)
+            .bind(safe_limit)
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("随机抽题失败: {e}")))?;
+
+        let mut questions = Vec::with_capacity(rows.len());
+        for row in &rows {
+            questions.push(map_question_row(row)?);
+        }
+        Ok(questions)
+    }
+
+    async fn find_by_id(&self, id: i64) -> Result<Option<Question>, DomainError> {
+        let row = sqlx::query(
+            "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+             FROM questions
+             WHERE id = ?1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取题目失败: {e}")))?;
+        row.as_ref().map(map_question_row).transpose()
+    }
+
+    async fn update(
+        &self,
+        id: i64,
+        data: CreateQuestionInput,
+    ) -> Result<Option<Question>, DomainError> {
+        let kind = QuestionKind::from_legacy(
+            &data.r#type,
+            &data.content,
+            data.options.as_ref(),
+            &data.answer,
+        )?;
+        let stem_md = data.content.trim().to_string();
+        let analysis_md = data.analysis.and_then(|s| {
+            let t = s.trim();
+            if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            }
+        });
+        let payload_json = serde_json::to_string(&kind)
+            .map_err(|e| DomainError::Database(format!("序列化题目载荷失败: {e}")))?;
+        let content_hash = compute_content_hash(&stem_md, &kind);
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启更新题目事务失败: {e}")))?;
+
+        let existing = sqlx::query(
+            "SELECT bank_id, version FROM questions WHERE id = ?1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取待更新题目失败: {e}")))?;
+
+        let Some(existing_row) = existing else {
+            return Ok(None);
+        };
+        let bank_id: i64 = existing_row.get("bank_id");
+        let next_version: i64 = existing_row.get::<i64, _>("version") + 1;
+
+        sqlx::query(
+            "UPDATE questions
+             SET kind = ?1, stem_md = ?2, payload = ?3, analysis_md = ?4,
+                 content_hash = ?5, version = ?6, updated_at = datetime('now')
+             WHERE id = ?7",
+        )
+        .bind(kind.kind_str())
+        .bind(&stem_md)
+        .bind(&payload_json)
+        .bind(&analysis_md)
+        .bind(&content_hash)
+        .bind(next_version)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新题目失败: {e}")))?;
+
+        let snapshot = json!({
+            "kind": kind,
+            "stemMd": stem_md,
+            "analysisMd": analysis_md,
+        })
+        .to_string();
+        sqlx::query(
+            "INSERT INTO question_revisions (question_id, version, snapshot, created_at)
+             VALUES (?1, ?2, ?3, datetime('now'))",
+        )
+        .bind(id)
+        .bind(next_version)
+        .bind(&snapshot)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("写入题目版本快照失败: {e}")))?;
+
+        touch_bank_tx(&mut tx, bank_id).await?;
+        add_operation_log_tx(
+            &mut tx,
+            "更新题目",
+            &format!("更新题目 ID: {id} (v{next_version})"),
+        )
+        .await?;
+        let change = record_change_tx(&mut tx, "questions", id, "update").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交更新题目事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+
+        QuestionPort::find_by_id(self, id).await
+    }
+
+    async fn soft_delete(&self, ids: &[i64]) -> Result<(), DomainError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启软删除事务失败: {e}")))?;
+
+        let mut touched_banks = Vec::new();
+        let mut changes = Vec::new();
+        for &id in ids {
+            if let Some(bank_id) = sqlx::query_scalar::<_, i64>(
+                "SELECT bank_id FROM questions WHERE id = ?1 AND deleted_at IS NULL",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?
+            {
+                if !touched_banks.contains(&bank_id) {
+                    touched_banks.push(bank_id);
+                }
+                sqlx::query(
+                    "UPDATE questions SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?1",
+                )
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("软删除题目失败: {e}")))?;
+                changes.push(record_change_tx(&mut tx, "questions", id, "delete").await?);
+            }
+        }
+
+        for bank_id in touched_banks {
+            touch_bank_tx(&mut tx, bank_id).await?;
+        }
+        add_operation_log_tx(
+            &mut tx,
+            "移入回收站",
+            &format!("移入回收站 {} 道题目", ids.len()),
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交软删除事务失败: {e}")))?;
+        self.publish_changes(changes);
+        Ok(())
+    }
+
+    async fn restore(&self, ids: &[i64]) -> Result<u64, DomainError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启恢复题目事务失败: {e}")))?;
+
+        let mut restored = 0u64;
+        let mut changes = Vec::new();
+        for &id in ids {
+            let res = sqlx::query(
+                "UPDATE questions SET deleted_at = NULL, updated_at = datetime('now')
+                 WHERE id = ?1 AND deleted_at IS NOT NULL",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("恢复题目失败: {e}")))?;
+            if res.rows_affected() > 0 {
+                restored += res.rows_affected();
+                changes.push(record_change_tx(&mut tx, "questions", id, "update").await?);
+            }
+        }
+        if restored > 0 {
+            add_operation_log_tx(
+                &mut tx,
+                "恢复题目",
+                &format!("从回收站恢复 {restored} 道题目"),
+            )
+            .await?;
+        }
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交恢复题目事务失败: {e}")))?;
+        self.publish_changes(changes);
+        Ok(restored)
+    }
+
+    async fn list_trash(&self, bank_id: Option<i64>) -> Result<Vec<Question>, DomainError> {
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                 FROM questions
+                 WHERE bank_id = ?1 AND deleted_at IS NOT NULL
+                 ORDER BY deleted_at DESC, id DESC",
+            )
+            .bind(bid)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+                 FROM questions
+                 WHERE deleted_at IS NOT NULL
+                 ORDER BY deleted_at DESC, id DESC",
+            )
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("查询回收站失败: {e}")))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            out.push(map_question_row(row)?);
+        }
+        Ok(out)
+    }
+
+    async fn list_revisions(&self, question_id: i64) -> Result<Vec<QuestionRevision>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT id, question_id, version, snapshot, created_at
+             FROM question_revisions
+             WHERE question_id = ?1
+             ORDER BY version DESC, id DESC",
+        )
+        .bind(question_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取题目历史版本失败: {e}")))?;
+
+        let mut revisions = Vec::with_capacity(rows.len());
+        for row in rows {
+            let raw: String = row.get("snapshot");
+            let snapshot = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+            revisions.push(QuestionRevision {
+                id: row.get("id"),
+                question_id: row.get("question_id"),
+                version: row.get("version"),
+                snapshot,
+                created_at: row.get("created_at"),
+            });
+        }
+        Ok(revisions)
+    }
+
+    async fn find_duplicates(&self, bank_id: i64) -> Result<DedupResult, DomainError> {
+        let rows = sqlx::query(
+            "SELECT id, content_hash, stem_md
+             FROM questions
+             WHERE bank_id = ?1 AND deleted_at IS NULL
+             ORDER BY created_at ASC, id ASC",
+        )
+        .bind(bank_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("精确查重查询失败: {e}")))?;
+
+        let items: Vec<(i64, String, String)> = rows
+            .into_iter()
+            .map(|r| (r.get("id"), r.get("content_hash"), r.get("stem_md")))
+            .collect();
+        Ok(group_duplicates(items))
+    }
+
+    async fn prepare_export(&self, bank_id: i64) -> Result<(String, Vec<Question>), DomainError> {
+        let bank_name: Option<String> = sqlx::query_scalar("SELECT name FROM banks WHERE id = ?1")
+            .bind(bank_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("读取题库失败: {e}")))?;
+
+        let bank_name = bank_name
+            .ok_or_else(|| DomainError::not_found(ErrorCode::BankNotFound, "题库不存在"))?;
+
+        let rows = sqlx::query(
+            "SELECT id, bank_id, kind, stem_md, payload, analysis_md, created_at, updated_at
+             FROM questions
+             WHERE bank_id = ?1 AND deleted_at IS NULL
+             ORDER BY created_at DESC, id DESC
+             LIMIT 100000",
+        )
+        .bind(bank_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取导出题目失败: {e}")))?;
+
+        if rows.is_empty() {
+            return Err(DomainError::validation(
+                ErrorCode::EmptyExport,
+                "题库中没有题目可导出",
+            ));
+        }
+
+        let mut questions = Vec::with_capacity(rows.len());
+        for row in &rows {
+            questions.push(map_question_row(row)?);
+        }
+        Ok((bank_name, questions))
+    }
+}
+
+// ── PracticePort ─────────────────────────────────────────────────────────────
+
+#[async_trait]
+impl PracticePort for SqliteStore {
+    async fn save_record(&self, record: PracticeRecordInput) -> Result<(), DomainError> {
+        if !bank_exists(&self.pool, record.bank_id).await? {
+            return Err(DomainError::not_found(
+                ErrorCode::BankNotFound,
+                "题库不存在",
+            ));
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启保存练习记录事务失败: {e}")))?;
+
+        let res = sqlx::query(
+            "INSERT INTO practice_sessions
+               (bank_id, mode, total, correct, wrong, accuracy, started_at, finished_at)
+             VALUES (?1, 'practice', ?2, ?3, ?4, ?5, datetime('now'), datetime('now'))",
+        )
+        .bind(record.bank_id)
+        .bind(record.total)
+        .bind(record.correct)
+        .bind(record.wrong)
+        .bind(record.accuracy)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("保存练习记录失败: {e}")))?;
+
+        add_operation_log_tx(
+            &mut tx,
+            "完成练习",
+            &format!("正确率: {}%", record.accuracy),
+        )
+        .await?;
+        let change = record_change_tx(
+            &mut tx,
+            "practice_sessions",
+            res.last_insert_rowid(),
+            "insert",
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交练习记录事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+
+    async fn get_records(
+        &self,
+        bank_id: i64,
+        limit: Option<u32>,
+    ) -> Result<Vec<PracticeRecord>, DomainError> {
+        let safe_limit = i64::from(limit.unwrap_or(20).clamp(1, 1000));
+        let rows = sqlx::query(
+            "SELECT id, bank_id, total, correct, wrong, accuracy, finished_at AS created_at
+             FROM practice_sessions
+             WHERE bank_id = ?1
+             ORDER BY finished_at DESC, id DESC
+             LIMIT ?2",
+        )
+        .bind(bank_id)
+        .bind(safe_limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询练习记录失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| PracticeRecord {
+                id: row.get("id"),
+                bank_id: row.get("bank_id"),
+                total: row.get("total"),
+                correct: row.get("correct"),
+                wrong: row.get("wrong"),
+                accuracy: row.get("accuracy"),
+                created_at: row.get("created_at"),
+            })
+            .collect())
+    }
+
+    async fn get_all_stats(&self) -> Result<Vec<PracticeStats>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT ps.bank_id,
+                    b.name AS bank_name,
+                    COUNT(*) AS practice_count,
+                    CAST(ROUND(AVG(ps.accuracy)) AS INTEGER) AS avg_accuracy,
+                    MAX(ps.finished_at) AS last_practice
+             FROM practice_sessions ps
+             INNER JOIN banks b ON ps.bank_id = b.id
+             GROUP BY ps.bank_id
+             ORDER BY last_practice DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询练习统计失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| PracticeStats {
+                bank_id: row.get("bank_id"),
+                bank_name: row.get("bank_name"),
+                practice_count: row.get("practice_count"),
+                avg_accuracy: row.get("avg_accuracy"),
+                last_practice: row.get("last_practice"),
+            })
+            .collect())
+    }
+}
+
+// ── WrongBookPort（基于 attempts 事件日志 + review_states 投影） ───────────────
+
+#[async_trait]
+impl WrongBookPort for SqliteStore {
+    async fn get_counts_by_bank(&self) -> Result<Vec<WrongBookCount>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT rs.bank_id, COUNT(*) AS count
+             FROM review_states rs
+             INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+             WHERE rs.in_wrong_book = 1
+             GROUP BY rs.bank_id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询错题统计失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| WrongBookCount {
+                bank_id: r.get("bank_id"),
+                count: r.get("count"),
+            })
+            .collect())
+    }
+
+    async fn get_items_paginated(
+        &self,
+        bank_id: Option<i64>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<WrongBookItem>, i64), DomainError> {
+        let safe_limit = i64::from(limit.clamp(1, 1000));
+        let safe_offset = i64::from(offset);
+
+        let (rows, total) = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            let rows = sqlx::query(
+                "SELECT rs.question_id, rs.bank_id, rs.lapses AS wrong_count,
+                        rs.consecutive_correct AS correct_count,
+                        rs.added_to_wrong_book_at AS added_at, rs.last_wrong_at,
+                        q.id, q.kind, q.stem_md, q.payload, q.analysis_md, q.created_at, q.updated_at
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.in_wrong_book = 1 AND rs.bank_id = ?1
+                 ORDER BY rs.last_wrong_at DESC, rs.question_id DESC
+                 LIMIT ?2 OFFSET ?3",
+            )
+            .bind(bid)
+            .bind(safe_limit)
+            .bind(safe_offset)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("查询错题列表失败: {e}")))?;
+
+            let total: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*)
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.in_wrong_book = 1 AND rs.bank_id = ?1",
+            )
+            .bind(bid)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("统计错题数量失败: {e}")))?;
+            (rows, total)
+        } else {
+            let rows = sqlx::query(
+                "SELECT rs.question_id, rs.bank_id, rs.lapses AS wrong_count,
+                        rs.consecutive_correct AS correct_count,
+                        rs.added_to_wrong_book_at AS added_at, rs.last_wrong_at,
+                        q.id, q.kind, q.stem_md, q.payload, q.analysis_md, q.created_at, q.updated_at
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.in_wrong_book = 1
+                 ORDER BY rs.last_wrong_at DESC, rs.question_id DESC
+                 LIMIT ?1 OFFSET ?2",
+            )
+            .bind(safe_limit)
+            .bind(safe_offset)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("查询错题列表失败: {e}")))?;
+
+            let total: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*)
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.in_wrong_book = 1",
+            )
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("统计错题数量失败: {e}")))?;
+            (rows, total)
+        };
+
+        let mut items = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let question = map_question_row(row)?;
+            items.push(WrongBookItem {
+                question_id: row.get("question_id"),
+                bank_id: row.get("bank_id"),
+                wrong_count: row.get("wrong_count"),
+                correct_count: row.get("correct_count"),
+                added_at: row.get("added_at"),
+                last_wrong_at: row.get("last_wrong_at"),
+                question,
+            });
+        }
+        Ok((items, total))
+    }
+
+    async fn get_random_questions(
+        &self,
+        bank_id: Option<i64>,
+        limit: Option<u32>,
+    ) -> Result<Vec<Question>, DomainError> {
+        let safe_limit = i64::from(limit.unwrap_or(20).clamp(1, 1000));
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT q.id, q.bank_id, q.kind, q.stem_md, q.payload, q.analysis_md, q.created_at, q.updated_at
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.in_wrong_book = 1 AND rs.bank_id = ?1
+                 ORDER BY RANDOM()
+                 LIMIT ?2",
+            )
+            .bind(bid)
+            .bind(safe_limit)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT q.id, q.bank_id, q.kind, q.stem_md, q.payload, q.analysis_md, q.created_at, q.updated_at
+                 FROM review_states rs
+                 INNER JOIN questions q ON q.id = rs.question_id AND q.deleted_at IS NULL
+                 WHERE rs.in_wrong_book = 1
+                 ORDER BY RANDOM()
+                 LIMIT ?1",
+            )
+            .bind(safe_limit)
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("随机抽取错题失败: {e}")))?;
+
+        let mut questions = Vec::with_capacity(rows.len());
+        for row in &rows {
+            questions.push(map_question_row(row)?);
+        }
+        Ok(questions)
+    }
+
+    async fn update_from_practice(
+        &self,
+        results: &[WrongBookPracticeResult],
+        threshold: i64,
+    ) -> Result<(), DomainError> {
+        let safe_threshold = threshold.max(1);
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启错题更新事务失败: {e}")))?;
+
+        let now: String = sqlx::query_scalar("SELECT datetime('now')")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let mut changes = Vec::new();
+
+        for result in results {
+            if result.question_id <= 0 || result.bank_id <= 0 {
+                continue;
+            }
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM questions WHERE id = ?1 AND deleted_at IS NULL)",
+            )
+            .bind(result.question_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+            if exists == 0 {
+                continue;
+            }
+
+            // 1. 写入不可变作答事件日志
+            let grade = if result.is_correct {
+                "correct"
+            } else {
+                "incorrect"
+            };
+            sqlx::query(
+                "INSERT INTO attempts (session_id, question_id, bank_id, answer, grade, duration_ms, answered_at)
+                 VALUES (NULL, ?1, ?2, '{}', ?3, 0, ?4)",
+            )
+            .bind(result.question_id)
+            .bind(result.bank_id)
+            .bind(grade)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("写入作答事件失败: {e}")))?;
+
+            // 2. 读取当前 review_state 并推导新 FSRS 状态
+            let prev_row = sqlx::query(
+                "SELECT stability, difficulty, lapses, reps, consecutive_correct, state,
+                        in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at
+                 FROM review_states WHERE question_id = ?1",
+            )
+            .bind(result.question_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+
+            let prev_in_wrong_book = prev_row
+                .as_ref()
+                .map(|r| r.get::<i64, _>("in_wrong_book") == 1)
+                .unwrap_or(false);
+            let prev_added_at = prev_row
+                .as_ref()
+                .map(|r| r.get::<String, _>("added_to_wrong_book_at"))
+                .unwrap_or_else(|| now.clone());
+            let prev_last_wrong = prev_row
+                .as_ref()
+                .map(|r| r.get::<String, _>("last_wrong_at"))
+                .unwrap_or_else(|| now.clone());
+
+            let prev_state = prev_row.map(|r| ReviewState {
+                question_id: result.question_id,
+                stability: r.get("stability"),
+                difficulty: r.get("difficulty"),
+                lapses: r.get("lapses"),
+                reps: r.get("reps"),
+                consecutive_correct: r.get("consecutive_correct"),
+                state: parse_card_state(&r.get::<String, _>("state")),
+                due_at: r.get("due_at"),
+                last_review_at: r.get("last_review_at"),
+            });
+
+            let next =
+                apply_practice_outcome(prev_state, result.question_id, result.is_correct, &now);
+            let next_in_wrong_book = if !result.is_correct {
+                1
+            } else if prev_in_wrong_book && next.consecutive_correct < safe_threshold {
+                1
+            } else {
+                0
+            };
+            let next_added_at = if !result.is_correct && !prev_in_wrong_book {
+                now.clone()
+            } else {
+                prev_added_at
+            };
+            let next_last_wrong = if !result.is_correct {
+                now.clone()
+            } else {
+                prev_last_wrong
+            };
+
+            sqlx::query(
+                "INSERT INTO review_states
+                   (question_id, bank_id, stability, difficulty, lapses, reps, consecutive_correct,
+                    state, in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 ON CONFLICT(question_id) DO UPDATE SET
+                   bank_id = excluded.bank_id,
+                   stability = excluded.stability,
+                   difficulty = excluded.difficulty,
+                   lapses = excluded.lapses,
+                   reps = excluded.reps,
+                   consecutive_correct = excluded.consecutive_correct,
+                   state = excluded.state,
+                   in_wrong_book = excluded.in_wrong_book,
+                   added_to_wrong_book_at = excluded.added_to_wrong_book_at,
+                   last_wrong_at = excluded.last_wrong_at,
+                   due_at = excluded.due_at,
+                   last_review_at = excluded.last_review_at",
+            )
+            .bind(result.question_id)
+            .bind(result.bank_id)
+            .bind(next.stability)
+            .bind(next.difficulty)
+            .bind(next.lapses)
+            .bind(next.reps)
+            .bind(next.consecutive_correct)
+            .bind(next.state.as_str())
+            .bind(next_in_wrong_book)
+            .bind(&next_added_at)
+            .bind(&next_last_wrong)
+            .bind(&next.due_at)
+            .bind(&next.last_review_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("更新复习状态失败: {e}")))?;
+
+            changes.push(
+                record_change_tx(&mut tx, "review_states", result.question_id, "update").await?,
+            );
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交错题更新事务失败: {e}")))?;
+        self.publish_changes(changes);
+        Ok(())
+    }
+
+    async fn remove_item(&self, question_id: i64) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        sqlx::query("UPDATE review_states SET in_wrong_book = 0 WHERE question_id = ?1")
+            .bind(question_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("移出错题失败: {e}")))?;
+        let change = record_change_tx(&mut tx, "review_states", question_id, "update").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+
+    async fn clear(&self, bank_id: Option<i64>) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let change = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query("UPDATE review_states SET in_wrong_book = 0 WHERE bank_id = ?1")
+                .bind(bid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("清空题库错题本失败: {e}")))?;
+            record_change_tx(&mut tx, "review_states", bid, "update").await?
+        } else {
+            sqlx::query("UPDATE review_states SET in_wrong_book = 0")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("清空全部错题本失败: {e}")))?;
+            record_change_tx(&mut tx, "review_states", 0, "update").await?
+        };
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+}
+
+// ── StatsPort ────────────────────────────────────────────────────────────────
+
+#[async_trait]
+impl StatsPort for SqliteStore {
+    async fn get_dashboard(&self) -> Result<DashboardStats, DomainError> {
+        let total_questions: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM questions WHERE deleted_at IS NULL")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| DomainError::Database(format!("统计总题数失败: {e}")))?;
+        let today_questions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM questions WHERE deleted_at IS NULL AND created_at >= datetime('now', '-1 days')",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("统计今日新增失败: {e}")))?;
+        let week_questions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM questions WHERE deleted_at IS NULL AND created_at >= datetime('now', '-7 days')",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("统计本周新增失败: {e}")))?;
+        let type_distribution = self.get_type_distribution(None).await?;
+
+        Ok(DashboardStats {
+            total_questions,
+            today_questions,
+            week_questions,
+            type_distribution,
+        })
+    }
+
+    async fn get_operation_logs(
+        &self,
+        limit: Option<u32>,
+    ) -> Result<Vec<OperationLog>, DomainError> {
+        let safe_limit = i64::from(limit.unwrap_or(10).clamp(1, 1000));
+        let rows = sqlx::query(
+            "SELECT id, action, COALESCE(detail, '') AS detail, created_at
+             FROM operation_logs
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?1",
+        )
+        .bind(safe_limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询操作日志失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| OperationLog {
+                id: row.get("id"),
+                action: row.get("action"),
+                detail: row.get("detail"),
+                created_at: row.get("created_at"),
+            })
+            .collect())
+    }
+
+    async fn get_type_distribution(
+        &self,
+        bank_id: Option<i64>,
+    ) -> Result<Vec<TypeDistribution>, DomainError> {
+        let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
+            sqlx::query(
+                "SELECT kind AS qtype, COUNT(*) AS count
+                 FROM questions
+                 WHERE bank_id = ?1 AND deleted_at IS NULL
+                 GROUP BY kind",
+            )
+            .bind(bid)
+            .fetch_all(&self.pool)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT kind AS qtype, COUNT(*) AS count
+                 FROM questions
+                 WHERE deleted_at IS NULL
+                 GROUP BY kind",
+            )
+            .fetch_all(&self.pool)
+            .await
+        }
+        .map_err(|e| DomainError::Database(format!("统计题型分布失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| TypeDistribution {
+                r#type: r.get("qtype"),
+                count: r.get("count"),
+            })
+            .collect())
+    }
+}
+
+// ── SettingsPort / DraftPort / PromptPort / ChatHistoryPort / MaintenancePort ─
+
+#[async_trait]
+impl SettingsPort for SqliteStore {
+    async fn get_setting(&self, key: &str) -> Result<Option<String>, DomainError> {
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = ?1")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("读取设置 {key} 失败: {e}")))
+    }
+
+    async fn set_setting(&self, key: &str, value: &str) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(format!("开启保存设置事务失败: {e}")))?;
+        sqlx::query("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)")
+            .bind(key)
+            .bind(value)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("保存设置 {key} 失败: {e}")))?;
+        let change = record_change_tx(&mut tx, "settings", 0, "update").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(format!("提交保存设置事务失败: {e}")))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+
+    async fn delete_setting(&self, key: &str) -> Result<(), DomainError> {
+        sqlx::query("DELETE FROM settings WHERE key = ?1")
+            .bind(key)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("删除设置 {key} 失败: {e}")))?;
+        Ok(())
+    }
+
+    async fn add_operation_log(&self, action: &str, detail: &str) -> Result<(), DomainError> {
+        sqlx::query(
+            "INSERT INTO operation_logs (action, detail, created_at)
+             VALUES (?1, ?2, datetime('now'))",
+        )
+        .bind(action)
+        .bind(detail)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("写入操作日志失败: {e}")))?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl DraftPort for SqliteStore {
+    async fn save(&self, data: Value) -> Result<(), DomainError> {
+        sqlx::query(
+            "INSERT OR REPLACE INTO drafts (id, data, saved_at) VALUES (1, ?1, datetime('now'))",
+        )
+        .bind(data.to_string())
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("保存草稿失败: {e}")))?;
+        Ok(())
+    }
+
+    async fn load(&self) -> Result<Option<Value>, DomainError> {
+        let row = sqlx::query("SELECT data, saved_at FROM drafts WHERE id = 1")
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("读取草稿失败: {e}")))?;
+
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let raw: String = row.get("data");
+        let saved_at: String = row.get("saved_at");
+        let mut value = serde_json::from_str::<Value>(&raw)
+            .map_err(|e| DomainError::Database(format!("解析草稿失败: {e}")))?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("savedAt".to_string(), Value::String(saved_at));
+        }
+        Ok(Some(value))
+    }
+
+    async fn clear(&self) -> Result<(), DomainError> {
+        sqlx::query("DELETE FROM drafts WHERE id = 1")
+            .execute(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("清除草稿失败: {e}")))?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl PromptPort for SqliteStore {
+    async fn list_all(&self) -> Result<Vec<Prompt>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT id, name, content, is_default, created_at, updated_at
+             FROM ai_prompts
+             ORDER BY is_default DESC, created_at DESC, id DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询 Prompt 列表失败: {e}")))?;
+        Ok(rows.iter().map(map_prompt_row).collect())
+    }
+
+    async fn find_by_id(&self, id: i64) -> Result<Option<Prompt>, DomainError> {
+        let row = sqlx::query(
+            "SELECT id, name, content, is_default, created_at, updated_at
+             FROM ai_prompts WHERE id = ?1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取 Prompt 失败: {e}")))?;
+        Ok(row.as_ref().map(map_prompt_row))
+    }
+
+    async fn create(&self, name: &str, content: &str) -> Result<Prompt, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let res = sqlx::query(
+            "INSERT INTO ai_prompts (name, content, is_default, created_at, updated_at)
+             VALUES (?1, ?2, 0, datetime('now'), datetime('now'))",
+        )
+        .bind(name)
+        .bind(content)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("创建 Prompt 失败: {e}")))?;
+        let id = res.last_insert_rowid();
+        add_operation_log_tx(&mut tx, "创建 Prompt", &format!("创建 Prompt: {name}")).await?;
+        let change = record_change_tx(&mut tx, "ai_prompts", id, "insert").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        PromptPort::find_by_id(self, id)
+            .await?
+            .ok_or_else(|| DomainError::Database("Prompt 创建后不存在".to_string()))
+    }
+
+    async fn update(
+        &self,
+        id: i64,
+        name: &str,
+        content: &str,
+    ) -> Result<Option<Prompt>, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let res = sqlx::query(
+            "UPDATE ai_prompts SET name = ?1, content = ?2, updated_at = datetime('now') WHERE id = ?3",
+        )
+        .bind(name)
+        .bind(content)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新 Prompt 失败: {e}")))?;
+        let mut changes = Vec::new();
+        if res.rows_affected() > 0 {
+            add_operation_log_tx(&mut tx, "更新 Prompt", &format!("更新 Prompt: {name}")).await?;
+            changes.push(record_change_tx(&mut tx, "ai_prompts", id, "update").await?);
+        }
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(changes);
+        PromptPort::find_by_id(self, id).await
+    }
+
+    async fn delete(&self, id: i64) -> Result<(), DomainError> {
+        let Some(prompt) = PromptPort::find_by_id(self, id).await? else {
+            return Ok(());
+        };
+        if prompt.is_default {
+            return Err(DomainError::validation(
+                ErrorCode::DefaultPromptProtected,
+                "不能删除默认 Prompt",
+            ));
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        sqlx::query("DELETE FROM ai_prompts WHERE id = ?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("删除 Prompt 失败: {e}")))?;
+        add_operation_log_tx(&mut tx, "删除 Prompt", &format!("删除 Prompt ID: {id}")).await?;
+        let change = record_change_tx(&mut tx, "ai_prompts", id, "delete").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ChatHistoryPort for SqliteStore {
+    async fn save(
+        &self,
+        title: &str,
+        messages: Value,
+        prompt_id: Option<i64>,
+    ) -> Result<ChatHistory, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let res = sqlx::query(
+            "INSERT INTO chat_threads (title, messages, prompt_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, datetime('now'), datetime('now'))",
+        )
+        .bind(title)
+        .bind(messages.to_string())
+        .bind(prompt_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("保存聊天记录失败: {e}")))?;
+        let id = res.last_insert_rowid();
+        let change = record_change_tx(&mut tx, "chat_threads", id, "insert").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        ChatHistoryPort::find_by_id(self, id)
+            .await?
+            .ok_or_else(|| DomainError::Database("聊天记录保存后不存在".to_string()))
+    }
+
+    async fn update(&self, id: i64, messages: Value) -> Result<Option<ChatHistory>, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let res = sqlx::query(
+            "UPDATE chat_threads SET messages = ?1, updated_at = datetime('now') WHERE id = ?2",
+        )
+        .bind(messages.to_string())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Database(format!("更新聊天记录失败: {e}")))?;
+        let mut changes = Vec::new();
+        if res.rows_affected() > 0 {
+            changes.push(record_change_tx(&mut tx, "chat_threads", id, "update").await?);
+        }
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(changes);
+        ChatHistoryPort::find_by_id(self, id).await
+    }
+
+    async fn list_all(&self, limit: Option<u32>) -> Result<Vec<ChatHistory>, DomainError> {
+        let safe_limit = i64::from(limit.unwrap_or(50).clamp(1, 1000));
+        let rows = sqlx::query(
+            "SELECT id, title, NULL AS messages, prompt_id, created_at, updated_at
+             FROM chat_threads
+             ORDER BY updated_at DESC, id DESC
+             LIMIT ?1",
+        )
+        .bind(safe_limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("查询聊天记录列表失败: {e}")))?;
+        Ok(rows.iter().map(|r| map_chat_row(r, false)).collect())
+    }
+
+    async fn find_by_id(&self, id: i64) -> Result<Option<ChatHistory>, DomainError> {
+        let row = sqlx::query(
+            "SELECT id, title, messages, prompt_id, created_at, updated_at
+             FROM chat_threads WHERE id = ?1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取聊天记录失败: {e}")))?;
+        Ok(row.as_ref().map(|r| map_chat_row(r, true)))
+    }
+
+    async fn delete(&self, id: i64) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        sqlx::query("DELETE FROM chat_threads WHERE id = ?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("删除聊天记录失败: {e}")))?;
+        let change = record_change_tx(&mut tx, "chat_threads", id, "delete").await?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        self.publish_changes(vec![change]);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl MaintenancePort for SqliteStore {
+    async fn health_status(&self) -> Result<DbHealthStatus, DomainError> {
+        Ok(self.health.clone())
+    }
+
+    async fn list_changes_since(
+        &self,
+        since_seq: i64,
+        limit: u32,
+    ) -> Result<Vec<ChangeEvent>, DomainError> {
+        let safe_limit = i64::from(limit.clamp(1, 5000));
+        let rows = sqlx::query(
+            "SELECT seq, table_name, pk, op, created_at
+             FROM change_log
+             WHERE seq > ?1
+             ORDER BY seq ASC
+             LIMIT ?2",
+        )
+        .bind(since_seq)
+        .bind(safe_limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取变更流失败: {e}")))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| ChangeEvent {
+                seq: r.get("seq"),
+                table_name: r.get("table_name"),
+                pk: r.get("pk"),
+                op: r.get("op"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    async fn create_snapshot(&self, target_path: &str) -> Result<(), DomainError> {
+        vacuum_snapshot(&self.pool, Path::new(target_path)).await
+    }
+}
