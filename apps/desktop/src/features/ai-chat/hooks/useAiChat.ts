@@ -1,37 +1,118 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '../../../api';
-import type { AiMessage, ChatHistory, Prompt } from '../../../api';
+import { queryKeys } from '../../../api/queryKeys';
+import type {
+  AiChatContextOptions,
+  AiFileAttachment,
+  AiImageInput,
+  AiMessage,
+  ChatHistory,
+  Prompt,
+} from '../../../api';
 import type { AiConfigView } from '../utils/providers';
+
+export type ChatAttachedImage = {
+  id: string;
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+  size?: number;
+};
+
+export type ChatAttachedFile = {
+  id: string;
+  name: string;
+  content: string;
+  size: number;
+  iconUrl?: string | null;
+};
+
+type FailedPayload = {
+  text: string;
+  images: ChatAttachedImage[];
+  files: ChatAttachedFile[];
+};
+
+const MAX_CHAT_IMAGES = 6;
+const MAX_CHAT_FILES = 5;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_TEXT_FILE_BYTES = 1024 * 1024;
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+const TEXT_FILE_EXT_RE =
+  /\.(md|markdown|txt|json|toml|csv|tsv|py|js|mjs|cjs|ts|tsx|jsx|java|c|cc|cpp|h|hpp|rs|go|sql|html?|css|scss|xml|ya?ml|log|ini|conf|sh|ps1)$/i;
+
+let attachmentUid = 0;
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
+const inferImageMime = (name: string, fallbackType?: string): string => {
+  if (fallbackType && fallbackType.startsWith('image/')) return fallbackType;
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  return 'image/png';
+};
+
+const readFileAsDataUrl = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('无法读取图片内容'));
+    };
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+
 const normalizeHistoryMessages = (value: unknown): AiMessage[] =>
   Array.isArray(value)
-    ? value.filter(
-        (item): item is AiMessage =>
-          Boolean(item) && typeof item.role === 'string' && typeof item.content === 'string',
-      )
+    ? value
+        .filter(
+          (item): item is AiMessage =>
+            Boolean(item) && typeof item.role === 'string' && typeof item.content === 'string',
+        )
+        .map((item) => ({
+          role: item.role,
+          content: item.content,
+          ...(Array.isArray(item.images) && item.images.length > 0 ? { images: item.images } : {}),
+          ...(Array.isArray(item.files) && item.files.length > 0 ? { files: item.files } : {}),
+        }))
     : [];
 
 export const useAiChat = () => {
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [input, setInput] = useState('');
+  const [attachedImages, setAttachedImages] = useState<ChatAttachedImage[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<ChatAttachedFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [lastFailedInput, setLastFailedInput] = useState('');
+  const [lastFailedPayload, setLastFailedPayload] = useState<FailedPayload | null>(null);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [selectedPrompt, setSelectedPrompt] = useState<Prompt | null>(null);
   const [showPromptDropdown, setShowPromptDropdown] = useState(false);
   const [chatHistoryList, setChatHistoryList] = useState<ChatHistory[]>([]);
   const [currentChatId, setCurrentChatId] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [aiConfig, setAiConfig] = useState<AiConfigView>({ provider: 'custom', modelId: '' });
-  const [hasApiKey, setHasApiKey] = useState(true);
-  const [apiConfigLoaded, setApiConfigLoaded] = useState(false);
   const [scrolledUp, setScrolledUp] = useState(false);
   const showScrollBottom = messages.length > 0 && scrolledUp;
+
+  const { data: apiConfigData, isFetched: apiConfigLoaded } = useQuery({
+    queryKey: queryKeys.settings.apiConfig(),
+    queryFn: () => api.settings.getApiConfig(),
+  });
+
+  const aiConfig: AiConfigView = {
+    provider: apiConfigData?.provider || 'custom',
+    modelId: apiConfigData?.modelId || '',
+  };
+  const hasApiKey = apiConfigLoaded
+    ? Boolean(apiConfigData?.hasApiKey || apiConfigData?.apiKey)
+    : true;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -52,21 +133,6 @@ export const useAiChat = () => {
   }, []);
 
   useEffect(() => {
-    const loadAiConfig = async () => {
-      try {
-        const config = await api.settings.getApiConfig();
-        setAiConfig({ provider: config.provider || 'custom', modelId: config.modelId || '' });
-        setHasApiKey(Boolean(config.hasApiKey || config.apiKey));
-      } catch (err) {
-        console.error('加载 AI 配置失败:', err);
-      } finally {
-        setApiConfigLoaded(true);
-      }
-    };
-    loadAiConfig();
-  }, []);
-
-  useEffect(() => {
     const loadPrompts = async () => {
       try {
         const list = await api.prompt.getAll();
@@ -79,7 +145,7 @@ export const useAiChat = () => {
         console.error('加载 Prompt 列表失败:', err);
       }
     };
-    loadPrompts();
+    void loadPrompts();
   }, []);
 
   useEffect(() => {
@@ -137,6 +203,143 @@ export const useAiChat = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const handleAddImages = useCallback(async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    const valid: File[] = [];
+    for (const file of files) {
+      const isImg = file.type.startsWith('image/') || IMAGE_EXT_RE.test(file.name);
+      if (!isImg) {
+        toast.error(`「${file.name}」不是支持的图片格式（PNG / JPG / WebP / GIF / BMP）`);
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        toast.error(`图片「${file.name}」超过 15 MB 上限`);
+        continue;
+      }
+      valid.push(file);
+    }
+    if (valid.length === 0) return;
+
+    try {
+      const prepared = await Promise.all(
+        valid.map(async (file, idx): Promise<ChatAttachedImage> => {
+          const dataUrl = await readFileAsDataUrl(file);
+          const fallbackName = `截图-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}-${idx + 1}.png`;
+          const name = file.name?.trim() ? file.name : fallbackName;
+          return {
+            id: `chat-img-${Date.now()}-${++attachmentUid}`,
+            name,
+            mimeType: inferImageMime(name, file.type),
+            dataUrl,
+            size: file.size,
+          };
+        }),
+      );
+
+      setAttachedImages((prev) => {
+        const remaining = Math.max(0, MAX_CHAT_IMAGES - prev.length);
+        if (remaining === 0) {
+          toast.warning(`单条消息最多附带 ${MAX_CHAT_IMAGES} 张图片`);
+          return prev;
+        }
+        if (prepared.length > remaining) {
+          toast.warning(
+            `单条消息最多附带 ${MAX_CHAT_IMAGES} 张图片，已保留前 ${MAX_CHAT_IMAGES} 张`,
+          );
+        }
+        return [...prev, ...prepared.slice(0, remaining)];
+      });
+    } catch (err) {
+      toast.error(errorMessage(err, '读取图片失败'));
+    }
+  }, []);
+
+  const handleAddFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const imageBatch: File[] = [];
+      const textBatch: File[] = [];
+      for (const file of files) {
+        if (file.type.startsWith('image/') || IMAGE_EXT_RE.test(file.name)) {
+          imageBatch.push(file);
+          continue;
+        }
+        const looksText =
+          file.type.startsWith('text/') ||
+          file.type === 'application/json' ||
+          file.type === 'application/xml' ||
+          TEXT_FILE_EXT_RE.test(file.name);
+        if (!looksText) {
+          toast.error(
+            `暂不支持「${file.name}」，请上传文本 / Markdown / CSV / JSON / 代码文件或图片`,
+          );
+          continue;
+        }
+        if (file.size > MAX_TEXT_FILE_BYTES) {
+          toast.error(`文件「${file.name}」超过 1 MB 上限`);
+          continue;
+        }
+        textBatch.push(file);
+      }
+
+      if (imageBatch.length > 0) {
+        await handleAddImages(imageBatch);
+      }
+      if (textBatch.length === 0) return;
+
+      try {
+        const prepared = await Promise.all(
+          textBatch.map(async (file): Promise<ChatAttachedFile> => {
+            const content = await file.text();
+            let iconUrl: string | null = null;
+            try {
+              const b64 = await api.icon.getFileIcon(file.name);
+              if (b64) iconUrl = `data:image/png;base64,${b64}`;
+            } catch {
+              // 非 Windows 或不支持原生图标时优雅降级为 SVG 图标
+            }
+            return {
+              id: `chat-file-${Date.now()}-${++attachmentUid}`,
+              name: file.name,
+              content,
+              size: file.size,
+              iconUrl,
+            };
+          }),
+        );
+
+        setAttachedFiles((prev) => {
+          const remaining = Math.max(0, MAX_CHAT_FILES - prev.length);
+          if (remaining === 0) {
+            toast.warning(`单条消息最多附带 ${MAX_CHAT_FILES} 个文件`);
+            return prev;
+          }
+          if (prepared.length > remaining) {
+            toast.warning(
+              `单条消息最多附带 ${MAX_CHAT_FILES} 个文件，已保留前 ${MAX_CHAT_FILES} 个`,
+            );
+          }
+          return [...prev, ...prepared.slice(0, remaining)];
+        });
+      } catch (err) {
+        toast.error(errorMessage(err, '读取文件失败'));
+      }
+    },
+    [handleAddImages],
+  );
+
+  const handleRemoveImage = useCallback((id: string) => {
+    setAttachedImages((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const handleRemoveFile = useCallback((id: string) => {
+    setAttachedFiles((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
   const saveChatToHistory = async (
     msgs: AiMessage[],
     chatIdAtSend: number | null,
@@ -144,8 +347,14 @@ export const useAiChat = () => {
   ) => {
     try {
       const firstUserMsg = msgs.find((m) => m.role === 'user');
-      const title = firstUserMsg
-        ? firstUserMsg.content.slice(0, 30) + (firstUserMsg.content.length > 30 ? '...' : '')
+      let titleSource = firstUserMsg?.content.trim() || '';
+      if (!titleSource && firstUserMsg?.files && firstUserMsg.files.length > 0) {
+        titleSource = `[文件] ${firstUserMsg.files[0].name}`;
+      } else if (!titleSource && firstUserMsg?.images && firstUserMsg.images.length > 0) {
+        titleSource = `[图片] ${firstUserMsg.images[0].name || '图片提问'}`;
+      }
+      const title = titleSource
+        ? titleSource.slice(0, 30) + (titleSource.length > 30 ? '...' : '')
         : '新对话';
 
       if (chatIdAtSend) {
@@ -165,26 +374,54 @@ export const useAiChat = () => {
     }
   };
 
-  const sendContent = async (rawContent: string) => {
+  const sendPayload = async (
+    rawContent: string,
+    imagesToSend: ChatAttachedImage[],
+    filesToSend: ChatAttachedFile[],
+  ) => {
     const trimmed = rawContent.trim();
-    if (!trimmed || loading) return;
+    if ((!trimmed && imagesToSend.length === 0 && filesToSend.length === 0) || loading) return;
 
     const reqId = ++requestIdRef.current;
     const chatIdAtSend = currentChatId;
     const promptIdAtSend = selectedPrompt?.id;
+    const contextOptionsAtSend: AiChatContextOptions = {
+      enabled: true,
+      bankId: null,
+      includeMatchedQuestions: true,
+    };
     const baseMessages = messages;
-    const userMessage: AiMessage = { role: 'user', content: trimmed };
+
+    const payloadImages: AiImageInput[] = imagesToSend.map((img) => ({
+      mimeType: img.mimeType,
+      data: img.dataUrl,
+      name: img.name,
+    }));
+    const payloadFiles: AiFileAttachment[] = filesToSend.map((file) => ({
+      name: file.name,
+      content: file.content,
+      size: file.size,
+    }));
+
+    const userMessage: AiMessage = {
+      role: 'user',
+      content: trimmed,
+      ...(payloadImages.length > 0 ? { images: payloadImages } : {}),
+      ...(payloadFiles.length > 0 ? { files: payloadFiles } : {}),
+    };
     const newMessages = [...baseMessages, userMessage];
 
     forceScrollRef.current = true;
     setMessages(newMessages);
     setInput('');
+    setAttachedImages([]);
+    setAttachedFiles([]);
     setError('');
-    setLastFailedInput('');
+    setLastFailedPayload(null);
     setLoading(true);
 
     try {
-      const result = await api.ai.chat(newMessages, promptIdAtSend);
+      const result = await api.ai.chat(newMessages, promptIdAtSend, contextOptionsAtSend);
       if (requestIdRef.current !== reqId) return;
 
       const assistantMessage: AiMessage = {
@@ -197,9 +434,11 @@ export const useAiChat = () => {
     } catch (err) {
       if (requestIdRef.current !== reqId) return;
       setError(errorMessage(err, 'AI 回复失败，请检查配置或网络后重试'));
-      setLastFailedInput(trimmed);
+      setLastFailedPayload({ text: trimmed, images: imagesToSend, files: filesToSend });
       setMessages(baseMessages);
       setInput(trimmed);
+      setAttachedImages(imagesToSend);
+      setAttachedFiles(filesToSend);
     } finally {
       if (requestIdRef.current === reqId) {
         setLoading(false);
@@ -208,16 +447,16 @@ export const useAiChat = () => {
     }
   };
 
-  const handleSend = () => sendContent(input);
+  const handleSend = () => sendPayload(input, attachedImages, attachedFiles);
 
   const handleRetry = () => {
-    if (!lastFailedInput || loading) return;
-    void sendContent(lastFailedInput);
+    if (!lastFailedPayload || loading) return;
+    void sendPayload(lastFailedPayload.text, lastFailedPayload.images, lastFailedPayload.files);
   };
 
   const dismissError = () => {
     setError('');
-    setLastFailedInput('');
+    setLastFailedPayload(null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -243,7 +482,9 @@ export const useAiChat = () => {
     requestIdRef.current += 1;
     setLoading(false);
     setError('');
-    setLastFailedInput('');
+    setLastFailedPayload(null);
+    setAttachedImages([]);
+    setAttachedFiles([]);
     try {
       const chat = await api.chatHistory.getById(chatId);
       if (chat) {
@@ -272,7 +513,9 @@ export const useAiChat = () => {
         setMessages([]);
         setCurrentChatId(null);
         setError('');
-        setLastFailedInput('');
+        setLastFailedPayload(null);
+        setAttachedImages([]);
+        setAttachedFiles([]);
       }
       toast.success('已删除历史对话');
     } catch (err) {
@@ -288,7 +531,9 @@ export const useAiChat = () => {
     setMessages([]);
     setCurrentChatId(null);
     setError('');
-    setLastFailedInput('');
+    setLastFailedPayload(null);
+    setAttachedImages([]);
+    setAttachedFiles([]);
     setShowHistory(false);
     inputRef.current?.focus();
   };
@@ -297,9 +542,15 @@ export const useAiChat = () => {
     messages,
     input,
     setInput,
+    attachedImages,
+    attachedFiles,
+    handleAddImages,
+    handleAddFiles,
+    handleRemoveImage,
+    handleRemoveFile,
     loading,
     error,
-    lastFailedInput,
+    lastFailedInput: Boolean(lastFailedPayload),
     prompts,
     selectedPrompt,
     setSelectedPrompt,

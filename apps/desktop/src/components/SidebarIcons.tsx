@@ -2,6 +2,7 @@ import type { SVGAttributes } from 'react';
 import {
   DuotoneBookBookmark,
   DuotoneChatsCircle,
+  DuotoneClockCounterClockwise,
   DuotoneFiles,
   DuotonePlayCircle,
   DuotoneSlidersHorizontal,
@@ -33,6 +34,10 @@ export const SidebarAiImportIcon = ({ size = 19, ...props }: SidebarIconProps) =
 
 export const SidebarAiChatIcon = ({ size = 19, ...props }: SidebarIconProps) => (
   <DuotoneChatsCircle size={size} {...props} />
+);
+
+export const SidebarActivityLogsIcon = ({ size = 19, ...props }: SidebarIconProps) => (
+  <DuotoneClockCounterClockwise size={size} {...props} />
 );
 
 export const SidebarSettingsIcon = ({ size = 19, ...props }: SidebarIconProps) => (

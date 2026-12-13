@@ -1,15 +1,6 @@
-import React, {
-  Suspense,
-  lazy,
-  useState,
-  useEffect,
-  useCallback,
-  useRef,
-  type FC,
-  type RefObject,
-} from 'react';
+import { Suspense, lazy, useState, useEffect, useCallback, useRef, type FC } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
-import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
+import { ArrowUp, Loader2, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
   applyAppearancePreferences,
@@ -20,6 +11,7 @@ import {
 } from '../lib/appearance';
 import { getTheme, setTheme as setThemeApi } from '../api';
 import {
+  SidebarActivityLogsIcon,
   SidebarAiChatIcon,
   SidebarAiImportIcon,
   SidebarDashboardIcon,
@@ -29,39 +21,18 @@ import {
   SidebarWrongBookIcon,
 } from './SidebarIcons';
 import type { SettingsTabId } from '../features/settings/components/SettingsDialog';
+import { useAppUpdater } from '../features/updater/hooks/useAppUpdater';
 import * as m from '../paraglide/messages';
 import { useLocale } from '../shared/i18n/locale';
+import { ScrollContainerContext, ThemeContext, type Theme } from '../shared/theme/ThemeContext';
+
+export { ScrollContainerContext, ThemeContext };
 
 const LazyCommandPalette = lazy(() =>
   import('./ui/command-palette').then((mod) => ({ default: mod.CommandPalette })),
 );
 const LazySettingsDialog = lazy(() => import('../features/settings/components/SettingsDialog'));
-
-type Theme = 'light' | 'dark' | 'system';
-
-type ThemeContextValue = {
-  theme: Theme;
-  resolvedTheme: 'light' | 'dark';
-  setTheme: (t: Theme) => void;
-  appearance: AppearancePreferences;
-  updateAppearance: (patch: Partial<AppearancePreferences>) => void;
-  resetAppearance: () => void;
-  openSettings: (tab?: SettingsTabId) => void;
-};
-
-export const ThemeContext = React.createContext<ThemeContextValue>({
-  theme: 'system',
-  resolvedTheme: 'light',
-  setTheme: () => {},
-  appearance: DEFAULT_APPEARANCE_PREFERENCES,
-  updateAppearance: () => {},
-  resetAppearance: () => {},
-  openSettings: () => {},
-});
-
-export const ScrollContainerContext = React.createContext<RefObject<HTMLDivElement | null>>({
-  current: null,
-});
+const LazyUpdateDialog = lazy(() => import('../features/updater/components/UpdateDialog'));
 
 const SIDEBAR_COLLAPSE_WIDTH = 1040;
 
@@ -87,10 +58,27 @@ const Layout: FC = () => {
   const [commandOpen, setCommandOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('appearance');
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+
+  const {
+    updateInfo,
+    hasUpdate,
+    installing: updateInstalling,
+    progress: updateProgress,
+    installError: updateInstallError,
+    startUpdate,
+    openReleasePage,
+    clearInstallState,
+  } = useAppUpdater();
 
   const openSettings = useCallback((tab: SettingsTabId = 'appearance') => {
     setSettingsTab(tab);
     setSettingsOpen(true);
+  }, []);
+
+  const openUpdateDialog = useCallback(() => {
+    setSettingsOpen(false);
+    setUpdateDialogOpen(true);
   }, []);
 
   // 仅在跨越断点宽度时自动调整侧边栏，避免拖拽窗口高度或微调时覆盖用户的手动折叠状态
@@ -187,6 +175,11 @@ const Layout: FC = () => {
     { path: '/wrong-book' as const, label: t(m.nav_wrong_book), icon: SidebarWrongBookIcon },
     { path: '/ai-import' as const, label: t(m.nav_ai_import), icon: SidebarAiImportIcon },
     { path: '/ai-chat' as const, label: t(m.nav_ai_chat), icon: SidebarAiChatIcon },
+    {
+      path: '/activity-logs' as const,
+      label: t(m.nav_activity_logs),
+      icon: SidebarActivityLogsIcon,
+    },
   ];
 
   useEffect(() => {
@@ -212,6 +205,7 @@ const Layout: FC = () => {
         updateAppearance,
         resetAppearance,
         openSettings,
+        openUpdateDialog,
       }}
     >
       {commandOpen && (
@@ -230,6 +224,23 @@ const Layout: FC = () => {
             activeTab={settingsTab}
             onTabChange={setSettingsTab}
             onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
+      {updateDialogOpen && (
+        <Suspense fallback={null}>
+          <LazyUpdateDialog
+            open={updateDialogOpen}
+            onClose={() => {
+              setUpdateDialogOpen(false);
+              clearInstallState();
+            }}
+            updateInfo={updateInfo}
+            installing={updateInstalling}
+            progress={updateProgress}
+            installError={updateInstallError}
+            onStartUpdate={startUpdate}
+            onOpenReleasePage={openReleasePage}
           />
         </Suspense>
       )}
@@ -272,7 +283,50 @@ const Layout: FC = () => {
                 <PanelLeftOpen size={16} strokeWidth={1.75} />
               )}
             </button>
+            {hasUpdate && isSidebarOpen && updateInfo && (
+              <button
+                type="button"
+                data-testid="sidebar-update-button"
+                onClick={openUpdateDialog}
+                aria-label={`有可用更新 v${updateInfo.latestVersion}，点击更新`}
+                title={`发现新版本 v${updateInfo.latestVersion}，点击直接更新`}
+                className="ml-auto inline-flex h-7 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/12 px-2.5 text-xs font-semibold text-emerald-700 transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/20 active:scale-[0.98] dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300 dark:hover:bg-emerald-400/25"
+              >
+                {updateInstalling ? (
+                  <Loader2 size={13} className="shrink-0 animate-spin" />
+                ) : (
+                  <ArrowUp size={13} strokeWidth={2.5} className="shrink-0" />
+                )}
+                <span>
+                  {updateInstalling && updateProgress?.percent != null
+                    ? `${updateProgress.percent}%`
+                    : '更新'}
+                </span>
+              </button>
+            )}
           </div>
+
+          {hasUpdate && !isSidebarOpen && updateInfo && (
+            <div className="flex justify-center px-1 pt-1.5">
+              <button
+                type="button"
+                data-testid="sidebar-update-button"
+                onClick={openUpdateDialog}
+                aria-label={`有可用更新 v${updateInfo.latestVersion}，点击更新`}
+                title={`发现新版本 v${updateInfo.latestVersion}，点击直接更新`}
+                className="group relative inline-flex size-8 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-emerald-600 transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/25 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300 dark:hover:bg-emerald-400/25"
+              >
+                {updateInstalling ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <ArrowUp size={15} strokeWidth={2.5} />
+                )}
+                <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg border border-gray-200 bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:border-gray-700 dark:bg-gray-100 dark:text-gray-900">
+                  更新至 v{updateInfo.latestVersion}
+                </span>
+              </button>
+            </div>
+          )}
 
           <nav className="flex-1 space-y-1 px-2.5 py-2.5">
             {navItems.map((item) => {

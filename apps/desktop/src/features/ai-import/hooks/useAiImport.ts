@@ -3,15 +3,76 @@ import type { RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
-import type { CreateQuestionInput, ImportResult, ParseError, QuestionType } from '../../../api';
+import type {
+  AiImageInput,
+  CreateQuestionInput,
+  ImportResult,
+  ParseError,
+  QuestionType,
+} from '../../../api';
 import { countFillBlanks } from '../../../lib/fillBlank';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import type { ParseChunkError } from '../utils/normalize';
 import { normalizeBooleanAnswer, normalizeChoiceAnswer } from '../utils/normalize';
-import { selectAiDropPath, selectJsonDropPath, selectTomlDropPath } from '../utils/tomlFileDrop';
+import {
+  isImageFileName,
+  selectAiDropPath,
+  selectAiImageDropPaths,
+  selectJsonDropPath,
+  selectTomlDropPath,
+} from '../utils/tomlFileDrop';
 import { parseTomlQuestions } from '../utils/tomlImport';
 
 export type ImportMode = 'ai' | 'json' | 'toml';
+
+export type LoadedImportFile = {
+  mode: ImportMode;
+  name: string;
+  path?: string;
+  size?: number;
+};
+
+export type AttachedImportImage = {
+  id: string;
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+  size?: number;
+};
+
+const MAX_ATTACHED_IMAGES = 12;
+const MAX_IMAGE_FILE_BYTES = 15 * 1024 * 1024;
+
+const inferImageMimeFromName = (name: string, fallbackType?: string): string => {
+  if (fallbackType && fallbackType.startsWith('image/')) return fallbackType;
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  return 'image/png';
+};
+
+const readFileAsDataUrl = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('无法读取图片内容'));
+      }
+    };
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+
+const estimateDataUrlBytes = (dataUrl: string): number | undefined => {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return undefined;
+  const b64Len = dataUrl.length - commaIdx - 1;
+  return Math.max(0, Math.floor((b64Len * 3) / 4));
+};
 
 export type ParsedQuestionDraft = CreateQuestionInput & {
   _uid: string;
@@ -73,7 +134,14 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const [inputText, setInputText] = useState('');
   const [jsonInput, setJsonInput] = useState('');
   const [tomlInput, setTomlInput] = useState('');
-  const [loadedFile, setLoadedFile] = useState<{ mode: ImportMode; name: string } | null>(null);
+  const [loadedFile, setLoadedFile] = useState<LoadedImportFile | null>(null);
+  const [loadedFileIconState, setLoadedFileIconState] = useState<{
+    key: string;
+    url: string;
+  } | null>(null);
+  const [showFileRawEditor, setShowFileRawEditor] = useState(false);
+  const [attachedImages, setAttachedImages] = useState<AttachedImportImage[]>([]);
+  const [aiInstruction, setAiInstruction] = useState('');
   const [draggingTomlFile, setDraggingTomlFile] = useState(false);
   const [draggingOverEditor, setDraggingOverEditor] = useState(false);
   const [draggingFilePaths, setDraggingFilePaths] = useState<string[]>([]);
@@ -166,7 +234,171 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     [hasApiKey, showError],
   );
 
-  const handleParse = () => void parseAiText(inputText);
+  const parseAiImages = useCallback(
+    async (images: AttachedImportImage[], extraText?: string) => {
+      if (!hasApiKey) {
+        showError('无法解析', '请先在系统设置中配置 API Key');
+        return;
+      }
+      if (images.length === 0) {
+        showError('缺少图片', '请先上传至少一张题目图片');
+        return;
+      }
+      setParsing(true);
+      setError(null);
+      setParsedQuestions([]);
+      setImportResult(null);
+      setParseWarnings(null);
+      setShowParseWarnings(false);
+      try {
+        const payload: AiImageInput[] = images.map((img) => ({
+          mimeType: img.mimeType,
+          data: img.dataUrl,
+          name: img.name,
+        }));
+        const result = await api.ai.parseQuestionsFromImages(
+          payload,
+          extraText?.trim() ? extraText.trim() : null,
+        );
+        const chunkErrors: ParseChunkError[] = Array.isArray(result.chunkErrors)
+          ? (result.chunkErrors as ParseChunkError[])
+          : [];
+        if (result.questions && result.questions.length > 0) {
+          setParsedQuestions(attachDraftUids(result.questions));
+          if (chunkErrors.length > 0) {
+            setParseWarnings({
+              source: 'ai',
+              questionCount: result.questions.length,
+              chunkErrors,
+              chunks: result.chunks,
+            });
+          }
+        } else if (chunkErrors.length > 0) {
+          const messages = chunkErrors
+            .map(
+              (item) => `第 ${Number(item.chunkIndex) + 1} 批图片：${item.message || '识别失败'}`,
+            )
+            .join('\n');
+          showError('图片 OCR 解析失败', `未能从图片中识别出有效的题目。\n${messages}`);
+        } else {
+          showError('图片 OCR 解析失败', '未能从图片中识别出有效的题目，请确认图片清晰度后重试');
+        }
+      } catch (err) {
+        showError(
+          '图片 OCR 解析失败',
+          err instanceof Error ? err.message : '图片 OCR 解析失败，请稍后重试',
+        );
+      } finally {
+        setParsing(false);
+      }
+    },
+    [hasApiKey, showError],
+  );
+
+  const handleParse = () => {
+    const trimmedInstruction = aiInstruction.trim();
+    if (attachedImages.length > 0) {
+      const extraParts: string[] = [];
+      if (trimmedInstruction) extraParts.push(trimmedInstruction);
+      if (inputText.trim()) extraParts.push(inputText.trim());
+      void parseAiImages(attachedImages, extraParts.join('\n\n'));
+      return;
+    }
+    const finalText =
+      loadedFile?.mode === 'ai' && trimmedInstruction
+        ? `【用户解析要求】\n${trimmedInstruction}\n\n【待解析文件内容】\n${inputText}`
+        : inputText;
+    void parseAiText(finalText);
+  };
+
+  const handleAddImageFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const validFiles: File[] = [];
+      for (const file of files) {
+        const isImg = file.type.startsWith('image/') || isImageFileName(file.name);
+        if (!isImg) {
+          showError('图片格式不支持', '请上传 PNG / JPG / WebP / GIF / BMP 格式的图片');
+          return;
+        }
+        if (file.size > MAX_IMAGE_FILE_BYTES) {
+          showError('图片过大', `图片「${file.name}」超过 15 MB 上限，请压缩后再上传`);
+          return;
+        }
+        validFiles.push(file);
+      }
+
+      setError(null);
+      setImportResult(null);
+      try {
+        const prepared = await Promise.all(
+          validFiles.map(async (file, idx) => {
+            const dataUrl = await readFileAsDataUrl(file);
+            const fallbackName = `截图-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}-${idx + 1}.png`;
+            const name = file.name?.trim() ? file.name : fallbackName;
+            return {
+              id: `img-${Date.now()}-${++uidCounter}`,
+              name,
+              mimeType: inferImageMimeFromName(name, file.type),
+              dataUrl,
+              size: file.size,
+            } satisfies AttachedImportImage;
+          }),
+        );
+        setShowFileRawEditor(false);
+        setAttachedImages((prev) => {
+          const remaining = Math.max(0, MAX_ATTACHED_IMAGES - prev.length);
+          if (remaining === 0) {
+            showError('图片数量已达上限', `单次最多支持上传 ${MAX_ATTACHED_IMAGES} 张图片`);
+            return prev;
+          }
+          if (prepared.length > remaining) {
+            showError(
+              '部分图片未添加',
+              `单次最多支持 ${MAX_ATTACHED_IMAGES} 张图片，已保留前 ${MAX_ATTACHED_IMAGES} 张`,
+            );
+          }
+          return [...prev, ...prepared.slice(0, remaining)];
+        });
+      } catch (err) {
+        showError('读取图片失败', err instanceof Error ? err.message : '读取图片失败');
+      }
+    },
+    [showError],
+  );
+
+  const handleLoadImagePaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      setError(null);
+      setImportResult(null);
+      try {
+        const prepared: AttachedImportImage[] = [];
+        for (const filePath of paths.slice(0, MAX_ATTACHED_IMAGES)) {
+          const dataUrl = await api.file.readImageDataUrl(filePath);
+          const name = filePath.split(/[/\\]/).pop() || filePath;
+          prepared.push({
+            id: `img-${Date.now()}-${++uidCounter}`,
+            name,
+            mimeType: inferImageMimeFromName(name),
+            dataUrl,
+            size: estimateDataUrlBytes(dataUrl),
+          });
+        }
+        setShowFileRawEditor(false);
+        setAttachedImages((prev) => [...prev, ...prepared].slice(0, MAX_ATTACHED_IMAGES));
+      } catch (err) {
+        showError('读取图片失败', err instanceof Error ? err.message : '读取图片失败');
+      }
+    },
+    [showError],
+  );
+
+  const handleRemoveImage = useCallback((id: string) => {
+    setAttachedImages((prev) => prev.filter((item) => item.id !== id));
+  }, []);
 
   const loadAiFilePath = useCallback(
     async (filePath: string) => {
@@ -178,13 +410,18 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
         const content = await api.file.readText(filePath);
         const fileName = filePath.split(/[/\\]/).pop() || filePath;
         setInputText(content);
-        setLoadedFile({ mode: 'ai', name: fileName });
-        void parseAiText(content);
+        setLoadedFile({
+          mode: 'ai',
+          name: fileName,
+          path: filePath,
+          size: new Blob([content]).size,
+        });
+        setShowFileRawEditor(false);
       } catch (err) {
         showError('读取文件失败', err instanceof Error ? err.message : '读取文件失败');
       }
     },
-    [parseAiText, showError],
+    [showError],
   );
 
   const handleRemoveQuestion = (uid: string) => {
@@ -230,10 +467,15 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
       if (successCount > 0) {
         if (failCount === 0) {
           setParsedQuestions([]);
-          if (mode === 'ai') setInputText('');
+          if (mode === 'ai') {
+            setInputText('');
+            setAttachedImages([]);
+            setAiInstruction('');
+          }
           if (mode === 'json') setJsonInput('');
           if (mode === 'toml') setTomlInput('');
           setLoadedFile((prev) => (prev?.mode === mode ? null : prev));
+          setShowFileRawEditor(false);
         } else {
           const errorMap = new Map<number, string>();
           errors.forEach((e: ParseError) => {
@@ -273,10 +515,15 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
 
   // 仅清空当前模式的输入与预览结果，不误清其他模式未导入的内容
   const handleClearCurrent = () => {
-    if (mode === 'ai') setInputText('');
+    if (mode === 'ai') {
+      setInputText('');
+      setAttachedImages([]);
+      setAiInstruction('');
+    }
     if (mode === 'json') setJsonInput('');
     if (mode === 'toml') setTomlInput('');
     setLoadedFile((prev) => (prev?.mode === mode ? null : prev));
+    setShowFileRawEditor(false);
     setParsedQuestions([]);
     setError(null);
     setImportResult(null);
@@ -391,7 +638,8 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const parseTomlFilePath = useCallback(
     async (filePath: string) => {
       const fileName = filePath.split(/[/\\]/).pop() || filePath;
-      setLoadedFile({ mode: 'toml', name: fileName });
+      setLoadedFile({ mode: 'toml', name: fileName, path: filePath });
+      setShowFileRawEditor(false);
       setParsing(true);
       setError(null);
       setParsedQuestions([]);
@@ -403,7 +651,15 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           api.toml.parseFile(filePath),
           api.file.readText(filePath).catch(() => ''),
         ]);
-        if (rawText) setTomlInput(rawText);
+        if (rawText) {
+          setTomlInput(rawText);
+          setLoadedFile({
+            mode: 'toml',
+            name: fileName,
+            path: filePath,
+            size: new Blob([rawText]).size,
+          });
+        }
         const errors = Array.isArray(result.errors) ? result.errors : [];
         if (result.valid.length > 0) {
           setParsedQuestions(attachDraftUids(result.valid));
@@ -442,6 +698,11 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const handleSelectLocalFile = useCallback(
     async (file: File) => {
       const lowerName = file.name.toLowerCase();
+      if (mode === 'ai' && (file.type.startsWith('image/') || isImageFileName(lowerName))) {
+        await handleAddImageFiles([file]);
+        return;
+      }
+
       const matched =
         mode === 'json'
           ? lowerName.endsWith('.json')
@@ -458,7 +719,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
             ? '请选择 .json 文件'
             : mode === 'toml'
               ? '请选择 .toml 文件'
-              : '请选择 .md 或 .txt 文件',
+              : '请选择 .md / .txt 文件或图片文件',
         );
         return;
       }
@@ -470,7 +731,8 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
 
       try {
         const content = await file.text();
-        setLoadedFile({ mode, name: file.name });
+        setLoadedFile({ mode, name: file.name, size: file.size });
+        setShowFileRawEditor(false);
         if (mode === 'json') {
           setJsonInput(content);
           parseJsonText(content);
@@ -479,13 +741,12 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           parseTomlText(content);
         } else {
           setInputText(content);
-          void parseAiText(content);
         }
       } catch (err) {
         showError('读取文件失败', err instanceof Error ? err.message : '读取文件失败');
       }
     },
-    [mode, parseAiText, parseJsonText, parseTomlText, showError],
+    [handleAddImageFiles, mode, parseJsonText, parseTomlText, showError],
   );
 
   const loadJsonFilePath = useCallback(
@@ -498,7 +759,13 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
         const content = await api.file.readText(filePath);
         const fileName = filePath.split(/[/\\]/).pop() || filePath;
         setJsonInput(content);
-        setLoadedFile({ mode: 'json', name: fileName });
+        setLoadedFile({
+          mode: 'json',
+          name: fileName,
+          path: filePath,
+          size: new Blob([content]).size,
+        });
+        setShowFileRawEditor(false);
         parseJsonText(content);
       } catch (err) {
         showError('读取 JSON 文件失败', err instanceof Error ? err.message : '读取 JSON 文件失败');
@@ -541,6 +808,36 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
 
   const fileIconUrl =
     draggingFirstPath && fileIconState?.path === draggingFirstPath ? fileIconState.url : null;
+
+  const loadedFileIconKey = loadedFile ? (loadedFile.path ?? loadedFile.name) : null;
+
+  useEffect(() => {
+    if (!loadedFileIconKey) return;
+    let cancelled = false;
+    void api.icon
+      .getFileIcon(loadedFileIconKey)
+      .then((b64) => {
+        if (!cancelled && b64) {
+          setLoadedFileIconState({
+            key: loadedFileIconKey,
+            url: `data:image/png;base64,${b64}`,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadedFileIconState((prev) => (prev?.key === loadedFileIconKey ? null : prev));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadedFileIconKey]);
+
+  const loadedFileIconUrl =
+    loadedFileIconKey && loadedFileIconState?.key === loadedFileIconKey
+      ? loadedFileIconState.url
+      : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -590,6 +887,14 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
             return;
           }
 
+          if (mode === 'ai') {
+            const imagePaths = selectAiImageDropPaths(payload.paths);
+            if (imagePaths.length > 0) {
+              void handleLoadImagePaths(imagePaths);
+              return;
+            }
+          }
+
           const filePath =
             mode === 'json'
               ? selectJsonDropPath(payload.paths)
@@ -602,7 +907,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
               mode === 'json'
                 ? '请拖入 .json 文件'
                 : mode === 'ai'
-                  ? '请拖入 .md 或 .txt 文件'
+                  ? '请拖入图片（PNG/JPG/WebP）或 .md / .txt 文件'
                   : '请拖入 .toml 文件',
             );
             return;
@@ -629,7 +934,15 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
       cancelled = true;
       unlisten?.();
     };
-  }, [mode, dropZoneRef, parseTomlFilePath, loadJsonFilePath, loadAiFilePath, showError]);
+  }, [
+    mode,
+    dropZoneRef,
+    parseTomlFilePath,
+    loadJsonFilePath,
+    loadAiFilePath,
+    handleLoadImagePaths,
+    showError,
+  ]);
 
   const handleInputTextChange = (val: string) => {
     setInputText(val);
@@ -655,6 +968,14 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     setShowParseWarnings(false);
   };
 
+  const handleRemoveLoadedFile = useCallback(() => {
+    if (mode === 'ai') setInputText('');
+    if (mode === 'json') setJsonInput('');
+    if (mode === 'toml') setTomlInput('');
+    setLoadedFile((prev) => (prev?.mode === mode ? null : prev));
+    setShowFileRawEditor(false);
+  }, [mode]);
+
   return {
     banks,
     selectedBankId,
@@ -667,6 +988,15 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     tomlInput,
     setTomlInput: handleTomlInputChange,
     loadedFile,
+    loadedFileIconUrl,
+    showFileRawEditor,
+    setShowFileRawEditor,
+    attachedImages,
+    aiInstruction,
+    setAiInstruction,
+    handleAddImageFiles,
+    handleRemoveImage,
+    handleRemoveLoadedFile,
     draggingTomlFile,
     draggingOverEditor,
     draggingFilePaths,

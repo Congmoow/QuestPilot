@@ -139,4 +139,67 @@ describe('XState v5 刷题/错题会话状态机', () => {
     expect(actor.getSnapshot().matches('idle')).toBe(true);
     expect(actor.getSnapshot().context.questions).toEqual([]);
   });
+
+  it('支持填空题 AI 语义判卷与人工改判覆盖，且切题后异步判卷仍能生效', () => {
+    const fillQuestions: PracticeQuestion[] = [
+      {
+        id: 11,
+        bankId: 10,
+        type: 'fill',
+        content: 'TCP 中文全称是 ___',
+        options: null,
+        answer: '传输控制协议',
+        analysis: null,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+      },
+      {
+        id: 12,
+        bankId: 10,
+        type: 'single',
+        content: 'HTTP 默认端口是？',
+        options: [
+          { id: 'A', text: '80' },
+          { id: 'B', text: '443' },
+        ],
+        answer: 'A',
+        analysis: null,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+      },
+    ];
+
+    const actor = createActor(quizSessionMachine).start();
+    actor.send({ type: 'START_SESSION', bankId: 10, questions: fillQuestions });
+    actor.send({
+      type: 'SET_FILL_ANSWER',
+      questionId: 11,
+      blankCount: 1,
+      index: 0,
+      value: 'TCP协议',
+    });
+    actor.send({ type: 'SUBMIT' });
+
+    // 本地字面不相等时默认判定为 false
+    expect(
+      isQuestionCorrect(
+        fillQuestions[0],
+        actor.getSnapshot().context.userAnswers,
+        actor.getSnapshot().context.selfEvaluations,
+      ),
+    ).toBe(false);
+
+    // 切到下一题（answering 状态）后，异步 AI 判卷回写第 1 题的判定结果仍可生效
+    actor.send({ type: 'NEXT' });
+    expect(actor.getSnapshot().matches({ active: 'answering' })).toBe(true);
+    actor.send({ type: 'SELF_EVALUATE', questionId: 11, ok: true });
+
+    expect(
+      isQuestionCorrect(
+        fillQuestions[0],
+        actor.getSnapshot().context.userAnswers,
+        actor.getSnapshot().context.selfEvaluations,
+      ),
+    ).toBe(true);
+  });
 });

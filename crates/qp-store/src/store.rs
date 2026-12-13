@@ -1793,7 +1793,15 @@ impl StatsPort for SqliteStore {
             let day: String = row.get("day");
             let total_count: i64 = row.get::<Option<i64>, _>("total_count").unwrap_or(0);
             let correct_count: i64 = row.get::<Option<i64>, _>("correct_count").unwrap_or(0);
-            daily.entry(day).or_insert((total_count, correct_count));
+            daily
+                .entry(day)
+                .and_modify(|existing| {
+                    // 兼容 v1.9 迁移：若当天 practice_sessions 总题量高于迁移来的 attempts 错题明细，优先保留完整练习统计
+                    if total_count > existing.0 {
+                        *existing = (total_count, correct_count);
+                    }
+                })
+                .or_insert((total_count, correct_count));
         }
 
         Ok(daily

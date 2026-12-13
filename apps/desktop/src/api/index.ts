@@ -7,6 +7,10 @@ import { Channel } from '@tauri-apps/api/core';
 import {
   commands,
   events,
+  type AiChatContextOptions,
+  type AiGradeAnswerInput,
+  type AiGradeAnswerResult,
+  type AiImageInput,
   type CreateQuestionInput as BindingCreateQuestionInput,
   type DbChangedBatch,
   type Value as JsonValue,
@@ -56,27 +60,39 @@ import type {
   PracticeRecordInput,
   PracticeStats,
   Prompt,
+  PublicApiProfile,
   QueryOptions,
   Question,
   QuestionBank,
   QuestionRevision,
+  SaveApiProfileInput,
   SaveDialogResult,
   SemanticDedupResult,
   SimilarQuestion,
   SnapshotResult,
   SuccessResult,
+  TestApiConfigInput,
   ThemeType,
   TypesetExportOptions,
   TypesetPreview,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateInstallResult,
   WrongBookCount,
   WrongBookItem,
   WrongBookPracticeResult,
 } from './types';
 
 export type {
+  AiChatContextOptions,
   AiChatResult,
+  AiFileAttachment,
+  AiGradeAnswerInput,
+  AiGradeAnswerResult,
+  AiImageInput,
   AiMessage,
   AiParseResult,
+  AiStudyContextSummary,
   ApiConfig,
   ApiConnectionResult,
   AppError,
@@ -116,6 +132,7 @@ export type {
   PracticeRecordInput,
   PracticeStats,
   Prompt,
+  PublicApiProfile,
   QueryOptions,
   Question,
   QuestionBank,
@@ -126,18 +143,23 @@ export type {
   QuestionType,
   ReviewCardState,
   ReviewState,
+  SaveApiProfileInput,
   SaveDialogResult,
   SemanticDedupResult,
   SemanticDuplicateGroup,
   SimilarQuestion,
   SnapshotResult,
   SuccessResult,
+  TestApiConfigInput,
   ThemeType,
   TypesetAnswerMode,
   TypesetExportFormat,
   TypesetExportOptions,
   TypesetPreview,
   TypesetTemplate,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateInstallResult,
   WrongBookCount,
   WrongBookItem,
   WrongBookPracticeResult,
@@ -295,6 +317,10 @@ export const readTextFile = async (filePath: string): Promise<string> => {
   return commands.readTextFile(filePath);
 };
 
+export const readImageDataUrl = async (filePath: string): Promise<string> => {
+  return commands.readImageDataUrl(filePath);
+};
+
 export const importQuestions = async (
   bankId: number,
   questions: CreateQuestionInput[],
@@ -406,8 +432,25 @@ export const setApiConfig = async (
   return commands.settingsSetApiConfig(config);
 };
 
+export const listApiProfiles = async (): Promise<PublicApiProfile[]> => {
+  return commands.settingsListApiProfiles();
+};
+
+export const saveApiProfile = async (input: SaveApiProfileInput): Promise<PublicApiProfile> => {
+  return commands.settingsSaveApiProfile(input);
+};
+
+export const activateApiProfile = async (profileId: string): Promise<ApiConfig> => {
+  const raw = await commands.settingsActivateApiProfile(profileId);
+  return safeValidate(ApiConfigSchema, raw, 'activateApiProfile');
+};
+
+export const deleteApiProfile = async (profileId: string): Promise<PublicApiProfile[]> => {
+  return commands.settingsDeleteApiProfile(profileId);
+};
+
 export const testApiConnection = async (
-  config?: Partial<Pick<ApiConfig, 'apiKey' | 'apiUrl' | 'modelId' | 'provider'>>,
+  config?: TestApiConfigInput,
 ): Promise<ApiConnectionResult> => {
   return (await commands.settingsTestApiConnection(
     config ?? null,
@@ -441,11 +484,30 @@ export const parseQuestionsWithAI = async (content: string): Promise<AiParseResu
   return strictValidate(AiParseResultSchema, raw, 'AI 解析题目');
 };
 
+export const parseQuestionsFromImagesWithAI = async (
+  images: AiImageInput[],
+  extraText?: string | null,
+): Promise<AiParseResult> => {
+  const raw = await commands.aiParseQuestionsFromImages(images, extraText ?? null);
+  return strictValidate(AiParseResultSchema, raw, 'AI 图片 OCR 解析题目');
+};
+
+export const gradeAnswerWithAI = async (
+  input: AiGradeAnswerInput,
+): Promise<AiGradeAnswerResult> => {
+  return commands.aiGradeAnswer(input);
+};
+
 export const chatWithAI = async (
   messages: AiMessage[],
   promptId?: number | null,
+  contextOptions?: AiChatContextOptions | null,
 ): Promise<AiChatResult> => {
-  return (await commands.aiChat(messages, promptId ?? null)) as unknown as AiChatResult;
+  return (await commands.aiChat(
+    messages,
+    promptId ?? null,
+    contextOptions ?? null,
+  )) as unknown as AiChatResult;
 };
 
 // ==================== Prompt API ====================
@@ -684,6 +746,29 @@ export const rotateMcpToken = async (): Promise<McpServerStatus> => {
   return commands.mcpRotateToken();
 };
 
+// ==================== 应用内自动更新 API ====================
+
+export const checkAppUpdate = async (): Promise<UpdateCheckResult> => {
+  return commands.appCheckUpdate();
+};
+
+export const downloadAndInstallAppUpdate = async (
+  assetUrl: string,
+  assetName: string,
+  version: string,
+  onProgress?: (progress: UpdateDownloadProgress) => void,
+): Promise<UpdateInstallResult> => {
+  const channel = new Channel<UpdateDownloadProgress>();
+  channel.onmessage = (progress) => {
+    onProgress?.(progress);
+  };
+  return commands.appDownloadAndInstallUpdate(assetUrl, assetName, version, channel);
+};
+
+export const openAppReleasePage = async (url: string): Promise<void> => {
+  await commands.appOpenReleasePage(url);
+};
+
 // ==================== 默认导出 ====================
 
 export default {
@@ -723,6 +808,7 @@ export default {
   },
   file: {
     readText: readTextFile,
+    readImageDataUrl,
   },
   stats: {
     getDashboard: getDashboardStats,
@@ -743,6 +829,10 @@ export default {
     setLocale,
     getApiConfig,
     setApiConfig,
+    listApiProfiles,
+    saveApiProfile,
+    activateApiProfile,
+    deleteApiProfile,
     testApiConnection,
     getWrongBookThreshold,
     setWrongBookThreshold,
@@ -759,6 +849,8 @@ export default {
   },
   ai: {
     parseQuestions: parseQuestionsWithAI,
+    parseQuestionsFromImages: parseQuestionsFromImagesWithAI,
+    gradeAnswer: gradeAnswerWithAI,
     chat: chatWithAI,
   },
   prompt: {
@@ -820,5 +912,10 @@ export default {
     start: startMcpServer,
     stop: stopMcpServer,
     rotateToken: rotateMcpToken,
+  },
+  updater: {
+    checkUpdate: checkAppUpdate,
+    downloadAndInstall: downloadAndInstallAppUpdate,
+    openReleasePage: openAppReleasePage,
   },
 };

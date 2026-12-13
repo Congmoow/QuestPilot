@@ -8,6 +8,9 @@ use url::Url;
 const MAX_OUTPUT_TOKENS: u64 = 8192;
 const JSON_ERROR_PREVIEW_LENGTH: usize = 500;
 const DEFAULT_MAX_CHARS_PER_CHUNK: usize = 3000;
+const MAX_IMAGES_PER_OCR_CHUNK: usize = 3;
+const MAX_CHAT_FILE_CHARS: usize = 20_000;
+const OCR_TIMEOUT_SECS: u64 = 120;
 
 #[derive(Debug, Clone)]
 pub struct AiConfig {
@@ -18,9 +21,68 @@ pub struct AiConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct AiFileAttachment {
+    pub name: String,
+    pub content: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub size: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct AiMessage {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub images: Option<Vec<AiImageInput>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub files: Option<Vec<AiFileAttachment>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiImageInput {
+    pub mime_type: String,
+    pub data: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiGradeAnswerInput {
+    /// 题型："fill" | "short"
+    pub question_type: String,
+    pub question_content: String,
+    pub reference_answer: String,
+    pub user_answer: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub user_blanks: Option<Vec<String>>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reference_blanks: Option<Vec<String>>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub analysis: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiGradeAnswerResult {
+    pub is_correct: bool,
+    pub score: u8,
+    pub feedback: String,
+    #[serde(default)]
+    pub blank_results: Vec<bool>,
+    #[serde(default)]
+    pub matched_points: Vec<String>,
+    #[serde(default)]
+    pub missing_points: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -37,29 +99,45 @@ pub fn build_chat_request(
     messages: Vec<AiMessage>,
     custom_prompt: Option<String>,
 ) -> Result<AiRequest, String> {
+    build_chat_request_with_context(config, messages, custom_prompt, None)
+}
+
+pub fn build_chat_request_with_context(
+    config: &AiConfig,
+    messages: Vec<AiMessage>,
+    custom_prompt: Option<String>,
+    study_context: Option<&str>,
+) -> Result<AiRequest, String> {
     let model_name = default_model(config.model_id.as_str());
-    let system_prompt = custom_prompt.filter(|value| !value.trim().is_empty()).unwrap_or_else(|| {
-        format!(
-            "你是 {model_name} 大语言模型，是一个智能学习助手，专门帮助用户解答学习相关的问题。\n\n请用简洁清晰的语言回答，必要时可以使用示例来说明。"
-        )
-    });
+    let base_prompt = custom_prompt
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| {
+            format!(
+                "你是 {model_name} 大语言模型，是 QuestPilot 内置的智能学习助手，专门帮助用户结合本地题库与做题情况解答学习问题。\n\n请用简洁清晰的语言回答，必要时结合示例与错题规律给出具体建议。"
+            )
+        });
+    let system_prompt = match study_context.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(ctx) => format!("{base_prompt}\n\n{ctx}"),
+        None => base_prompt,
+    };
 
     let mut final_messages = vec![json!({
         "role": "system",
         "content": system_prompt,
     })];
-    final_messages.extend(messages.into_iter().map(|message| {
-        json!({
+    for message in messages {
+        let content_value = compose_chat_message_content(&message)?;
+        final_messages.push(json!({
             "role": message.role,
-            "content": message.content,
-        })
-    }));
+            "content": content_value,
+        }));
+    }
 
     let body = json!({
         "model": model_name,
         "messages": final_messages,
         "temperature": 0.7,
-        "max_tokens": 2048,
+        "max_tokens": 4096,
     });
 
     build_provider_request(config, body, false)
@@ -91,28 +169,466 @@ pub fn build_parse_request(
     build_provider_request(config, body, true)
 }
 
+pub fn build_ocr_parse_request(
+    config: &AiConfig,
+    images: &[AiImageInput],
+    extra_text: Option<&str>,
+    chunk_hint: Option<&str>,
+) -> Result<AiRequest, String> {
+    if images.is_empty() {
+        return Err("请先上传至少一张题目图片".to_string());
+    }
+
+    let system_prompt = ocr_parse_system_prompt();
+    let hint = chunk_hint
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| format!("（当前分批：{value}）"))
+        .unwrap_or_default();
+    let mut instruction = format!(
+        "请对以下图片进行高精度 OCR 文字与公式识别{hint}，并将识别出的所有题目严格按 JSON 格式输出。"
+    );
+    if let Some(extra) = extra_text.map(str::trim).filter(|s| !s.is_empty()) {
+        instruction.push_str("\n\n用户补充说明或附带文本：\n");
+        instruction.push_str(extra);
+    }
+
+    let mut content_parts = vec![json!({
+        "type": "text",
+        "text": instruction,
+    })];
+
+    for image in images {
+        let (mime, b64) = normalize_image_payload(&image.mime_type, &image.data)?;
+        content_parts.push(json!({
+            "type": "image_url",
+            "image_url": {
+                "url": format!("data:{mime};base64,{b64}")
+            }
+        }));
+    }
+
+    let body = json!({
+        "model": default_model(config.model_id.as_str()),
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": content_parts }
+        ],
+        "temperature": 0.1,
+        "max_tokens": MAX_OUTPUT_TOKENS,
+    });
+
+    build_provider_request(config, body, true)
+}
+
+pub async fn parse_questions_from_images(
+    config: &AiConfig,
+    images: &[AiImageInput],
+    extra_text: Option<&str>,
+) -> Result<Value, String> {
+    if images.is_empty() {
+        return Err("请先上传至少一张题目图片".to_string());
+    }
+
+    let batches: Vec<&[AiImageInput]> = images.chunks(MAX_IMAGES_PER_OCR_CHUNK).collect();
+    let total = batches.len();
+    let mut questions = Vec::new();
+    let mut chunk_errors = Vec::new();
+    let mut success = 0usize;
+
+    for (index, batch) in batches.iter().enumerate() {
+        let hint = if total > 1 {
+            Some(format!(
+                "第 {}/{} 批，共 {} 张图",
+                index + 1,
+                total,
+                batch.len()
+            ))
+        } else {
+            None
+        };
+        let extra = if index == 0 { extra_text } else { None };
+        match build_ocr_parse_request(config, batch, extra, hint.as_deref()) {
+            Ok(request) => match send_request_with_timeout(&request, OCR_TIMEOUT_SECS).await {
+                Ok(result) => {
+                    if let Some(items) = result.get("questions").and_then(Value::as_array) {
+                        questions.extend(items.iter().cloned());
+                    }
+                    success += 1;
+                }
+                Err(error) => {
+                    chunk_errors.push(json!({
+                        "chunkIndex": index,
+                        "message": enrich_vision_error(&error),
+                    }));
+                }
+            },
+            Err(error) => {
+                chunk_errors.push(json!({
+                    "chunkIndex": index,
+                    "message": error,
+                }));
+            }
+        }
+    }
+
+    Ok(normalize_ai_parse_result(json!({
+        "questions": questions,
+        "chunkErrors": chunk_errors,
+        "chunks": {
+            "total": total,
+            "success": success,
+        }
+    })))
+}
+
 pub async fn test_connection(config: &AiConfig) -> Result<Value, String> {
     let body = json!({
         "model": default_model(config.model_id.as_str()),
         "messages": [
             { "role": "user", "content": "你好" }
         ],
-        "max_tokens": 10,
+        "max_tokens": 32,
     });
     let request = build_provider_request(config, body, false)?;
     send_request(&request).await
+}
+
+fn compose_chat_message_content(message: &AiMessage) -> Result<Value, String> {
+    let mut text_parts = Vec::new();
+    let trimmed = message.content.trim();
+    if !trimmed.is_empty() {
+        text_parts.push(trimmed.to_string());
+    }
+
+    if let Some(files) = &message.files {
+        for file in files {
+            let file_name = if file.name.trim().is_empty() {
+                "未命名文件"
+            } else {
+                file.name.trim()
+            };
+            let raw = file.content.trim();
+            let char_count = raw.chars().count();
+            let snippet = if char_count > MAX_CHAT_FILE_CHARS {
+                let prefix: String = raw.chars().take(MAX_CHAT_FILE_CHARS).collect();
+                format!("{prefix}\n…（文件内容较长，已截断至前 {MAX_CHAT_FILE_CHARS} 字符）")
+            } else {
+                raw.to_string()
+            };
+            text_parts.push(format!("【附件文件：{file_name}】\n{snippet}"));
+        }
+    }
+
+    let images = message.images.as_deref().unwrap_or(&[]);
+    let mut combined_text = text_parts.join("\n\n");
+    if combined_text.is_empty() {
+        if !images.is_empty() {
+            combined_text = "请结合我上传的图片内容进行分析与解答。".to_string();
+        } else if message.files.as_ref().is_some_and(|f| !f.is_empty()) {
+            combined_text = "请阅读我上传的文件内容并进行分析与解答。".to_string();
+        }
+    }
+
+    if images.is_empty() {
+        return Ok(Value::String(combined_text));
+    }
+
+    let mut content_parts = vec![json!({
+        "type": "text",
+        "text": combined_text,
+    })];
+    for image in images {
+        let (mime, b64) = normalize_image_payload(&image.mime_type, &image.data)?;
+        content_parts.push(json!({
+            "type": "image_url",
+            "image_url": {
+                "url": format!("data:{mime};base64,{b64}")
+            }
+        }));
+    }
+    Ok(Value::Array(content_parts))
 }
 
 pub async fn chat_with_ai(
     config: &AiConfig,
     messages: Vec<AiMessage>,
     custom_prompt: Option<String>,
+    study_context: Option<&str>,
 ) -> Result<Value, String> {
     if messages.is_empty() {
         return Err("请输入问题".to_string());
     }
-    let request = build_chat_request(config, messages, custom_prompt)?;
-    send_request(&request).await
+    let has_images = messages
+        .iter()
+        .any(|m| m.images.as_ref().is_some_and(|imgs| !imgs.is_empty()));
+    let request = build_chat_request_with_context(config, messages, custom_prompt, study_context)?;
+    if has_images {
+        send_request_with_timeout(&request, OCR_TIMEOUT_SECS)
+            .await
+            .map_err(|err| enrich_vision_error(&err))
+    } else {
+        send_request(&request).await
+    }
+}
+
+pub fn build_grade_answer_request(
+    config: &AiConfig,
+    input: &AiGradeAnswerInput,
+) -> Result<AiRequest, String> {
+    let q_type = input.question_type.trim().to_ascii_lowercase();
+    if q_type != "fill" && q_type != "short" {
+        return Err("AI 判卷仅支持填空题（fill）和简答题（short）".to_string());
+    }
+
+    let user_payload = if q_type == "fill" {
+        let ref_blanks = input
+            .reference_blanks
+            .clone()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                input
+                    .reference_answer
+                    .split('|')
+                    .map(|s| s.trim().to_string())
+                    .collect()
+            });
+        let user_blanks = input
+            .user_blanks
+            .clone()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                input
+                    .user_answer
+                    .split('|')
+                    .map(|s| s.trim().to_string())
+                    .collect()
+            });
+
+        let blank_lines = ref_blanks
+            .iter()
+            .enumerate()
+            .map(|(idx, expected)| {
+                let actual = user_blanks.get(idx).map(String::as_str).unwrap_or("");
+                format!(
+                    "- 第 {} 空：参考答案「{}」｜用户作答「{}」",
+                    idx + 1,
+                    expected,
+                    actual
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let mut text = format!(
+            "题型：填空题（共 {} 空）\n题干：{}\n\n逐空对比：\n{}",
+            ref_blanks.len().max(1),
+            input.question_content.trim(),
+            blank_lines
+        );
+        if let Some(analysis) = input
+            .analysis
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            text.push_str("\n\n题目解析：");
+            text.push_str(analysis);
+        }
+        text
+    } else {
+        let ref_ans = input.reference_answer.trim();
+        let ref_display = if ref_ans.is_empty() {
+            "（题库未提供参考答案，请结合题干与学科知识客观评判）"
+        } else {
+            ref_ans
+        };
+        let mut text = format!(
+            "题型：简答题\n题干：{}\n\n参考答案：{}\n\n用户作答：{}",
+            input.question_content.trim(),
+            ref_display,
+            input.user_answer.trim()
+        );
+        if let Some(analysis) = input
+            .analysis
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            text.push_str("\n\n题目解析：");
+            text.push_str(analysis);
+        }
+        text
+    };
+
+    let body = json!({
+        "model": default_model(config.model_id.as_str()),
+        "messages": [
+            { "role": "system", "content": grade_answer_system_prompt() },
+            { "role": "user", "content": user_payload }
+        ],
+        "temperature": 0.1,
+        "max_tokens": 1024,
+    });
+
+    build_provider_request(config, body, true)
+}
+
+pub fn normalize_grade_answer_result(
+    raw: &Value,
+    question_type: &str,
+    expected_blank_count: usize,
+) -> AiGradeAnswerResult {
+    let q_type = question_type.trim().to_ascii_lowercase();
+    let mut blank_results = raw
+        .get("blankResults")
+        .or_else(|| raw.get("blank_results"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|v| {
+                    v.as_bool().unwrap_or_else(|| {
+                        v.as_str()
+                            .map(|s| {
+                                matches!(
+                                    s.trim().to_ascii_lowercase().as_str(),
+                                    "true" | "1" | "对" | "正确"
+                                )
+                            })
+                            .unwrap_or(false)
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let raw_score = raw
+        .get("score")
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_f64().map(|f| f.round().clamp(0.0, 100.0) as u64))
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        })
+        .map(|n| n.min(100) as u8);
+
+    let raw_is_correct = raw
+        .get("isCorrect")
+        .or_else(|| raw.get("is_correct"))
+        .or_else(|| raw.get("correct"))
+        .and_then(|v| {
+            v.as_bool().or_else(|| {
+                v.as_str().map(|s| {
+                    matches!(
+                        s.trim().to_ascii_lowercase().as_str(),
+                        "true" | "yes" | "1" | "正确" | "对"
+                    )
+                })
+            })
+        });
+
+    let (is_correct, score) = if q_type == "fill" && expected_blank_count > 0 {
+        if blank_results.is_empty() {
+            let fallback_ok = raw_is_correct.unwrap_or_else(|| raw_score.unwrap_or(0) >= 60);
+            blank_results = vec![fallback_ok; expected_blank_count];
+        } else {
+            blank_results.truncate(expected_blank_count);
+            while blank_results.len() < expected_blank_count {
+                blank_results.push(false);
+            }
+        }
+        let correct_blanks = blank_results.iter().filter(|ok| **ok).count();
+        let all_ok = correct_blanks == expected_blank_count;
+        let computed_score = ((correct_blanks * 100) / expected_blank_count) as u8;
+        (all_ok, raw_score.unwrap_or(computed_score))
+    } else {
+        blank_results.clear();
+        let final_score = raw_score.unwrap_or_else(|| {
+            if raw_is_correct.unwrap_or(false) {
+                100
+            } else {
+                0
+            }
+        });
+        let final_ok = raw_is_correct.unwrap_or(final_score >= 60);
+        (final_ok, final_score)
+    };
+
+    let feedback = raw
+        .get("feedback")
+        .or_else(|| raw.get("reason"))
+        .or_else(|| raw.get("comment"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if is_correct {
+                "语义与参考答案核心要点一致，判定为正确。".to_string()
+            } else {
+                "作答与参考答案存在偏差或遗漏核心要点，建议对照参考答案巩固。".to_string()
+            }
+        });
+
+    let extract_points = |primary: &str, secondary: &str| -> Vec<String> {
+        raw.get(primary)
+            .or_else(|| raw.get(secondary))
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    AiGradeAnswerResult {
+        is_correct,
+        score,
+        feedback,
+        blank_results,
+        matched_points: extract_points("matchedPoints", "matched_points"),
+        missing_points: extract_points("missingPoints", "missing_points"),
+    }
+}
+
+pub async fn grade_answer_with_ai(
+    config: &AiConfig,
+    input: &AiGradeAnswerInput,
+) -> Result<AiGradeAnswerResult, String> {
+    let q_type = input.question_type.trim().to_ascii_lowercase();
+    if q_type == "short" && input.user_answer.trim().is_empty() {
+        return Ok(AiGradeAnswerResult {
+            is_correct: false,
+            score: 0,
+            feedback: "未填写作答内容，建议先尝试梳理要点再对照参考答案。".to_string(),
+            blank_results: Vec::new(),
+            matched_points: Vec::new(),
+            missing_points: Vec::new(),
+        });
+    }
+
+    let expected_blank_count = if q_type == "fill" {
+        input
+            .reference_blanks
+            .as_ref()
+            .filter(|v| !v.is_empty())
+            .map(Vec::len)
+            .unwrap_or_else(|| input.reference_answer.split('|').count().max(1))
+    } else {
+        0
+    };
+
+    let request = build_grade_answer_request(config, input)?;
+    let raw = send_request(&request).await?;
+    Ok(normalize_grade_answer_result(
+        &raw,
+        q_type.as_str(),
+        expected_blank_count,
+    ))
 }
 
 pub async fn parse_questions_with_ai(config: &AiConfig, content: &str) -> Result<Value, String> {
@@ -301,7 +817,7 @@ fn build_provider_request(
     let provider = detect_provider(config.api_url.as_str()).to_string();
     let (url, final_body, auth_header, auth_value) = match provider.as_str() {
         "anthropic" => (
-            join_url(config.api_url.as_str(), "/v1/messages")?,
+            anthropic_messages_url(config.api_url.as_str())?,
             format_anthropic_body(body),
             "x-api-key".to_string(),
             config.api_key.clone(),
@@ -343,47 +859,112 @@ fn build_provider_request(
     })
 }
 
-async fn send_request(request: &AiRequest) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))?;
-    let mut builder = client.post(request.url.as_str()).json(&request.body);
+pub fn build_reqwest_headers(
+    headers: &BTreeMap<String, String>,
+) -> Result<reqwest::header::HeaderMap, String> {
+    use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 
-    for (key, value) in &request.headers {
-        builder = builder.header(key.as_str(), value.as_str());
+    let mut map = HeaderMap::new();
+    map.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
+    for (key, value) in headers {
+        let name = HeaderName::from_bytes(key.trim().as_bytes())
+            .map_err(|error| format!("无效的请求头名称 {key}: {error}"))?;
+        let val = HeaderValue::from_str(value.trim())
+            .map_err(|error| format!("无效的请求头值 ({key}): {error}"))?;
+        // 使用 insert 而非 append，确保 Content-Type 等请求头严格只出现一次，
+        // 避免 Axum / DeepSeek / 严格网关因重复 Content-Type 报 415 拒绝请求。
+        map.insert(name, val);
     }
 
-    let response = builder
+    Ok(map)
+}
+
+async fn send_request(request: &AiRequest) -> Result<Value, String> {
+    send_request_with_timeout(request, 60).await
+}
+
+async fn send_request_with_timeout(
+    request: &AiRequest,
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))?;
+    let payload_bytes = serde_json::to_vec(&request.body)
+        .map_err(|error| format!("序列化 AI 请求体失败: {error}"))?;
+    let headers = build_reqwest_headers(&request.headers)?;
+
+    let response = client
+        .post(request.url.as_str())
+        .headers(headers)
+        .body(payload_bytes)
         .send()
         .await
         .map_err(|error| format!("网络请求失败: {error}"))?;
     let status = response.status();
-    let data = response
-        .json::<Value>()
+    let raw_text = response
+        .text()
         .await
-        .map_err(|error| format!("解析响应失败: {error}"))?;
+        .map_err(|error| format!("读取响应内容失败: {error}"))?;
+    let parsed_json = serde_json::from_str::<Value>(&raw_text);
 
     if !status.is_success() {
-        if let Some(message) = data
-            .get("error")
-            .and_then(|error| error.get("message"))
-            .and_then(Value::as_str)
+        if let Ok(data) = &parsed_json
+            && let Some(message) = data
+                .get("error")
+                .and_then(|error| {
+                    error
+                        .get("message")
+                        .or_else(|| error.as_str().map(|_| error))
+                })
+                .and_then(Value::as_str)
+                .or_else(|| data.get("message").and_then(Value::as_str))
         {
             return Err(message.to_string());
+        }
+        let snippet = raw_text.trim();
+        if !snippet.is_empty() {
+            let preview: String = snippet.chars().take(240).collect();
+            return Err(format!("API 请求失败（状态码 {status}）：{preview}"));
         }
         return Err(format!("API 请求失败，状态码：{status}"));
     }
 
+    let data = parsed_json.map_err(|error| format!("解析响应失败: {error}"))?;
     parse_api_response(data, request.provider.as_str(), request.expect_json)
+}
+
+fn ends_with_api_version_segment(trimmed: &str) -> bool {
+    let Some(last) = trimmed.rsplit('/').next() else {
+        return false;
+    };
+    let mut chars = last.chars();
+    matches!(chars.next(), Some('v' | 'V'))
+        && chars.clone().next().is_some()
+        && chars.all(|ch| ch.is_ascii_digit())
 }
 
 fn openai_chat_url(base_url: &str) -> Result<String, String> {
     let trimmed = base_url.trim().trim_end_matches('/');
-    if trimmed.contains("/v1/chat/completions") {
+    if trimmed.ends_with("/chat/completions") {
         validate_url(trimmed)
+    } else if ends_with_api_version_segment(trimmed) {
+        join_url(trimmed, "/chat/completions")
     } else {
         join_url(trimmed, "/v1/chat/completions")
+    }
+}
+
+fn anthropic_messages_url(base_url: &str) -> Result<String, String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.ends_with("/messages") {
+        validate_url(trimmed)
+    } else if ends_with_api_version_segment(trimmed) {
+        join_url(trimmed, "/messages")
+    } else {
+        join_url(trimmed, "/v1/messages")
     }
 }
 
@@ -419,9 +1000,10 @@ fn format_anthropic_body(body: Value) -> Value {
             } else {
                 "user"
             };
+            let content = convert_content_for_anthropic(message.get("content"));
             json!({
                 "role": role,
-                "content": message.get("content").and_then(Value::as_str).unwrap_or_default(),
+                "content": content,
             })
         })
         .collect::<Vec<_>>();
@@ -454,11 +1036,10 @@ fn format_gemini_body(body: Value) -> Value {
             } else {
                 "user"
             };
+            let parts = convert_content_for_gemini(message.get("content"));
             json!({
                 "role": role,
-                "parts": [
-                    { "text": message.get("content").and_then(Value::as_str).unwrap_or_default() }
-                ],
+                "parts": parts,
             })
         })
         .collect::<Vec<_>>();
@@ -477,6 +1058,114 @@ fn format_gemini_body(body: Value) -> Value {
     }
 
     result
+}
+
+fn parse_data_url(url: &str) -> Option<(String, String)> {
+    let rest = url.strip_prefix("data:")?;
+    let (meta, b64) = rest.split_once(";base64,")?;
+    let mime = meta.trim();
+    let data = b64.trim();
+    if mime.is_empty() || data.is_empty() {
+        return None;
+    }
+    Some((mime.to_string(), data.to_string()))
+}
+
+fn normalize_image_payload(mime_type: &str, raw_data: &str) -> Result<(String, String), String> {
+    let trimmed = raw_data.trim();
+    if let Some((parsed_mime, b64)) = parse_data_url(trimmed) {
+        return Ok((parsed_mime, b64));
+    }
+    if trimmed.is_empty() {
+        return Err("图片数据为空".to_string());
+    }
+    let clean_mime = mime_type.trim();
+    let final_mime = if clean_mime.starts_with("image/") {
+        clean_mime.to_string()
+    } else {
+        "image/png".to_string()
+    };
+    Ok((final_mime, trimmed.to_string()))
+}
+
+fn convert_content_for_anthropic(content: Option<&Value>) -> Value {
+    if let Some(parts) = content.and_then(Value::as_array) {
+        let mapped: Vec<Value> = parts
+            .iter()
+            .filter_map(|part| {
+                let kind = part.get("type").and_then(Value::as_str).unwrap_or_default();
+                if kind == "text" {
+                    let text = part.get("text").and_then(Value::as_str).unwrap_or_default();
+                    return Some(json!({ "type": "text", "text": text }));
+                }
+                if kind == "image_url" {
+                    let url = part
+                        .get("image_url")
+                        .and_then(|v| v.get("url"))
+                        .and_then(Value::as_str)?;
+                    let (mime, b64) = parse_data_url(url)?;
+                    return Some(json!({
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": mime,
+                            "data": b64,
+                        }
+                    }));
+                }
+                None
+            })
+            .collect();
+        return Value::Array(mapped);
+    }
+    json!(content.and_then(Value::as_str).unwrap_or_default())
+}
+
+fn convert_content_for_gemini(content: Option<&Value>) -> Vec<Value> {
+    if let Some(parts) = content.and_then(Value::as_array) {
+        return parts
+            .iter()
+            .filter_map(|part| {
+                let kind = part.get("type").and_then(Value::as_str).unwrap_or_default();
+                if kind == "text" {
+                    let text = part.get("text").and_then(Value::as_str).unwrap_or_default();
+                    return Some(json!({ "text": text }));
+                }
+                if kind == "image_url" {
+                    let url = part
+                        .get("image_url")
+                        .and_then(|v| v.get("url"))
+                        .and_then(Value::as_str)?;
+                    let (mime, b64) = parse_data_url(url)?;
+                    return Some(json!({
+                        "inline_data": {
+                            "mime_type": mime,
+                            "data": b64,
+                        }
+                    }));
+                }
+                None
+            })
+            .collect();
+    }
+    vec![json!({
+        "text": content.and_then(Value::as_str).unwrap_or_default()
+    })]
+}
+
+fn enrich_vision_error(raw: &str) -> String {
+    let lower = raw.to_lowercase();
+    if lower.contains("image")
+        || lower.contains("vision")
+        || lower.contains("multimodal")
+        || lower.contains("unsupported")
+    {
+        format!(
+            "{raw}\n提示：请确认当前配置的模型支持图片视觉识别（如 GPT-4o、Claude 3.5/4、Gemini 2.0/2.5 或 Qwen-VL / GLM-4V）。"
+        )
+    } else {
+        raw.to_string()
+    }
 }
 
 fn extract_response_content(response: &Value, provider: &str) -> Result<String, String> {
@@ -506,8 +1195,14 @@ fn extract_response_content(response: &Value, provider: &str) -> Result<String, 
             .and_then(Value::as_array)
             .and_then(|items| items.first())
             .and_then(|item| item.get("message"))
-            .and_then(|message| message.get("content"))
-            .and_then(Value::as_str)
+            .and_then(|message| {
+                message
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| message.get("reasoning_content").and_then(Value::as_str))
+                    .or_else(|| message.get("content").and_then(Value::as_str))
+            })
             .map(str::to_string)
             .ok_or_else(|| "API 返回格式异常".to_string()),
     }
@@ -976,4 +1671,42 @@ fn parse_system_prompt() -> &'static str {
 2. 判断题、填空题、简答题不需要 options
 3. 不确定题型时优先保留题干并按 short 输出，answer 可为空字符串
 4. 只输出 JSON，不要有任何解释文字"#
+}
+
+fn ocr_parse_system_prompt() -> String {
+    format!(
+        "{}\n\n图片 OCR 专项识别要求：\n\
+        1. 逐字精准 OCR 识别图片中的印刷体与清晰手写体题目、选项、答案与解析，保留原始题干语义。\n\
+        2. 数学公式、分式、根号、上下标、矩阵与希腊字母统一转为标准 LaTeX 语法（行内用 $...$，独立公式用 $$...$$）。\n\
+        3. 自动忽略试卷页眉页脚、水印、边角遮挡与无关草稿涂鸦；若图片中已标出标准答案或红笔批改答案则准确提取，未标明答案时可结合学科知识给出准确参考答案并在解析中说明。\n\
+        4. 多张图片按顺序提取全部题目并合并到同一个 questions 数组中。",
+        parse_system_prompt()
+    )
+}
+
+fn grade_answer_system_prompt() -> &'static str {
+    r#"你是 QuestPilot 的专业智能阅卷老师，负责对「填空题」和「简答题」进行公平、客观的语义判卷。
+
+核心判分原则：
+1. 按语义与核心知识点判分，严禁因为无关格式判错：
+   - 忽略多余空格、换行、全角/半角差异、中英文标点差异、英文字母大小写差异（区分大小写的特定专有代码标识符除外）。
+   - 认可常见同义表达、中英文全称与标准缩写等价（如 TCP 与 传输控制协议、FIFO 与 先进先出、二分查找 与 折半查找）、合理语序调整以及等价数学/数值写法（如 0.5 与 1/2）。
+2. 填空题（fill）：
+   - 逐空判断用户作答是否与参考答案语义等价，返回与总空数严格等长的 blankResults 布尔数组。
+   - 只有所有空都语义正确时 isCorrect 才为 true；score 按正确空数比例计算（0-100）。
+   - 若用户该空留空、答非所问或概念相反，该空必须判 false。
+3. 简答题（short）：
+   - 结合题干、参考答案与解析提炼核心得分要点；只要用户抓住了主要结论与关键要点（即便措辞精简或表述方式不同），应给予合理高分，score >= 60 且无原则性概念错误时 isCorrect 为 true。
+   - 若遗漏核心要点、结论错误或答非所问，isCorrect 为 false，并在 missingPoints 中简明列出缺失要点，matchedPoints 列出答对要点（每条不超过 24 字，最多各 4 条）。
+4. 点评 feedback 用 1-2 句简洁、鼓励且直击要害的中文说明判定理由。
+
+请严格只输出以下 JSON 对象，不要输出任何额外说明或 Markdown 以外的文字：
+{
+  "isCorrect": true,
+  "score": 95,
+  "feedback": "核心概念准确，仅标点/措辞与参考答案略有差异，判定为正确。",
+  "blankResults": [],
+  "matchedPoints": ["要点1"],
+  "missingPoints": []
+}"#
 }

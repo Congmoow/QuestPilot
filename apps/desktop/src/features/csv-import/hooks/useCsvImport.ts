@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   downloadCsvTemplate,
+  getFileIcon,
   getQuestionBankById,
   importQuestions,
   parseCsvFile,
@@ -27,6 +28,7 @@ export const useCsvImport = () => {
   const selectedBankId = manualBankId ?? bankIdFromUrl ?? (banks.length === 1 ? banks[0].id : null);
   const setSelectedBankId = (id: number | null) => setManualBankId(id);
   const [file, setFile] = useState<{ name: string; path: string } | null>(null);
+  const [fileIconState, setFileIconState] = useState<{ key: string; url: string } | null>(null);
   const [filePath, setFilePath] = useState<string | null>(null);
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>('idle');
   const [parseResult, setParseResult] = useState<ParseResult | null>(null);
@@ -213,6 +215,29 @@ export const useCsvImport = () => {
     }
   };
 
+  const fileIconKey = file ? file.path || file.name : null;
+
+  useEffect(() => {
+    if (!fileIconKey) return;
+    let active = true;
+    void getFileIcon(fileIconKey)
+      .then((b64) => {
+        if (active && b64) {
+          setFileIconState({ key: fileIconKey, url: `data:image/png;base64,${b64}` });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setFileIconState((prev) => (prev?.key === fileIconKey ? null : prev));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [fileIconKey]);
+
+  const fileIconUrl = fileIconKey && fileIconState?.key === fileIconKey ? fileIconState.url : null;
+
   const handleReset = () => {
     setFile(null);
     setFilePath(null);
@@ -235,6 +260,7 @@ export const useCsvImport = () => {
     setSelectedBankId,
     bank,
     file,
+    fileIconUrl,
     draggingCsv,
     uploadStatus,
     parseResult,

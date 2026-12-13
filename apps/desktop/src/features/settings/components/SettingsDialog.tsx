@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Server, X } from 'lucide-react';
 import {
@@ -29,6 +30,7 @@ type SettingsDialogProps = {
 
 const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialogProps) => {
   const { t } = useLocale();
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const navItems: Array<{
     id: SettingsTabId;
@@ -81,7 +83,13 @@ const SettingsDialog = ({ open, activeTab, onTabChange, onClose }: SettingsDialo
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
+          ref={contentRef}
+          tabIndex={-1}
           aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            contentRef.current?.focus({ preventScroll: true });
+          }}
           className={cn(
             'fixed left-1/2 top-1/2 z-40 flex h-[min(86vh,680px)] w-[min(92vw,860px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-popover outline-none dark:border-[#292929] dark:bg-[#161616] sm:flex-row',
             'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',

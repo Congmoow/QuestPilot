@@ -69,6 +69,9 @@ export function isQuestionCorrect(
     return JSON.stringify(correctArr) === JSON.stringify(userArr);
   }
   if (question.type === 'fill') {
+    if (selfEvaluations[question.id] !== undefined) {
+      return selfEvaluations[question.id];
+    }
     return isFillAnswerCorrect(question, userAnswer);
   }
   return userAnswer === question.answer;
@@ -257,6 +260,10 @@ export const quizSessionMachine = setup({
     active: {
       initial: 'answering',
       on: {
+        SELF_EVALUATE: {
+          guard: ({ context, event }) => Boolean(context.submittedMap[event.questionId]),
+          actions: 'recordSelfEvaluation',
+        },
         BEGIN_FINISH: { target: 'submitting' },
         RESTART: { target: 'idle', actions: 'resetSession' },
       },
@@ -301,7 +308,6 @@ export const quizSessionMachine = setup({
         },
         revealed: {
           on: {
-            SELF_EVALUATE: { actions: 'recordSelfEvaluation' },
             PREV: [
               {
                 guard: ({ context }) =>

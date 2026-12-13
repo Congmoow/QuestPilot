@@ -40,11 +40,17 @@ export const commands = {
 	settingsSetLocale: (locale: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_locale", { locale }, options),
 	settingsGetApiConfig: (options?: InvokeOptions) => __TAURI_INVOKE<PublicApiConfig>("settings_get_api_config", undefined, options),
 	settingsSetApiConfig: (config: ApiConfig, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("settings_set_api_config", { config }, options),
+	settingsListApiProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<PublicApiProfile[]>("settings_list_api_profiles", undefined, options),
+	settingsSaveApiProfile: (input: SaveApiProfileInput, options?: InvokeOptions) => __TAURI_INVOKE<PublicApiProfile>("settings_save_api_profile", { input }, options),
+	settingsActivateApiProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PublicApiConfig>("settings_activate_api_profile", { profileId }, options),
+	settingsDeleteApiProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PublicApiProfile[]>("settings_delete_api_profile", { profileId }, options),
 	settingsTestApiConnection: (config: TestApiConfigInput | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("settings_test_api_connection", { config }, options),
 	migrationGetLegacyStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LegacyDatabaseStatus>("migration_get_legacy_status", undefined, options),
 	migrationBackupAndReplaceFromLegacy: (legacyPath: string, confirmation: string, options?: InvokeOptions) => __TAURI_INVOKE<LegacyDatabaseReplaceResult>("migration_backup_and_replace_from_legacy", { legacyPath, confirmation }, options),
 	aiParseQuestions: (content: string, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_parse_questions", { content }, options),
-	aiChat: (messages: AiMessage[], promptId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_chat", { messages, promptId }, options),
+	aiParseQuestionsFromImages: (images: AiImageInput[], extraText: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_parse_questions_from_images", { images, extraText }, options),
+	aiGradeAnswer: (input: AiGradeAnswerInput, options?: InvokeOptions) => __TAURI_INVOKE<AiGradeAnswerResult>("ai_grade_answer", { input }, options),
+	aiChat: (messages: AiMessage[], promptId: number | null, contextOptions: AiChatContextOptions | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_chat", { messages, promptId, contextOptions }, options),
 	aiImportQuestionsDirect: (content: string, bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<AiImportResult>("ai_import_questions_direct", { content, bankId }, options),
 	settingsGetWrongBookThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("settings_get_wrong_book_threshold", undefined, options),
 	settingsSetWrongBookThreshold: (threshold: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_wrong_book_threshold", { threshold }, options),
@@ -78,6 +84,7 @@ export const commands = {
 	tomlSelectFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("toml_select_file", undefined, options),
 	tomlParseFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<TomlParseResult>("toml_parse_file", { filePath }, options),
 	readTextFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_text_file", { filePath }, options),
+	readImageDataUrl: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_image_data_url", { filePath }, options),
 	getFileIcon: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("get_file_icon", { filePath }, options),
 	reviewGetDueQueue: (bankId: number | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<DueReviewItem[]>("review_get_due_queue", { bankId, limit }, options),
 	reviewSubmitRating: (questionId: number, rating: FsrsRating, options?: InvokeOptions) => __TAURI_INVOKE<FsrsReviewOutcome>("review_submit_rating", { questionId, rating }, options),
@@ -101,6 +108,9 @@ export const commands = {
 	mcpStart: (port: number | null, options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_start", { port }, options),
 	mcpStop: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_stop", undefined, options),
 	mcpRotateToken: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_rotate_token", undefined, options),
+	appCheckUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheckResult>("app_check_update", undefined, options),
+	appDownloadAndInstallUpdate: (assetUrl: string, assetName: string, version: string, onProgress: Channel<UpdateDownloadProgress>, options?: InvokeOptions) => __TAURI_INVOKE<UpdateInstallResult>("app_download_and_install_update", { assetUrl, assetName, version, onProgress }, options),
+	appOpenReleasePage: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_release_page", { url }, options),
 };
 
 /** Events */
@@ -109,6 +119,48 @@ export const events = {
 };
 
 /* Types */
+/**  AI 问答的本地学习上下文注入选项。 */
+export type AiChatContextOptions = {
+	/**  是否自动注入题库概况、做题情况与错题信息（默认开启）。 */
+	enabled?: boolean,
+	/**  可选：仅聚焦指定题库 ID（None 表示全系统范围）。 */
+	bankId?: number | null,
+	/**  是否根据最新提问执行本地语义/全文检索，注入最相关的系统原题（默认开启）。 */
+	includeMatchedQuestions?: boolean,
+};
+
+export type AiFileAttachment = {
+	name: string,
+	content: string,
+	size?: number | null,
+};
+
+export type AiGradeAnswerInput = {
+	/**  题型："fill" | "short" */
+	questionType: string,
+	questionContent: string,
+	referenceAnswer: string,
+	userAnswer: string,
+	userBlanks?: string[] | null,
+	referenceBlanks?: string[] | null,
+	analysis?: string | null,
+};
+
+export type AiGradeAnswerResult = {
+	isCorrect: boolean,
+	score: number,
+	feedback: string,
+	blankResults?: boolean[],
+	matchedPoints?: string[],
+	missingPoints?: string[],
+};
+
+export type AiImageInput = {
+	mimeType: string,
+	data: string,
+	name?: string | null,
+};
+
 export type AiImportResult = {
 	import: ImportResult,
 	chunkErrors: Value[],
@@ -118,6 +170,8 @@ export type AiImportResult = {
 export type AiMessage = {
 	role: string,
 	content: string,
+	images?: AiImageInput[] | null,
+	files?: AiFileAttachment[] | null,
 };
 
 export type ApiConfig = {
@@ -411,6 +465,18 @@ export type PublicApiConfig = {
 	provider: string,
 };
 
+export type PublicApiProfile = {
+	id: string,
+	name: string,
+	provider: string,
+	apiUrl: string,
+	modelId: string,
+	apiKeyPreview: string,
+	hasApiKey: boolean,
+	isActive: boolean,
+	updatedAt: string,
+};
+
 /**  兼容 v1.9 前端的题目 DTO（M2 过渡层由 `QuestionRecord` 投影生成，M3/M4 逐步切换到强类型 `QuestionRecord`）。 */
 export type Question = {
 	id: number,
@@ -477,6 +543,17 @@ export type ReviewState = {
 	lastReviewAt: string | null,
 };
 
+export type SaveApiProfileInput = {
+	id?: string | null,
+	name: string,
+	provider: string,
+	apiUrl: string,
+	modelId: string,
+	apiKey?: string,
+	copyKeyFromProfileId?: string | null,
+	activate?: boolean | null,
+};
+
 export type SemanticDedupResult = {
 	groups: SemanticDuplicateGroup[],
 	totalDuplicateCount: number,
@@ -512,6 +589,7 @@ export type TestApiConfigInput = {
 	apiUrl?: string,
 	modelId?: string,
 	provider?: string,
+	profileId?: string | null,
 };
 
 export type TomlParseError = {
@@ -553,6 +631,36 @@ export type TypesetPreview = {
 };
 
 export type TypesetTemplate = "a4Standard" | "b4TwoColumn" | "wrongBookSheet";
+
+export type UpdateCheckResult = {
+	hasUpdate: boolean,
+	currentVersion: string,
+	latestVersion: string,
+	releaseName: string,
+	releaseNotes: string,
+	publishedAt: string | null,
+	htmlUrl: string,
+	assetName: string | null,
+	assetUrl: string | null,
+	assetSize: number | null,
+	canDirectInstall: boolean,
+};
+
+export type UpdateDownloadProgress = {
+	/**  "downloading" | "launching" | "completed" */
+	stage: string,
+	downloadedBytes: number,
+	totalBytes: number | null,
+	percent: number | null,
+	message: string,
+};
+
+export type UpdateInstallResult = {
+	launched: boolean,
+	willExit: boolean,
+	installerPath: string,
+	message: string,
+};
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 

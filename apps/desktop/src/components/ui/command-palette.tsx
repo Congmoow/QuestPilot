@@ -6,6 +6,7 @@ import { Search } from 'lucide-react';
 import {
   DuotoneBookBookmark,
   DuotoneChatsCircle,
+  DuotoneClockCounterClockwise,
   DuotoneFiles,
   DuotoneNotebook,
   DuotonePlayCircle,
@@ -27,8 +28,8 @@ const getNavItems = (t: ReturnType<typeof useLocale>['t']) => [
   {
     path: '/dashboard' as const,
     label: t(m.nav_dashboard),
-    description: '查看统计数据与操作日志',
-    keywords: 'dashboard home 首页 看板 统计',
+    description: '查看多维学习数据与可视化图表',
+    keywords: 'dashboard home 首页 看板 统计 图表',
     icon: DuotoneSquaresFour,
   },
   {
@@ -79,6 +80,13 @@ const getNavItems = (t: ReturnType<typeof useLocale>['t']) => [
     description: '与 AI 进行题目问答',
     keywords: 'ai chat AI问答 问答 对话 助手',
     icon: DuotoneChatsCircle,
+  },
+  {
+    path: '/activity-logs' as const,
+    label: t(m.nav_activity_logs),
+    description: '查看操作历史、练习动态与变更时间线',
+    keywords: 'logs activity history 操作日志 日志 动态 历史',
+    icon: DuotoneClockCounterClockwise,
   },
   {
     path: '/settings' as const,

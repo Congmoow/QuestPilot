@@ -8,16 +8,37 @@ mod win {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
+    use std::sync::Mutex;
 
     use base64::Engine;
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
         DeleteDC, DeleteObject, HBITMAP, HDC, HGDIOBJ, RGBQUAD, SelectObject,
     };
-    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_FLAGS_AND_ATTRIBUTES};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Shell::{
+        SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, HICON};
     use windows::core::PCWSTR;
+
+    static SHELL_ICON_LOCK: Mutex<()> = Mutex::new(());
+
+    struct ComGuard(bool);
+    impl ComGuard {
+        fn init_sta() -> Self {
+            let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            Self(hr.is_ok())
+        }
+    }
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
 
     struct OwnedIcon(HICON);
     impl Drop for OwnedIcon {
@@ -58,27 +79,58 @@ mod win {
         }
     }
 
-    pub fn extract_icon_base64(file_path: &str) -> Result<String, String> {
+    pub fn extract_icon_base64(
+        file_path: &str,
+        use_file_attributes: bool,
+    ) -> Result<String, String> {
+        let _lock = SHELL_ICON_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _com = ComGuard::init_sta();
+
         let wide: Vec<u16> = OsStr::new(file_path)
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
 
+        let (attrs, flags) = if use_file_attributes {
+            (
+                FILE_ATTRIBUTE_NORMAL,
+                SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES,
+            )
+        } else {
+            (FILE_FLAGS_AND_ATTRIBUTES(0), SHGFI_ICON | SHGFI_LARGEICON)
+        };
+
         let mut shfi = SHFILEINFOW::default();
-        let ret = unsafe {
+        let mut ret = unsafe {
             SHGetFileInfoW(
                 PCWSTR(wide.as_ptr()),
-                FILE_FLAGS_AND_ATTRIBUTES(0),
+                attrs,
                 Some(&mut shfi),
                 std::mem::size_of::<SHFILEINFOW>() as u32,
-                SHGFI_ICON | SHGFI_LARGEICON,
+                flags,
             )
         };
+        if (ret == 0 || shfi.hIcon.is_invalid()) && !use_file_attributes {
+            // 某些 Windows 11 重解析点（如 OneDrive 占位文件）或未初始化 COM 的工作线程上
+            // 直接读取磁盘可能返回 0，降级为按文件扩展名提取系统关联图标
+            shfi = SHFILEINFOW::default();
+            ret = unsafe {
+                SHGetFileInfoW(
+                    PCWSTR(wide.as_ptr()),
+                    FILE_ATTRIBUTE_NORMAL,
+                    Some(&mut shfi),
+                    std::mem::size_of::<SHFILEINFOW>() as u32,
+                    SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES,
+                )
+            };
+        }
         if ret == 0 || shfi.hIcon.is_invalid() {
             return Err("SHGetFileInfoW failed".to_string());
         }
         let icon = OwnedIcon(shfi.hIcon);
-        let size: i32 = 32;
+        let size: i32 = 48;
 
         let dc_raw = unsafe { CreateCompatibleDC(None) };
         if dc_raw.is_invalid() {
@@ -149,14 +201,35 @@ mod win {
         fn extracts_valid_png_base64_for_windows_system_executable() {
             let candidate = r"C:\Windows\System32\notepad.exe";
             if std::path::Path::new(candidate).exists() {
-                let encoded = extract_icon_base64(candidate).expect("提取系统 exe 图标失败");
+                let encoded = extract_icon_base64(candidate, false).expect("提取系统 exe 图标失败");
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(encoded)
                     .expect("图标 base64 解码失败");
                 assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
             }
         }
+
+        #[test]
+        fn extracts_valid_png_base64_by_virtual_filename_extension() {
+            let encoded =
+                extract_icon_base64("sample.json", true).expect("按扩展名提取文件图标失败");
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .expect("图标 base64 解码失败");
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
     }
+}
+
+/// 判断传入值是否为不含目录分隔符的纯文件名（如 `questions.json`），
+/// 用于 `<input type="file">` 仅暴露文件名时通过 `SHGFI_USEFILEATTRIBUTES` 安全提取系统关联图标，绝不接触磁盘。
+fn is_virtual_filename(input: &str) -> bool {
+    let trimmed = input.trim();
+    !trimmed.is_empty()
+        && !trimmed.contains('/')
+        && !trimmed.contains('\\')
+        && !trimmed.contains(':')
+        && !trimmed.contains("..")
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -166,12 +239,20 @@ pub async fn get_file_icon(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<String, AppError> {
-    let authorized_path = state.verify_authorized_path(&file_path)?;
+    let virtual_name = is_virtual_filename(&file_path);
+    let target = if virtual_name {
+        file_path.trim().to_string()
+    } else {
+        state
+            .verify_authorized_path(&file_path)?
+            .to_string_lossy()
+            .to_string()
+    };
+
     #[cfg(target_os = "windows")]
     {
-        let path_str = authorized_path.to_string_lossy().to_string();
         tokio::task::spawn_blocking(move || {
-            win::extract_icon_base64(&path_str)
+            win::extract_icon_base64(&target, virtual_name)
                 .map_err(|e| AppError::config(format!("提取文件图标失败: {e}")))
         })
         .await
@@ -179,7 +260,7 @@ pub async fn get_file_icon(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = authorized_path;
+        let _ = target;
         Err(AppError::config("当前平台不支持提取系统图标"))
     }
 }

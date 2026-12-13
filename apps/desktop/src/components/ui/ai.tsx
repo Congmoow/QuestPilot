@@ -4,6 +4,7 @@ import React, {
   useCallback,
   useState,
   type ChangeEventHandler,
+  type ClipboardEventHandler,
   type ElementType,
   type KeyboardEventHandler,
   type ReactNode,
@@ -14,6 +15,85 @@ import { AiProviderMonochromeIcon, ParseEmptySvg } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { EmptyState, SurfaceCard } from './base';
 
+const FILE_EXT_ACCENT: Record<string, string> = {
+  JSON: '#d97706',
+  TOML: '#2563eb',
+  MD: '#6366f1',
+  TXT: '#525252',
+  CSV: '#16a34a',
+  XLSX: '#16a34a',
+  DOCX: '#2563eb',
+};
+
+/**
+ * 桌面级文件图标：优先渲染操作系统原生 Shell 图标（Windows SHGetFileInfoW），
+ * 在 macOS / Linux / 浏览器或图标加载前平滑降级为带扩展名徽标的折角文档图标。
+ */
+export function DesktopFileIcon({
+  fileName,
+  iconUrl,
+  size = 52,
+  className,
+}: {
+  fileName: string;
+  iconUrl?: string | null;
+  size?: number;
+  className?: string;
+}) {
+  if (iconUrl) {
+    return (
+      <img
+        src={iconUrl}
+        alt=""
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        className={cn('shrink-0 object-contain drop-shadow-xs', className)}
+        draggable={false}
+      />
+    );
+  }
+
+  const rawExt = fileName.includes('.') ? (fileName.split('.').pop() ?? '') : '';
+  const ext = rawExt.toUpperCase().slice(0, 4) || 'FILE';
+  const badgeColor = FILE_EXT_ACCENT[ext] ?? '#525252';
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 56 56"
+      fill="none"
+      aria-hidden="true"
+      className={cn('shrink-0 drop-shadow-xs', className)}
+    >
+      <path
+        d="M12 6.5C12 4.567 13.567 3 15.5 3H34.2C35.128 3 36.018 3.369 36.675 4.025L45.975 13.325C46.631 13.982 47 14.872 47 15.8V49.5C47 51.433 45.433 53 43.5 53H15.5C13.567 53 12 51.433 12 49.5V6.5Z"
+        className="fill-white stroke-gray-300 dark:fill-[#222222] dark:stroke-[#3d3d3d]"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M35 3.5V12.5C35 13.881 36.119 15 37.5 15H46.5"
+        className="fill-gray-100 stroke-gray-300 dark:fill-[#2d2d2d] dark:stroke-[#3d3d3d]"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <rect x="8" y="30" width="32" height="15" rx="4" fill={badgeColor} />
+      <text
+        x="24"
+        y="40.5"
+        textAnchor="middle"
+        fill="#ffffff"
+        fontSize="9.5"
+        fontWeight="700"
+        fontFamily="system-ui, -apple-system, sans-serif"
+      >
+        {ext}
+      </text>
+    </svg>
+  );
+}
+
 export function JsonEditorPanel({
   value,
   onChange,
@@ -23,6 +103,8 @@ export function JsonEditorPanel({
   headerExtra,
   showLineNumbers = false,
   monospace = false,
+  customBody,
+  onPaste,
   className,
 }: {
   value: string;
@@ -33,6 +115,8 @@ export function JsonEditorPanel({
   headerExtra?: ReactNode;
   showLineNumbers?: boolean;
   monospace?: boolean;
+  customBody?: ReactNode;
+  onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
   className?: string;
 }) {
   const lineCount = showLineNumbers
@@ -58,38 +142,45 @@ export function JsonEditorPanel({
         </div>
         {headerExtra}
       </div>
-      <div
-        className={cn(
-          'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#131313] xl:h-[430px]',
-          showLineNumbers ? 'grid-cols-[48px_1fr]' : 'grid-cols-1',
-          monospace || showLineNumbers ? 'font-mono' : 'font-sans',
-        )}
-      >
-        {showLineNumbers && (
-          <div
-            ref={lineNumbersRef}
-            className="select-none overflow-y-hidden border-r border-gray-200/80 bg-gray-50 px-3 py-4 text-right text-xs leading-7 text-gray-400 dark:border-gray-800 dark:bg-[#191919]"
-          >
-            {Array.from({ length: lineCount }).map((_, i) => (
-              <div key={i}>{i + 1}</div>
-            ))}
-            <div className="h-14" />
-          </div>
-        )}
-        <textarea
-          ref={textareaRef}
-          onScroll={showLineNumbers ? handleScroll : undefined}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          spellCheck={false}
-          wrap={showLineNumbers ? 'off' : 'soft'}
+      {customBody ? (
+        <div className="h-[390px] overflow-hidden bg-white dark:bg-[#131313] xl:h-[430px]">
+          {customBody}
+        </div>
+      ) : (
+        <div
           className={cn(
-            'h-full w-full resize-none overflow-auto border-0 bg-transparent px-4 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500',
-            showLineNumbers && 'whitespace-pre',
+            'grid h-[390px] overflow-hidden bg-white text-sm dark:bg-[#131313] xl:h-[430px]',
+            showLineNumbers ? 'grid-cols-[48px_1fr]' : 'grid-cols-1',
+            monospace || showLineNumbers ? 'font-mono' : 'font-sans',
           )}
-        />
-      </div>
+        >
+          {showLineNumbers && (
+            <div
+              ref={lineNumbersRef}
+              className="select-none overflow-y-hidden border-r border-gray-200/80 bg-gray-50 px-3 py-4 text-right text-xs leading-7 text-gray-400 dark:border-gray-800 dark:bg-[#191919]"
+            >
+              {Array.from({ length: lineCount }).map((_, i) => (
+                <div key={i}>{i + 1}</div>
+              ))}
+              <div className="h-14" />
+            </div>
+          )}
+          <textarea
+            ref={textareaRef}
+            onScroll={showLineNumbers ? handleScroll : undefined}
+            value={value}
+            onChange={onChange}
+            onPaste={onPaste}
+            placeholder={placeholder}
+            spellCheck={false}
+            wrap={showLineNumbers ? 'off' : 'soft'}
+            className={cn(
+              'h-full w-full resize-none overflow-auto border-0 bg-transparent px-4 py-4 leading-7 text-gray-800 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500',
+              showLineNumbers && 'whitespace-pre',
+            )}
+          />
+        </div>
+      )}
     </SurfaceCard>
   );
 }
@@ -351,20 +442,26 @@ export function ChatComposer({
   value,
   onChange,
   onKeyDown,
+  onPaste,
   onSend,
   loading,
   disabled,
   inputRef,
   placeholder = '输入你的问题...',
+  attachments,
+  leftActions,
 }: {
   value: string;
   onChange: ChangeEventHandler<HTMLTextAreaElement>;
   onKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
+  onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
   onSend: () => void;
   loading?: boolean;
   disabled?: boolean;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   placeholder?: string;
+  attachments?: ReactNode;
+  leftActions?: ReactNode;
 }) {
   const localRef = useRef<HTMLTextAreaElement>(null);
   const resolvedRef = inputRef || localRef;
@@ -378,17 +475,28 @@ export function ChatComposer({
 
   return (
     <div className="rounded-2xl border border-gray-200/90 bg-white p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.04)] transition-colors focus-within:border-gray-400 dark:border-[#303030] dark:bg-[#1c1c1c] dark:focus-within:border-gray-500">
+      {attachments && (
+        <div className="mb-2.5 border-b border-gray-200/75 pb-2.5 dark:border-[#2a2a2a]">
+          {attachments}
+        </div>
+      )}
       <textarea
         ref={resolvedRef}
         value={value}
         onChange={onChange}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         placeholder={placeholder}
         rows={1}
         className="max-h-40 min-h-[24px] w-full resize-none overflow-y-auto border-0 bg-transparent px-1 py-0.5 text-sm leading-6 text-gray-900 placeholder:text-gray-400 focus:shadow-none focus:outline-none dark:text-gray-100"
       />
-      <div className="mt-2.5 flex items-center justify-between gap-3 px-1">
-        <span className="text-xs text-gray-400">按 Enter 发送，Shift + Enter 换行</span>
+      <div className="mt-2.5 flex items-center justify-between gap-3 px-0.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {leftActions}
+          <span className="hidden text-xs text-gray-400 sm:inline">
+            按 Enter 发送，Shift + Enter 换行
+          </span>
+        </div>
         <button
           type="button"
           onClick={onSend}

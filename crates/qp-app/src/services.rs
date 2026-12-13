@@ -1,4 +1,6 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use qp_domain::{
     ApiConfig, AppError, ChangeEvent, ChatHistory, ChatHistoryInput, CreatePromptInput,
@@ -12,8 +14,12 @@ use qp_domain::{
     validate_bank_name, validate_messages, validate_non_blank, validate_practice_counts,
     validate_theme,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+const SETTINGS_API_PROFILES_KEY: &str = "ai_api_profiles";
+const SETTINGS_ACTIVE_PROFILE_ID_KEY: &str = "ai_active_profile_id";
+static PROFILE_ID_SEQ: AtomicU64 = AtomicU64::new(1);
 
 use crate::ports::{
     BankPort, ChatHistoryPort, DraftPort, KnowledgePort, MaintenancePort, PracticePort, PromptPort,
@@ -30,6 +36,94 @@ pub struct PublicApiConfig {
     pub api_url: String,
     pub model_id: String,
     pub provider: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicApiProfile {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    pub api_url: String,
+    pub model_id: String,
+    pub api_key_preview: String,
+    pub has_api_key: bool,
+    pub is_active: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveApiProfileInput {
+    #[serde(default)]
+    #[specta(optional)]
+    pub id: Option<String>,
+    pub name: String,
+    pub provider: String,
+    pub api_url: String,
+    pub model_id: String,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub copy_key_from_profile_id: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub activate: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredApiProfile {
+    id: String,
+    name: String,
+    provider: String,
+    api_url: String,
+    model_id: String,
+    updated_at: String,
+}
+
+fn profile_secret_account(profile_id: &str) -> String {
+    format!("ai_api_key_profile_{profile_id}")
+}
+
+fn now_unix_millis() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn generate_profile_id() -> String {
+    let seq = PROFILE_ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("profile-{}-{seq}", now_unix_millis())
+}
+
+fn provider_display_name(provider: &str) -> &str {
+    match provider.trim() {
+        "openai" => "OpenAI",
+        "anthropic" => "Claude",
+        "gemini" => "Gemini",
+        "deepseek" => "DeepSeek",
+        "qwen" => "通义千问",
+        "zhipu" => "智谱 GLM",
+        "moonshot" => "Kimi",
+        _ => "自定义",
+    }
+}
+
+fn resolve_profile_name(raw_name: &str, provider: &str, model_id: &str) -> String {
+    let trimmed = raw_name.trim();
+    if !trimmed.is_empty() {
+        return trimmed.chars().take(48).collect();
+    }
+    let label = provider_display_name(provider);
+    let model = model_id.trim();
+    if model.is_empty() {
+        format!("{label} 配置")
+    } else {
+        format!("{label} · {model}")
+    }
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -468,27 +562,353 @@ impl AppServices {
             self.secrets.write_api_key(trimmed_key)?;
             SettingsPort::delete_setting(self.store.as_ref(), "ai_api_key").await?;
         }
-        SettingsPort::set_setting(
-            self.store.as_ref(),
-            "ai_api_url",
-            &default_if_blank(&config.api_url, "https://api.openai.com"),
-        )
-        .await?;
-        SettingsPort::set_setting(
-            self.store.as_ref(),
-            "ai_model_id",
-            &default_if_blank(&config.model_id, "gpt-3.5-turbo"),
-        )
-        .await?;
-        SettingsPort::set_setting(
-            self.store.as_ref(),
-            "ai_provider",
-            &default_if_blank(&config.provider, "custom"),
-        )
-        .await?;
+        let resolved_url = default_if_blank(&config.api_url, "https://api.openai.com");
+        let resolved_model = default_if_blank(&config.model_id, "gpt-3.5-turbo");
+        let resolved_provider = default_if_blank(&config.provider, "custom");
+
+        SettingsPort::set_setting(self.store.as_ref(), "ai_api_url", &resolved_url).await?;
+        SettingsPort::set_setting(self.store.as_ref(), "ai_model_id", &resolved_model).await?;
+        SettingsPort::set_setting(self.store.as_ref(), "ai_provider", &resolved_provider).await?;
+
+        // 若已存在当前启用配置方案，则同步更新该方案（保持旧调用路径与多方案列表一致）
+        if let Some(active_id) =
+            SettingsPort::get_setting(self.store.as_ref(), SETTINGS_ACTIVE_PROFILE_ID_KEY).await?
+        {
+            let mut stored = self.load_raw_profiles().await?;
+            if let Some(item) = stored.iter_mut().find(|p| p.id == active_id) {
+                item.provider = resolved_provider;
+                item.api_url = resolved_url;
+                item.model_id = resolved_model;
+                item.updated_at = now_unix_millis().to_string();
+                if !trimmed_key.is_empty() {
+                    let _ = self
+                        .secrets
+                        .write_named_secret(&profile_secret_account(&active_id), trimmed_key);
+                }
+                self.persist_raw_profiles(&stored).await?;
+            }
+        }
+
         SettingsPort::add_operation_log(self.store.as_ref(), "更改设置", "更新 AI API 配置")
             .await?;
         Ok(())
+    }
+
+    // ==================== 多套 AI API 配置方案 ====================
+
+    async fn load_raw_profiles(&self) -> Result<Vec<StoredApiProfile>, AppError> {
+        let raw = SettingsPort::get_setting(self.store.as_ref(), SETTINGS_API_PROFILES_KEY).await?;
+        let Some(text) = raw.filter(|s| !s.trim().is_empty()) else {
+            return Ok(Vec::new());
+        };
+        Ok(serde_json::from_str::<Vec<StoredApiProfile>>(&text).unwrap_or_default())
+    }
+
+    async fn persist_raw_profiles(&self, profiles: &[StoredApiProfile]) -> Result<(), AppError> {
+        let json = serde_json::to_string(profiles)
+            .map_err(|e| DomainError::Config(format!("序列化 API 配置方案失败: {e}")))?;
+        SettingsPort::set_setting(self.store.as_ref(), SETTINGS_API_PROFILES_KEY, &json).await?;
+        Ok(())
+    }
+
+    async fn ensure_profiles_initialized(
+        &self,
+    ) -> Result<(Vec<StoredApiProfile>, Option<String>), AppError> {
+        let mut profiles = self.load_raw_profiles().await?;
+        let mut active_id =
+            SettingsPort::get_setting(self.store.as_ref(), SETTINGS_ACTIVE_PROFILE_ID_KEY)
+                .await?
+                .filter(|s| !s.trim().is_empty());
+
+        if profiles.is_empty() {
+            // 首次升级：若已有历史 API 配置，自动纳管为首个已保存方案，避免用户重复填写
+            let existing_url = SettingsPort::get_setting(self.store.as_ref(), "ai_api_url").await?;
+            let existing_model =
+                SettingsPort::get_setting(self.store.as_ref(), "ai_model_id").await?;
+            let existing_provider =
+                SettingsPort::get_setting(self.store.as_ref(), "ai_provider").await?;
+            let existing_key = self.get_api_config_internal().await?.api_key;
+            let has_legacy_cfg = existing_url
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+                || !existing_key.trim().is_empty();
+
+            if has_legacy_cfg {
+                let id = "profile-default".to_string();
+                let provider = existing_provider
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "custom".to_string());
+                let api_url = existing_url
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "https://api.openai.com".to_string());
+                let model_id = existing_model
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "gpt-4o-mini".to_string());
+                let name = resolve_profile_name("", &provider, &model_id);
+                if !existing_key.trim().is_empty() {
+                    let _ = self
+                        .secrets
+                        .write_named_secret(&profile_secret_account(&id), existing_key.trim());
+                }
+                profiles.push(StoredApiProfile {
+                    id: id.clone(),
+                    name,
+                    provider,
+                    api_url,
+                    model_id,
+                    updated_at: now_unix_millis().to_string(),
+                });
+                self.persist_raw_profiles(&profiles).await?;
+                SettingsPort::set_setting(self.store.as_ref(), SETTINGS_ACTIVE_PROFILE_ID_KEY, &id)
+                    .await?;
+                active_id = Some(id);
+            }
+        } else if active_id
+            .as_deref()
+            .is_none_or(|id| !profiles.iter().any(|p| p.id == id))
+        {
+            let first_id = profiles[0].id.clone();
+            SettingsPort::set_setting(
+                self.store.as_ref(),
+                SETTINGS_ACTIVE_PROFILE_ID_KEY,
+                &first_id,
+            )
+            .await?;
+            active_id = Some(first_id);
+        }
+
+        Ok((profiles, active_id))
+    }
+
+    fn to_public_profile(
+        &self,
+        profile: &StoredApiProfile,
+        active_id: Option<&str>,
+    ) -> PublicApiProfile {
+        let key = self
+            .secrets
+            .read_named_secret(&profile_secret_account(&profile.id))
+            .unwrap_or_default();
+        let trimmed = key.trim();
+        PublicApiProfile {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+            provider: profile.provider.clone(),
+            api_url: profile.api_url.clone(),
+            model_id: profile.model_id.clone(),
+            api_key_preview: mask_api_key(trimmed),
+            has_api_key: !trimmed.is_empty(),
+            is_active: active_id == Some(profile.id.as_str()),
+            updated_at: profile.updated_at.clone(),
+        }
+    }
+
+    async fn sync_active_profile_to_settings(
+        &self,
+        profile: &StoredApiProfile,
+    ) -> Result<(), AppError> {
+        let profile_key = self
+            .secrets
+            .read_named_secret(&profile_secret_account(&profile.id));
+        match profile_key {
+            Some(key) if !key.trim().is_empty() => {
+                self.secrets.write_api_key(key.trim())?;
+                SettingsPort::delete_setting(self.store.as_ref(), "ai_api_key").await?;
+            }
+            _ => {
+                self.secrets.delete_api_key()?;
+                SettingsPort::delete_setting(self.store.as_ref(), "ai_api_key").await?;
+            }
+        }
+        SettingsPort::set_setting(
+            self.store.as_ref(),
+            SETTINGS_ACTIVE_PROFILE_ID_KEY,
+            &profile.id,
+        )
+        .await?;
+        SettingsPort::set_setting(self.store.as_ref(), "ai_api_url", &profile.api_url).await?;
+        SettingsPort::set_setting(self.store.as_ref(), "ai_model_id", &profile.model_id).await?;
+        SettingsPort::set_setting(self.store.as_ref(), "ai_provider", &profile.provider).await?;
+        Ok(())
+    }
+
+    pub async fn list_api_profiles(&self) -> Result<Vec<PublicApiProfile>, AppError> {
+        let (profiles, active_id) = self.ensure_profiles_initialized().await?;
+        Ok(profiles
+            .iter()
+            .map(|p| self.to_public_profile(p, active_id.as_deref()))
+            .collect())
+    }
+
+    pub fn get_profile_api_key_internal(&self, profile_id: &str) -> Option<String> {
+        let trimmed = profile_id.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        self.secrets
+            .read_named_secret(&profile_secret_account(trimmed))
+    }
+
+    pub async fn save_api_profile(
+        &self,
+        input: SaveApiProfileInput,
+    ) -> Result<PublicApiProfile, AppError> {
+        let (mut profiles, mut active_id) = self.ensure_profiles_initialized().await?;
+        let api_url = validate_non_blank(
+            &input.api_url,
+            ErrorCode::ValidationFailed,
+            "API 地址不能为空",
+        )?;
+        let provider = default_if_blank(&input.provider, "custom");
+        let model_id = default_if_blank(&input.model_id, "gpt-4o-mini");
+        let name = resolve_profile_name(&input.name, &provider, &model_id);
+        let trimmed_key = input.api_key.trim().to_string();
+        let now = now_unix_millis().to_string();
+
+        let requested_id = input
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let (target_id, is_update) = match requested_id {
+            Some(id) if profiles.iter().any(|p| p.id == id) => (id, true),
+            _ => (generate_profile_id(), false),
+        };
+
+        let secret_slot = profile_secret_account(&target_id);
+        if !trimmed_key.is_empty() {
+            self.secrets
+                .write_named_secret(&secret_slot, &trimmed_key)?;
+        } else if !is_update
+            && let Some(src_id) = input
+                .copy_key_from_profile_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            && let Some(copied) = self
+                .secrets
+                .read_named_secret(&profile_secret_account(src_id))
+        {
+            self.secrets.write_named_secret(&secret_slot, &copied)?;
+        }
+
+        let updated_profile = StoredApiProfile {
+            id: target_id.clone(),
+            name: name.clone(),
+            provider,
+            api_url,
+            model_id,
+            updated_at: now,
+        };
+
+        if let Some(existing) = profiles.iter_mut().find(|p| p.id == target_id) {
+            *existing = updated_profile.clone();
+        } else {
+            profiles.push(updated_profile.clone());
+        }
+
+        self.persist_raw_profiles(&profiles).await?;
+
+        let should_activate = input.activate.unwrap_or(true)
+            || active_id.as_deref() == Some(target_id.as_str())
+            || profiles.len() == 1;
+        if should_activate {
+            self.sync_active_profile_to_settings(&updated_profile)
+                .await?;
+            active_id = Some(target_id.clone());
+        }
+
+        SettingsPort::add_operation_log(
+            self.store.as_ref(),
+            "更改设置",
+            &format!(
+                "{} AI API 配置方案：{}",
+                if is_update { "更新" } else { "新建" },
+                name
+            ),
+        )
+        .await?;
+
+        Ok(self.to_public_profile(&updated_profile, active_id.as_deref()))
+    }
+
+    pub async fn activate_api_profile(
+        &self,
+        profile_id: &str,
+    ) -> Result<PublicApiConfig, AppError> {
+        let trimmed_id = validate_non_blank(
+            profile_id,
+            ErrorCode::ValidationFailed,
+            "配置方案 ID 不能为空",
+        )?;
+        let (profiles, _) = self.ensure_profiles_initialized().await?;
+        let Some(target) = profiles.iter().find(|p| p.id == trimmed_id) else {
+            return Err(DomainError::not_found(
+                ErrorCode::NotFound,
+                format!("未找到指定 API 配置方案：{trimmed_id}"),
+            )
+            .into());
+        };
+        self.sync_active_profile_to_settings(target).await?;
+        SettingsPort::add_operation_log(
+            self.store.as_ref(),
+            "更改设置",
+            &format!("切换 AI API 配置方案：{}", target.name),
+        )
+        .await?;
+        self.get_public_api_config().await
+    }
+
+    pub async fn delete_api_profile(
+        &self,
+        profile_id: &str,
+    ) -> Result<Vec<PublicApiProfile>, AppError> {
+        let trimmed_id = validate_non_blank(
+            profile_id,
+            ErrorCode::ValidationFailed,
+            "配置方案 ID 不能为空",
+        )?;
+        let (mut profiles, active_id) = self.ensure_profiles_initialized().await?;
+        let Some(pos) = profiles.iter().position(|p| p.id == trimmed_id) else {
+            return Err(DomainError::not_found(
+                ErrorCode::NotFound,
+                format!("未找到指定 API 配置方案：{trimmed_id}"),
+            )
+            .into());
+        };
+        let removed = profiles.remove(pos);
+        self.secrets
+            .delete_named_secret(&profile_secret_account(&removed.id))?;
+        self.persist_raw_profiles(&profiles).await?;
+
+        let next_active_id = if active_id.as_deref() == Some(removed.id.as_str()) {
+            if let Some(first) = profiles.first() {
+                self.sync_active_profile_to_settings(first).await?;
+                Some(first.id.clone())
+            } else {
+                self.secrets.delete_api_key()?;
+                SettingsPort::delete_setting(self.store.as_ref(), SETTINGS_ACTIVE_PROFILE_ID_KEY)
+                    .await?;
+                SettingsPort::delete_setting(self.store.as_ref(), "ai_api_key").await?;
+                None
+            }
+        } else {
+            active_id
+        };
+
+        SettingsPort::add_operation_log(
+            self.store.as_ref(),
+            "更改设置",
+            &format!("删除 AI API 配置方案：{}", removed.name),
+        )
+        .await?;
+
+        Ok(profiles
+            .iter()
+            .map(|p| self.to_public_profile(p, next_active_id.as_deref()))
+            .collect())
     }
 
     // ==================== 草稿 / Prompt / 聊天记录 / 维护 ====================

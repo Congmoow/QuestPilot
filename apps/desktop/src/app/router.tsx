@@ -24,6 +24,7 @@ const WrongBook = lazy(() => import('../pages/WrongBook'));
 const QuestionPreview = lazy(() => import('../pages/QuestionPreview'));
 const Settings = lazy(() => import('../pages/Settings'));
 const AiChat = lazy(() => import('../pages/AiChat'));
+const ActivityLogs = lazy(() => import('../pages/ActivityLogs'));
 
 export const questionPreviewSearchSchema = z.object({
   bankId: z.coerce.number().int().positive().optional().catch(undefined),
@@ -157,6 +158,12 @@ export const aiChatRoute = createRoute({
   component: withLazyPage(AiChat),
 });
 
+export const activityLogsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/activity-logs',
+  component: withLazyPage(ActivityLogs),
+});
+
 export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -174,6 +181,7 @@ const routeTree = rootRoute.addChildren([
   practiceRoute,
   wrongBookRoute,
   aiChatRoute,
+  activityLogsRoute,
   settingsRoute,
 ]);
 

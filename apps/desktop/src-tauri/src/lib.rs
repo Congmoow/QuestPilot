@@ -7,7 +7,10 @@ pub mod state;
 pub mod toml_tools;
 
 use commands::{
-    ai_cmd::{ai_chat, ai_import_questions_direct, ai_parse_questions},
+    ai_cmd::{
+        ai_chat, ai_grade_answer, ai_import_questions_direct, ai_parse_questions,
+        ai_parse_questions_from_images,
+    },
     csv::{csv_download_template, csv_export, csv_import, csv_parse_file, csv_select_file},
     database_path,
     draft::{draft_clear, draft_load, draft_save},
@@ -38,16 +41,19 @@ use commands::{
     },
     settings::{
         migration_backup_and_replace_from_legacy, migration_get_legacy_status,
-        settings_get_api_config, settings_get_locale, settings_get_theme,
-        settings_get_wrong_book_threshold, settings_set_api_config, settings_set_locale,
-        settings_set_theme, settings_set_wrong_book_threshold, settings_test_api_connection,
+        settings_activate_api_profile, settings_delete_api_profile, settings_get_api_config,
+        settings_get_locale, settings_get_theme, settings_get_wrong_book_threshold,
+        settings_list_api_profiles, settings_save_api_profile, settings_set_api_config,
+        settings_set_locale, settings_set_theme, settings_set_wrong_book_threshold,
+        settings_test_api_connection,
     },
     stats::{
         db_create_snapshot, db_health_status, db_list_changes_since, db_subscribe_changes,
         stats_get_dashboard, stats_get_operation_logs, stats_get_type_distribution,
     },
-    toml::{read_text_file, toml_parse_file, toml_select_file},
+    toml::{read_image_data_url, read_text_file, toml_parse_file, toml_select_file},
     typeset::{typeset_export_bank, typeset_preview_bank},
+    updater::{app_check_update, app_download_and_install_update, app_open_release_page},
     wrong_book::{
         wrong_book_clear, wrong_book_get_counts_by_bank, wrong_book_get_items,
         wrong_book_get_random_questions, wrong_book_remove_item, wrong_book_update_from_practice,
@@ -96,10 +102,16 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             settings_set_locale,
             settings_get_api_config,
             settings_set_api_config,
+            settings_list_api_profiles,
+            settings_save_api_profile,
+            settings_activate_api_profile,
+            settings_delete_api_profile,
             settings_test_api_connection,
             migration_get_legacy_status,
             migration_backup_and_replace_from_legacy,
             ai_parse_questions,
+            ai_parse_questions_from_images,
+            ai_grade_answer,
             ai_chat,
             ai_import_questions_direct,
             settings_get_wrong_book_threshold,
@@ -134,6 +146,7 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             toml_select_file,
             toml_parse_file,
             read_text_file,
+            read_image_data_url,
             get_file_icon,
             review_get_due_queue,
             review_submit_rating,
@@ -157,6 +170,9 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             mcp_start,
             mcp_stop,
             mcp_rotate_token,
+            app_check_update,
+            app_download_and_install_update,
+            app_open_release_page,
         ])
         .events(collect_events![DbChangedEvent])
         .typ::<AppError>()

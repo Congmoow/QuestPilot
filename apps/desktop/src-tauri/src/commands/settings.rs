@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use qp_app::{PublicApiConfig, mask_api_key};
+use qp_app::{PublicApiConfig, PublicApiProfile, SaveApiProfileInput, mask_api_key};
 use qp_domain::{ApiConfig, AppError};
 use qp_store::{LegacyDatabaseReplaceResult, LegacyDatabaseStatus, legacy_database_status};
 use tauri::{AppHandle, State};
@@ -95,6 +95,49 @@ pub async fn settings_set_api_config(
     Ok(SuccessResult::ok())
 }
 
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_list_api_profiles(
+    state: State<'_, AppState>,
+) -> Result<Vec<PublicApiProfile>, AppError> {
+    state.services().await.list_api_profiles().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, input), err)]
+pub async fn settings_save_api_profile(
+    state: State<'_, AppState>,
+    input: SaveApiProfileInput,
+) -> Result<PublicApiProfile, AppError> {
+    state.services().await.save_api_profile(input).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_activate_api_profile(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<PublicApiConfig, AppError> {
+    state
+        .services()
+        .await
+        .activate_api_profile(&profile_id)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_delete_api_profile(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<PublicApiProfile>, AppError> {
+    state.services().await.delete_api_profile(&profile_id).await
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TestApiConfigInput {
@@ -106,6 +149,8 @@ pub struct TestApiConfigInput {
     pub model_id: String,
     #[specta(optional)]
     pub provider: String,
+    #[specta(optional)]
+    pub profile_id: Option<String>,
 }
 
 pub fn merge_test_api_config(
@@ -138,7 +183,17 @@ pub async fn settings_test_api_connection(
     state: State<'_, AppState>,
     config: Option<TestApiConfigInput>,
 ) -> Result<serde_json::Value, AppError> {
-    let saved = state.services().await.get_api_config_internal().await?;
+    let services = state.services().await;
+    let mut saved = services.get_api_config_internal().await?;
+    if let Some(profile_id) = config
+        .as_ref()
+        .and_then(|c| c.profile_id.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && let Some(profile_key) = services.get_profile_api_key_internal(profile_id)
+    {
+        saved.api_key = profile_key;
+    }
     let effective = merge_test_api_config(saved, config);
     crate::ai::test_connection(&ai_config_from_domain(effective))
         .await
@@ -210,6 +265,7 @@ mod tests {
                 api_url: "https://api.deepseek.com".to_string(),
                 model_id: "deepseek-chat".to_string(),
                 provider: "deepseek".to_string(),
+                profile_id: None,
             }),
         );
 
@@ -239,6 +295,7 @@ mod tests {
                 api_url: "".to_string(),
                 model_id: "".to_string(),
                 provider: "".to_string(),
+                profile_id: None,
             }),
         );
 

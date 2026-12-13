@@ -76,6 +76,12 @@ const WrongBook = () => {
         finishPractice={state.finishPractice}
         restart={state.restart}
         isCorrect={state.isCorrect}
+        hasApiKey={state.hasApiKey}
+        aiGradingEnabled={state.aiGradingEnabled}
+        setAiGradingEnabled={state.setAiGradingEnabled}
+        aiGradings={state.aiGradings}
+        hasPendingAiGrading={state.hasPendingAiGrading}
+        triggerAiGrade={state.triggerAiGrade}
       />
     );
   }

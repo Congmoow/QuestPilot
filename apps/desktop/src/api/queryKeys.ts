@@ -51,5 +51,9 @@ export const queryKeys = {
   settings: {
     wrongBookThreshold: () => ['settings', 'wrongBookThreshold'] as const,
     apiConfig: () => ['settings', 'apiConfig'] as const,
+    apiProfiles: () => ['settings', 'apiProfiles'] as const,
+  },
+  app: {
+    updateCheck: () => ['app', 'updateCheck'] as const,
   },
 } as const;

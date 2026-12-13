@@ -1107,3 +1107,267 @@ async fn m6_local_semantic_dedup_and_similar_question_search() {
         .unwrap();
     assert_eq!(cached_count, 3);
 }
+
+#[tokio::test]
+async fn ai_study_context_aggregates_banks_practice_wrong_book_and_rag_matches() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store, Arc::new(InMemorySecretStore::default()));
+
+    let net_bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "计算机网络精选题库".into(),
+            description: Some("涵盖传输层与路由算法".into()),
+        })
+        .await
+        .unwrap();
+    let os_bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "操作系统核心题库".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q_tcp = app
+        .create_question(
+            net_bank.id,
+            CreateQuestionInput {
+                r#type: "single".into(),
+                content: "TCP 三次握手建立连接时，客户端首次发送的报文标志位是什么？".into(),
+                options: Some(serde_json::json!([
+                    { "id": "A", "text": "SYN" },
+                    { "id": "B", "text": "FIN" }
+                ])),
+                answer: "A".into(),
+                analysis: Some("主动打开连接的一方先发送 SYN 同步报文段。".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let _q_os = app
+        .create_question(
+            os_bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "简述操作系统死锁产生的四个必要条件。".into(),
+                options: None,
+                answer: "互斥、占有并等待、不可剥夺、循环等待".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // 写入练习记录、错题记录与知识点掌握度
+    app.save_practice_record(PracticeRecordInput {
+        bank_id: net_bank.id,
+        total: 10,
+        correct: 6,
+        wrong: 4,
+        accuracy: 60,
+    })
+    .await
+    .unwrap();
+    app.update_wrong_book_from_practice(
+        &[WrongBookPracticeResult {
+            question_id: q_tcp.id,
+            bank_id: net_bank.id,
+            is_correct: false,
+        }],
+        Some(3),
+    )
+    .await
+    .unwrap();
+    let kp = app
+        .create_knowledge_point(net_bank.id, "传输层 TCP 握手".into(), None)
+        .await
+        .unwrap();
+    app.link_question_knowledge_points(q_tcp.id, vec![kp.id])
+        .await
+        .unwrap();
+
+    // 1. 全库上下文 + 语义查询应包含两个题库、练习正确率、错题样本与命中的 TCP 原题
+    let full = app
+        .build_ai_study_context(
+            Some("帮我讲一下 TCP 三次握手相关的错题和做题情况"),
+            &qp_app::AiChatContextOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(full.summary.enabled);
+    assert_eq!(full.summary.bank_count, 2);
+    assert_eq!(full.summary.total_questions, 2);
+    assert_eq!(full.summary.wrong_count, 1);
+    assert!(full.summary.matched_question_count >= 1);
+    assert!(full.summary.focused_bank_name.is_none());
+    assert!(full.prompt_block.contains("计算机网络精选题库"));
+    assert!(full.prompt_block.contains("操作系统核心题库"));
+    assert!(full.prompt_block.contains("60%"));
+    assert!(full.prompt_block.contains("传输层 TCP 握手"));
+    assert!(full.prompt_block.contains(&format!("[题目#{}", q_tcp.id)));
+
+    // 2. 聚焦单个题库时只统计该题库范围
+    let scoped = app
+        .build_ai_study_context(
+            Some("总结本库核心考点"),
+            &qp_app::AiChatContextOptions {
+                enabled: true,
+                bank_id: Some(os_bank.id),
+                include_matched_questions: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(scoped.summary.bank_count, 1);
+    assert_eq!(scoped.summary.total_questions, 1);
+    assert_eq!(scoped.summary.wrong_count, 0);
+    assert_eq!(
+        scoped.summary.focused_bank_name.as_deref(),
+        Some("操作系统核心题库")
+    );
+    assert!(scoped.prompt_block.contains("死锁产生的四个必要条件"));
+
+    // 3. 自然语言简称提及单一题库时自动识别聚焦；同时提及多个题库时保留全库对比视角
+    let auto_focused = app
+        .build_ai_study_context(
+            Some("帮我总结计算机网络有哪些错题"),
+            &qp_app::AiChatContextOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        auto_focused.summary.focused_bank_name.as_deref(),
+        Some("计算机网络精选题库")
+    );
+    assert_eq!(auto_focused.summary.bank_count, 1);
+
+    let multi_bank_compare = app
+        .build_ai_study_context(
+            Some("计算机网络和操作系统哪个更薄弱？"),
+            &qp_app::AiChatContextOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(multi_bank_compare.summary.focused_bank_name.is_none());
+    assert_eq!(multi_bank_compare.summary.bank_count, 2);
+
+    // 4. 关闭上下文开关时返回空块
+    let disabled = app
+        .build_ai_study_context(
+            Some("随便聊聊"),
+            &qp_app::AiChatContextOptions {
+                enabled: false,
+                bank_id: None,
+                include_matched_questions: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!disabled.summary.enabled);
+    assert!(disabled.prompt_block.is_empty());
+}
+
+#[tokio::test]
+async fn api_profiles_support_create_switch_copy_key_and_delete_without_plaintext_leak() {
+    let dir = TempDir::new().unwrap();
+    let store = Arc::new(
+        SqliteStore::open(dir.path().join("profiles.db"))
+            .await
+            .unwrap(),
+    );
+    let secrets = Arc::new(InMemorySecretStore::default());
+    let app = AppServices::new(store.clone(), secrets.clone());
+
+    // 1. 预置历史单配置，首次列表自动纳管为首个已保存方案
+    app.set_api_config(ApiConfig {
+        api_key: "sk-deepseek-original-1111".into(),
+        api_url: "https://api.deepseek.com".into(),
+        model_id: "deepseek-chat".into(),
+        provider: "deepseek".into(),
+    })
+    .await
+    .unwrap();
+
+    let initial = app.list_api_profiles().await.unwrap();
+    assert_eq!(initial.len(), 1);
+    assert!(initial[0].is_active);
+    assert!(initial[0].has_api_key);
+    assert_eq!(initial[0].provider, "deepseek");
+    assert_eq!(initial[0].model_id, "deepseek-chat");
+    let ds_id = initial[0].id.clone();
+
+    // 2. 新建第二套独立方案（OpenAI GPT-4o）并自动激活
+    let openai = app
+        .save_api_profile(qp_app::SaveApiProfileInput {
+            id: None,
+            name: "GPT-4o 识图".into(),
+            provider: "openai".into(),
+            api_url: "https://api.openai.com".into(),
+            model_id: "gpt-4o".into(),
+            api_key: "sk-openai-vision-2222".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+    assert!(openai.is_active);
+    assert!(openai.has_api_key);
+    assert_eq!(
+        app.get_api_config_internal().await.unwrap().api_key,
+        "sk-openai-vision-2222"
+    );
+    assert_eq!(
+        app.get_api_config_internal().await.unwrap().model_id,
+        "gpt-4o"
+    );
+
+    // 3. 另存为新方案时允许从既有方案安全复制 Key（前端不接触明文）
+    let ds_reasoner = app
+        .save_api_profile(qp_app::SaveApiProfileInput {
+            id: None,
+            name: "DeepSeek 思考".into(),
+            provider: "deepseek".into(),
+            api_url: "https://api.deepseek.com".into(),
+            model_id: "deepseek-reasoner".into(),
+            api_key: String::new(),
+            copy_key_from_profile_id: Some(ds_id.clone()),
+            activate: Some(false),
+        })
+        .await
+        .unwrap();
+    assert!(ds_reasoner.has_api_key);
+    assert!(!ds_reasoner.is_active);
+    assert_eq!(
+        app.get_profile_api_key_internal(&ds_reasoner.id).as_deref(),
+        Some("sk-deepseek-original-1111")
+    );
+
+    // 4. 一键切换回第一套方案，内部生效密钥与模型同步切换
+    let switched = app.activate_api_profile(&ds_id).await.unwrap();
+    assert_eq!(switched.provider, "deepseek");
+    assert_eq!(switched.model_id, "deepseek-chat");
+    assert_eq!(
+        app.get_api_config_internal().await.unwrap().api_key,
+        "sk-deepseek-original-1111"
+    );
+
+    // 5. 校验 SQLite 存储中不含任何明文 API Key
+    let raw_profiles = store
+        .get_setting("ai_api_profiles")
+        .await
+        .unwrap()
+        .unwrap_or_default();
+    assert!(!raw_profiles.contains("sk-deepseek-original-1111"));
+    assert!(!raw_profiles.contains("sk-openai-vision-2222"));
+    assert_eq!(store.get_setting("ai_api_key").await.unwrap(), None);
+
+    // 6. 删除当前激活方案后自动回退激活剩余第一套方案，并清理被删密钥槽位
+    let remaining = app.delete_api_profile(&ds_id).await.unwrap();
+    assert_eq!(remaining.len(), 2);
+    assert!(remaining.iter().any(|p| p.id == openai.id && p.is_active));
+    assert_eq!(app.get_profile_api_key_internal(&ds_id), None);
+    assert_eq!(
+        app.get_api_config_internal().await.unwrap().api_key,
+        "sk-openai-vision-2222"
+    );
+}

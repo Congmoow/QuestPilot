@@ -1,14 +1,19 @@
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState, type ClipboardEvent } from 'react';
 import {
   ArrowDown,
   Check,
   Copy,
+  FileUp,
+  ImagePlus,
   Loader2,
   MessageSquarePlus,
+  Plus,
   RotateCcw,
   Settings,
   X,
+  ZoomIn,
 } from 'lucide-react';
+import Dialog from '../components/Dialog';
 import { ThemeContext } from '../components/Layout';
 import { AiChatFeatureIcon } from '../components/MinimalIcons';
 import {
@@ -17,6 +22,11 @@ import {
   AlertBanner,
   ChatComposer,
   ChatMessageBubble,
+  DesktopFileIcon,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   PageHeaderNoTitle,
   type AIChatWelcomeFeature,
 } from '../components/ui';
@@ -37,38 +47,61 @@ const FeatureIcon3 = (props: { size?: number }) => <AiChatFeatureIcon index={3} 
 
 const features: AIChatWelcomeFeature[] = [
   {
-    title: '题目解析',
-    description: '粘贴题目内容\n获取分步详细解析',
-    prompt: '请帮我详细解析下面这道题，并说明解题思路和易错点：\n\n',
+    title: '学情诊断',
+    description: '结合题库与做题记录\n定位薄弱项与复习优先级',
+    prompt:
+      '请结合我当前的题库分布、练习正确率和错题情况，帮我做一次学情诊断，指出最薄弱的环节并给出优先复习建议。',
     icon: FeatureIcon0,
   },
   {
-    title: '知识点总结',
-    description: '梳理核心概念\n构建系统知识体系',
-    prompt: '请帮我系统总结以下知识点的核心概念、常见考点与记忆方法：\n\n',
+    title: '错题归因',
+    description: '自动读取错题与待复习题\n总结失分规律与巩固方法',
+    prompt:
+      '请结合我错题本里的错题和当前到期待复习的题目，帮我总结常见出错原因、易混点，并给出针对性记忆与巩固建议。',
     icon: FeatureIcon1,
   },
   {
-    title: '错题归因',
-    description: '分析错误原因\n提供针对性改进建议',
-    prompt: '我做错了下面这道题，请帮我分析原因并给出巩固建议：\n\n题目：\n我的答案：\n正确答案：',
+    title: '题库串讲',
+    description: '检索系统题库原题\n梳理核心考点与解题思路',
+    prompt: '请结合我当前系统题库中的题目内容，帮我系统梳理核心考点、常见考法与解题思路。',
     icon: FeatureIcon2,
   },
   {
     title: '举一反三',
-    description: '生成同类型练习\n巩固核心知识掌握',
-    prompt: '请围绕以下知识点，为我出 3 道不同难度的练习题（附答案与解析）：\n\n',
+    description: '针对薄弱知识点与错题\n生成同类型变式练习',
+    prompt:
+      '请针对我目前错题较多或掌握度偏低的知识点，为我出 3 道不同难度的变式练习题（附答案与详细解析）。',
     icon: FeatureIcon3,
   },
 ];
 
+const CHAT_FILE_ACCEPT =
+  '.md,.markdown,.txt,.json,.toml,.csv,.tsv,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.h,.rs,.go,.sql,.html,.css,.xml,.yaml,.yml,.log,.ini,.conf';
+
+function formatBytes(bytes?: number | null): string | null {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 const AiChat = () => {
   const { openSettings } = useContext(ThemeContext);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ name: string; src: string } | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const {
     messages,
     input,
     setInput,
+    attachedImages,
+    attachedFiles,
+    handleAddImages,
+    handleAddFiles,
+    handleRemoveImage,
+    handleRemoveFile,
     loading,
     error,
     lastFailedInput,
@@ -116,6 +149,36 @@ const AiChat = () => {
       // 忽略剪贴板权限受限
     }
   };
+
+  const handleOpenImagePicker = () => {
+    if (!imageInputRef.current) return;
+    imageInputRef.current.value = '';
+    imageInputRef.current.click();
+  };
+
+  const handleOpenFilePicker = () => {
+    if (!fileInputRef.current) return;
+    fileInputRef.current.value = '';
+    fileInputRef.current.click();
+  };
+
+  const handleComposerPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const pastedImages: File[] = [];
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) pastedImages.push(f);
+      }
+    }
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      void handleAddImages(pastedImages);
+    }
+  };
+
+  const hasAttachments = attachedImages.length > 0 || attachedFiles.length > 0;
 
   const subtitle = aiConfig.modelId
     ? `当前模型：${aiDisplayInfo.name} · ${aiConfig.modelId}`
@@ -232,7 +295,59 @@ const AiChat = () => {
                   }
                 >
                   {msg.role === 'user' ? (
-                    <div className="whitespace-pre-wrap break-words">{msg.content.trim()}</div>
+                    <div className="space-y-2">
+                      {((msg.images && msg.images.length > 0) ||
+                        (msg.files && msg.files.length > 0)) && (
+                        <div className="flex flex-wrap gap-2">
+                          {msg.images?.map((img, imgIdx) => {
+                            const src = img.data.startsWith('data:')
+                              ? img.data
+                              : `data:${img.mimeType};base64,${img.data}`;
+                            return (
+                              <button
+                                key={`${img.name || 'img'}-${imgIdx}`}
+                                type="button"
+                                onClick={() =>
+                                  setPreviewImage({ name: img.name || '图片附件', src })
+                                }
+                                title={`查看大图：${img.name || '图片附件'}`}
+                                className="group relative size-16 overflow-hidden rounded-xl border border-black/10 bg-black/5 dark:border-white/10"
+                              >
+                                <img
+                                  src={src}
+                                  alt={img.name || '图片附件'}
+                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                />
+                                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition-all group-hover:bg-black/25 group-hover:opacity-100">
+                                  <ZoomIn size={14} />
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {msg.files?.map((file, fileIdx) => (
+                            <div
+                              key={`${file.name}-${fileIdx}`}
+                              className="inline-flex max-w-[220px] items-center gap-2 rounded-xl border border-black/10 bg-white/80 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#191919]"
+                            >
+                              <DesktopFileIcon fileName={file.name} size={22} />
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-gray-800 dark:text-gray-100">
+                                  {file.name}
+                                </p>
+                                {formatBytes(file.size) && (
+                                  <p className="text-[10px] tabular-nums text-gray-400">
+                                    {formatBytes(file.size)}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {msg.content.trim() && (
+                        <div className="whitespace-pre-wrap break-words">{msg.content.trim()}</div>
+                      )}
+                    </div>
                   ) : (
                     <MessageRenderer content={msg.content} />
                   )}
@@ -299,18 +414,178 @@ const AiChat = () => {
         )}
 
         <div className="mx-auto w-full max-w-3xl pt-2">
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+            multiple
+            data-testid="chat-image-input"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                void handleAddImages(e.target.files);
+              }
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={CHAT_FILE_ACCEPT}
+            multiple
+            data-testid="chat-file-input"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                void handleAddFiles(e.target.files);
+              }
+            }}
+          />
+
           <ChatComposer
             inputRef={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            onSend={handleSend}
+            onPaste={handleComposerPaste}
+            onSend={() => void handleSend()}
             loading={loading}
-            disabled={!input.trim()}
-            placeholder="输入你的问题..."
+            disabled={!input.trim() && !hasAttachments}
+            placeholder="可直接问学情、错题规律或题库原题，也可以点左下角 + 上传图片或文件..."
+            attachments={
+              hasAttachments ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {attachedImages.map((img) => (
+                    <div
+                      key={img.id}
+                      data-testid="chat-composer-image"
+                      className="group relative size-14 shrink-0 overflow-hidden rounded-xl border border-gray-200/90 bg-gray-100 dark:border-[#323232] dark:bg-[#141414]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImage({ name: img.name, src: img.dataUrl })}
+                        className="relative h-full w-full"
+                        title={`查看大图：${img.name}`}
+                      >
+                        <img
+                          src={img.dataUrl}
+                          alt={img.name}
+                          className="h-full w-full object-cover"
+                          draggable={false}
+                        />
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition-all group-hover:bg-black/25 group-hover:opacity-100">
+                          <ZoomIn size={13} />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`移除图片 ${img.name}`}
+                        title="移除图片"
+                        disabled={loading}
+                        onClick={() => handleRemoveImage(img.id)}
+                        className="absolute right-0.5 top-0.5 inline-flex size-4 items-center justify-center rounded-full bg-black/65 text-white transition-colors hover:bg-red-600 disabled:opacity-40"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                  {attachedFiles.map((file) => (
+                    <div
+                      key={file.id}
+                      data-testid="chat-composer-file"
+                      className="group relative flex h-14 max-w-[200px] items-center gap-2 rounded-xl border border-gray-200/90 bg-gray-50/90 pl-2.5 pr-7 dark:border-[#323232] dark:bg-[#242424]"
+                    >
+                      <DesktopFileIcon fileName={file.name} iconUrl={file.iconUrl} size={28} />
+                      <div className="min-w-0">
+                        <p
+                          className="truncate text-xs font-medium text-gray-800 dark:text-gray-100"
+                          title={file.name}
+                        >
+                          {file.name}
+                        </p>
+                        {formatBytes(file.size) && (
+                          <p className="text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
+                            {formatBytes(file.size)}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`移除文件 ${file.name}`}
+                        title="移除文件"
+                        disabled={loading}
+                        onClick={() => handleRemoveFile(file.id)}
+                        className="absolute right-1.5 top-1.5 inline-flex size-4 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : undefined
+            }
+            leftActions={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    aria-label="添加附件"
+                    title="上传图片或文件"
+                    data-testid="chat-attach-trigger"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-gray-200/90 bg-gray-50/80 text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#343434] dark:bg-[#242424] dark:text-gray-300 dark:hover:border-[#484848] dark:hover:bg-[#2c2c2c] dark:hover:text-white"
+                  >
+                    <Plus size={16} strokeWidth={2} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-56">
+                  <DropdownMenuItem
+                    onSelect={handleOpenImagePicker}
+                    className="cursor-pointer py-2"
+                  >
+                    <ImagePlus size={16} className="shrink-0 text-gray-500 dark:text-gray-400" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-gray-900 dark:text-gray-100">
+                        上传图片
+                      </p>
+                      <p className="text-[11px] font-normal text-gray-400 dark:text-gray-500">
+                        PNG / JPG / WebP，支持 Ctrl+V 贴图
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={handleOpenFilePicker} className="cursor-pointer py-2">
+                    <FileUp size={16} className="shrink-0 text-gray-500 dark:text-gray-400" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-gray-900 dark:text-gray-100">
+                        上传文件
+                      </p>
+                      <p className="text-[11px] font-normal text-gray-400 dark:text-gray-500">
+                        MD / TXT / CSV / JSON / 代码等
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
           />
         </div>
       </div>
+
+      <Dialog
+        open={previewImage !== null}
+        onClose={() => setPreviewImage(null)}
+        title={previewImage?.name || '图片预览'}
+        size="xl"
+      >
+        {previewImage && (
+          <div className="flex flex-col items-center gap-3">
+            <img
+              src={previewImage.src}
+              alt={previewImage.name}
+              className="max-h-[70vh] w-auto rounded-lg object-contain"
+            />
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 };

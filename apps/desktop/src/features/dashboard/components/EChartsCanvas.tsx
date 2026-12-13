@@ -42,6 +42,7 @@ interface EChartsCanvasProps {
   className?: string;
   height?: number;
   ariaLabel?: string;
+  onElementClick?: (dataIndex: number) => void;
 }
 
 export function EChartsCanvas({
@@ -49,10 +50,16 @@ export function EChartsCanvas({
   className = 'w-full',
   height = 240,
   ariaLabel,
+  onElementClick,
 }: EChartsCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<EChartsInstance | null>(null);
   const optionRef = useRef(option);
+  const onClickRef = useRef(onElementClick);
+
+  useEffect(() => {
+    onClickRef.current = onElementClick;
+  }, [onElementClick]);
 
   useEffect(() => {
     optionRef.current = option;
@@ -70,6 +77,11 @@ export function EChartsCanvas({
       const chart = echarts.init(containerRef.current, undefined, { renderer: 'canvas' });
       instanceRef.current = chart;
       chart.setOption(optionRef.current, { notMerge: true });
+      chart.on('click', (params: { dataIndex?: number }) => {
+        if (typeof params.dataIndex === 'number') {
+          onClickRef.current?.(params.dataIndex);
+        }
+      });
 
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(() => {

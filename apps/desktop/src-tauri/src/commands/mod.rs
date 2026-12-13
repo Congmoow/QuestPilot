@@ -13,6 +13,7 @@ pub mod settings;
 pub mod stats;
 pub mod toml;
 pub mod typeset;
+pub mod updater;
 pub mod wrong_book;
 
 use std::path::PathBuf;

@@ -15,6 +15,7 @@ import {
   needsShortSelfEval,
   quizSessionMachine,
 } from '../../practice/machines/quizSessionMachine';
+import { useQuizAiGrading } from '../../practice/hooks/useQuizAiGrading';
 import {
   normalizeFillAnswer,
   shuffleArray,
@@ -37,6 +38,25 @@ export const useWrongBook = () => {
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [removingId, setRemovingId] = useState<number | null>(null);
   const [startingPractice, setStartingPractice] = useState(false);
+
+  const applyAiVerdict = useCallback(
+    (questionId: number, ok: boolean) => {
+      send({ type: 'SELF_EVALUATE', questionId, ok });
+    },
+    [send],
+  );
+
+  const {
+    hasApiKey,
+    aiGradingEnabled,
+    setAiGradingEnabled,
+    aiGradings,
+    hasPendingAiGrading,
+    gradeQuestionWithAi,
+    maybeAutoGradeOnSubmit,
+    markManualOverride,
+    resetGradings,
+  } = useQuizAiGrading(applyAiVerdict);
 
   const { questions, currentIndex, userAnswers, submittedMap, selfEvaluations, practiceResult } =
     snapshot.context;
@@ -175,6 +195,7 @@ export const useWrongBook = () => {
         (q.type === 'single' || q.type === 'multiple') && q.options ? shuffleQuestionOptions(q) : q,
       );
 
+      resetGradings();
       send({ type: 'START_SESSION', bankId: selectedBankId, questions: shuffled });
     } catch (error) {
       console.error('加载错题练习失败:', error);
@@ -202,16 +223,24 @@ export const useWrongBook = () => {
   };
 
   const submitAnswer = () => {
+    if (!currentQuestion || !canSubmit) return;
     send({ type: 'SUBMIT' });
+    maybeAutoGradeOnSubmit(currentQuestion, userAnswers[currentQuestion.id]);
   };
 
   const evaluateShortAnswer = (questionId: number, ok: boolean) => {
+    markManualOverride(questionId);
     send({ type: 'SELF_EVALUATE', questionId, ok });
+  };
+
+  const triggerAiGrade = (question: PracticeQuestion) => {
+    void gradeQuestionWithAi(question, userAnswers[question.id], { forceApply: true });
   };
 
   const answeredCount = countAnsweredQuestions(questions, submittedMap, selfEvaluations);
 
   const restart = () => {
+    resetGradings();
     send({ type: 'RESTART' });
   };
 
@@ -369,6 +398,12 @@ export const useWrongBook = () => {
     handleClear,
     isCorrect,
     normalizeFillAnswer,
+    hasApiKey,
+    aiGradingEnabled,
+    setAiGradingEnabled,
+    aiGradings,
+    hasPendingAiGrading,
+    triggerAiGrade,
   };
 };
 

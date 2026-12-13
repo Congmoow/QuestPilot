@@ -52,7 +52,51 @@ export const normalizeFillAnswer = (
   return normalized;
 };
 
-const normalizeComparableText = (s: string) => s.trim().toLowerCase();
+const EDGE_PUNCTUATION_RE =
+  /^[，。、；：！？,.;:!?"'“”‘’`~·…\s]+|[，。、；：！？,.;:!?"'“”‘’`~·…\s]+$/g;
+const LOOSE_DECORATIVE_RE = /[，。、；：！？,.;:!?"'“”‘’`~·…《》【】\s]+/g;
+const SENSITIVE_OPERATOR_RE = /[+\-*/=<>!^]/;
+
+const normalizeComparableText = (s: string) =>
+  s
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(EDGE_PUNCTUATION_RE, '')
+    .replace(/[，、；;]/g, ',')
+    .replace(/：/g, ':')
+    .replace(/\s*([/,;:\-()[\]])\s*/g, '$1');
+
+const stripLoosePunctuation = (s: string) =>
+  s.normalize('NFKC').trim().toLowerCase().replace(LOOSE_DECORATIVE_RE, '');
+
+/**
+ * 判断单个填空空位在本地规则下是否与参考答案等价：
+ * 1) 精确 / 忽略多余空格、全半角与收尾标点；
+ * 2) 不含数学/比较运算符时忽略装饰性标点与空格（如 `O(n log n)` vs `O(nlogn)`、`TCP，IP` vs `TCP, IP`）；
+ * 3) 数学表达式交由符号代数引擎判等价（如 `1/2` vs `0.5`）。
+ */
+export const isFillBlankCorrect = (expectedRaw: string, actualRaw: string): boolean => {
+  const expectedTrimmed = expectedRaw.trim();
+  const actualTrimmed = actualRaw.trim();
+  if (!expectedTrimmed && !actualTrimmed) return true;
+  if (!expectedTrimmed || !actualTrimmed) return false;
+
+  const expected = normalizeComparableText(expectedRaw);
+  const actual = normalizeComparableText(actualRaw);
+  if (expected && expected === actual) return true;
+
+  if (areMathExpressionsEquivalentSync(expectedRaw, actualRaw)) return true;
+
+  if (!SENSITIVE_OPERATOR_RE.test(expectedRaw) && !SENSITIVE_OPERATOR_RE.test(actualRaw)) {
+    const looseExpected = stripLoosePunctuation(expectedRaw);
+    const looseActual = stripLoosePunctuation(actualRaw);
+    if (looseExpected && looseExpected === looseActual) return true;
+  }
+
+  return false;
+};
 
 export const isFillAnswerCorrect = (
   question: Pick<Question, 'content' | 'answer'>,
@@ -63,12 +107,9 @@ export const isFillAnswerCorrect = (
   const rawUser = normalizeFillAnswer(userValue, blankCount);
   if (blankCount <= 0) return false;
   for (let i = 0; i < blankCount; i++) {
-    const expected = normalizeComparableText(rawCorrect[i]);
-    const actual = normalizeComparableText(rawUser[i]);
-    if (!expected && !actual) continue;
-    if (expected === actual) continue;
-    if (areMathExpressionsEquivalentSync(rawCorrect[i], rawUser[i])) continue;
-    return false;
+    if (!isFillBlankCorrect(rawCorrect[i], rawUser[i])) {
+      return false;
+    }
   }
   return true;
 };

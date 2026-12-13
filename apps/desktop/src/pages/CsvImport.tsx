@@ -3,6 +3,7 @@ import { DuotoneCheckCircle, DuotoneUploadSimple } from '../components/MinimalIc
 import {
   ActionButton,
   AlertBanner,
+  DesktopFileIcon,
   EmptyState,
   Field,
   IconButton,
@@ -22,6 +23,7 @@ const CsvImport = () => {
     setSelectedBankId,
     bank,
     file,
+    fileIconUrl,
     draggingCsv,
     uploadStatus,
     parseResult,
@@ -135,7 +137,7 @@ const CsvImport = () => {
         ) : (
           <div className="space-y-5">
             <div className="flex items-center gap-4 rounded-2xl border border-green-100 bg-green-50/60 p-4 dark:border-green-900/30 dark:bg-green-900/15">
-              <FileText size={22} className="shrink-0 text-success" />
+              <DesktopFileIcon fileName={file.name} iconUrl={fileIconUrl} size={40} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold text-gray-900 dark:text-gray-100">{file.name}</p>
                 <p className="text-sm text-gray-500 dark:text-gray-400">已选择文件</p>

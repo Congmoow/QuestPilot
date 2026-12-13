@@ -254,14 +254,14 @@ fn map_rows_to_questions(rows: &[Vec<String>]) -> IngestParseResult {
             }
         }
 
-        let raw_type = col_type.map(&get).unwrap_or_default();
+        let raw_type = col_type.map(get).unwrap_or_default();
         let qtype = normalize_question_type(&raw_type, opts.len() >= 2);
         let options = if matches!(qtype.as_str(), "single" | "multiple") && opts.len() >= 2 {
             Some(serde_json::Value::Array(opts))
         } else {
             None
         };
-        let analysis = col_analysis.map(&get).filter(|s| !s.is_empty());
+        let analysis = col_analysis.map(get).filter(|s| !s.is_empty());
 
         questions.push(CreateQuestionInput {
             r#type: qtype,

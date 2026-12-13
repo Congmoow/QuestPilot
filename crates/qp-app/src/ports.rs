@@ -9,11 +9,37 @@ use qp_domain::{
 };
 use serde_json::Value;
 
-/// 系统密钥库抽象，支持生产环境（Windows 凭据管理器）与测试环境内存实现解耦。
+/// 系统密钥库抽象，支持生产环境（Windows 凭据管理器 / macOS Keychain）与测试环境内存实现解耦。
 pub trait SecretStore: Send + Sync {
     fn read_api_key(&self) -> Option<String>;
     fn write_api_key(&self, key: &str) -> Result<(), DomainError>;
     fn delete_api_key(&self) -> Result<(), DomainError>;
+
+    fn read_named_secret(&self, account: &str) -> Option<String> {
+        if account == "ai_api_key" {
+            self.read_api_key()
+        } else {
+            None
+        }
+    }
+
+    fn write_named_secret(&self, account: &str, key: &str) -> Result<(), DomainError> {
+        if account == "ai_api_key" {
+            self.write_api_key(key)
+        } else {
+            Err(DomainError::SecretStore(format!(
+                "当前密钥库不支持命名槽位: {account}"
+            )))
+        }
+    }
+
+    fn delete_named_secret(&self, account: &str) -> Result<(), DomainError> {
+        if account == "ai_api_key" {
+            self.delete_api_key()
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[async_trait]

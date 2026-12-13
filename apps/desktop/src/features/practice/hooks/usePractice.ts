@@ -14,6 +14,7 @@ import {
   needsShortSelfEval,
   quizSessionMachine,
 } from '../machines/quizSessionMachine';
+import { useQuizAiGrading } from './useQuizAiGrading';
 
 export type PracticeLimitOption = 10 | 20 | 50 | 1000;
 
@@ -26,6 +27,25 @@ export const usePractice = () => {
   const [practiceLimit, setPracticeLimit] = useState<PracticeLimitOption>(20);
   const [practiceType, setPracticeType] = useState<QuestionType | 'all'>('all');
   const [loading, setLoading] = useState(false);
+
+  const applyAiVerdict = useCallback(
+    (questionId: number, ok: boolean) => {
+      send({ type: 'SELF_EVALUATE', questionId, ok });
+    },
+    [send],
+  );
+
+  const {
+    hasApiKey,
+    aiGradingEnabled,
+    setAiGradingEnabled,
+    aiGradings,
+    hasPendingAiGrading,
+    gradeQuestionWithAi,
+    maybeAutoGradeOnSubmit,
+    markManualOverride,
+    resetGradings,
+  } = useQuizAiGrading(applyAiVerdict);
 
   const {
     questions,
@@ -74,6 +94,7 @@ export const usePractice = () => {
         (q.type === 'single' || q.type === 'multiple') && q.options ? shuffleQuestionOptions(q) : q,
       );
       setSelectedBankId(bankId);
+      resetGradings();
       send({ type: 'START_SESSION', bankId, questions: shuffled });
     } catch (error) {
       console.error('加载题目失败:', error);
@@ -111,16 +132,24 @@ export const usePractice = () => {
   };
 
   const submitAnswer = () => {
+    if (!currentQuestion || !canSubmit) return;
     send({ type: 'SUBMIT' });
+    maybeAutoGradeOnSubmit(currentQuestion, userAnswers[currentQuestion.id]);
   };
 
   const evaluateShortAnswer = (questionId: number, ok: boolean) => {
+    markManualOverride(questionId);
     send({ type: 'SELF_EVALUATE', questionId, ok });
+  };
+
+  const triggerAiGrade = (question: PracticeQuestion) => {
+    void gradeQuestionWithAi(question, userAnswers[question.id], { forceApply: true });
   };
 
   const answeredCount = countAnsweredQuestions(questions, submittedMap, selfEvaluations);
 
   const restart = () => {
+    resetGradings();
     send({ type: 'RESTART' });
   };
 
@@ -236,6 +265,12 @@ export const usePractice = () => {
     restart,
     isCorrect,
     normalizeFillAnswer,
+    hasApiKey,
+    aiGradingEnabled,
+    setAiGradingEnabled,
+    aiGradings,
+    hasPendingAiGrading,
+    triggerAiGrade,
   };
 };
 

@@ -1,5 +1,6 @@
 use std::fs;
 
+use base64::Engine;
 use qp_domain::AppError;
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -62,4 +63,47 @@ pub async fn read_text_file(
     })
     .await
     .map_err(|e| AppError::config(format!("读取文件任务失败: {e}")))?
+}
+
+const MAX_IMAGE_FILE_BYTES: u64 = 15 * 1024 * 1024;
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn read_image_data_url(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<String, AppError> {
+    let authorized_path = state.verify_readable_file(&file_path)?;
+    let mime = match authorized_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("bmp") => "image/bmp",
+        _ => {
+            return Err(AppError::config(
+                "仅支持 PNG / JPG / WebP / GIF / BMP 格式图片",
+            ));
+        }
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let meta = fs::metadata(&authorized_path)
+            .map_err(|e| AppError::config(format!("读取图片信息失败: {e}")))?;
+        if meta.len() > MAX_IMAGE_FILE_BYTES {
+            return Err(AppError::config("单张图片大小不能超过 15 MB"));
+        }
+        let bytes = fs::read(&authorized_path)
+            .map_err(|e| AppError::config(format!("读取图片失败: {e}")))?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        Ok(format!("data:{mime};base64,{encoded}"))
+    })
+    .await
+    .map_err(|e| AppError::config(format!("读取图片任务失败: {e}")))?
 }

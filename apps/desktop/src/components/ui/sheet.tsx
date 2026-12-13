@@ -32,36 +32,65 @@ type SheetContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.C
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ className, children, side = 'right', width = 'w-[480px]', ...props }, ref) => (
-  <SheetPortal>
-    <SheetOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        'fixed inset-y-0 z-50 flex flex-col border-gray-200 bg-white shadow-popover dark:border-gray-800 dark:bg-[#161616]',
-        side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
-        width,
-        'data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right',
-        className,
-      )}
-      {...props}
-    >
-      {children}
-      <DialogPrimitive.Close
-        className={cn(
-          'absolute right-4 top-4 z-10',
-          'inline-flex size-9 items-center justify-center rounded-xl',
-          'text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900',
-          'dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white',
-          'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-        )}
-        aria-label="关闭"
-      >
-        <X size={18} />
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Content>
-  </SheetPortal>
-));
+>(
+  (
+    { className, children, side = 'right', width = 'w-[480px]', onOpenAutoFocus, ...props },
+    ref,
+  ) => {
+    const localRef = React.useRef<HTMLDivElement | null>(null);
+    const setRefs = React.useCallback(
+      (node: HTMLDivElement | null) => {
+        localRef.current = node;
+        if (typeof ref === 'function') {
+          ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+      },
+      [ref],
+    );
+
+    return (
+      <SheetPortal>
+        <SheetOverlay />
+        <DialogPrimitive.Content
+          ref={setRefs}
+          tabIndex={-1}
+          onOpenAutoFocus={(event) => {
+            if (onOpenAutoFocus) {
+              onOpenAutoFocus(event);
+              return;
+            }
+            event.preventDefault();
+            localRef.current?.focus({ preventScroll: true });
+          }}
+          className={cn(
+            'fixed inset-y-0 z-50 flex flex-col border-gray-200 bg-white shadow-popover outline-none dark:border-gray-800 dark:bg-[#161616]',
+            side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
+            width,
+            'data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right',
+            className,
+          )}
+          {...props}
+        >
+          {children}
+          <DialogPrimitive.Close
+            className={cn(
+              'absolute right-4 top-4 z-10',
+              'inline-flex size-9 items-center justify-center rounded-xl',
+              'text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900',
+              'dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white',
+              'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+            )}
+            aria-label="关闭"
+          >
+            <X size={18} />
+          </DialogPrimitive.Close>
+        </DialogPrimitive.Content>
+      </SheetPortal>
+    );
+  },
+);
 SheetContent.displayName = 'SheetContent';
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (

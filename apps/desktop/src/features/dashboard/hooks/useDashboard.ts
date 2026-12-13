@@ -4,7 +4,6 @@ import {
   getActivityHeatmap,
   getDashboardStats,
   getKnowledgeMastery,
-  getOperationLogs,
   getReviewForecast,
   getTypeDistribution,
   getWrongBookCountsByBank,
@@ -64,18 +63,6 @@ export const useDashboard = () => {
   } = useQuery({
     queryKey: queryKeys.dashboard.stats(),
     queryFn: getDashboardStats,
-  });
-
-  const { data: operationLogs = [], refetch: refetchLogs } = useQuery({
-    queryKey: queryKeys.dashboard.operationLogs(10),
-    queryFn: () => getOperationLogs(10),
-  });
-
-  const [allLogsOpen, setAllLogsOpen] = useState(false);
-  const { data: allOperationLogs = [], isFetching: loadingAllLogs } = useQuery({
-    queryKey: queryKeys.dashboard.operationLogs(50),
-    queryFn: () => getOperationLogs(50),
-    enabled: allLogsOpen,
   });
 
   const { data: practiceStatsRaw = [], refetch: refetchPracticeStats } = useQuery({
@@ -169,8 +156,8 @@ export const useDashboard = () => {
   });
 
   const { data: activityHeatmap = [], refetch: refetchHeatmap } = useQuery({
-    queryKey: queryKeys.dashboard.activityHeatmap(90),
-    queryFn: () => getActivityHeatmap(90).catch(() => []),
+    queryKey: queryKeys.dashboard.activityHeatmap(365),
+    queryFn: () => getActivityHeatmap(365).catch(() => []),
   });
 
   const { data: knowledgeMastery = [], refetch: refetchMastery } = useQuery({
@@ -181,7 +168,6 @@ export const useDashboard = () => {
   const refetchAll = async () => {
     await Promise.all([
       refetchStats(),
-      refetchLogs(),
       refetchPracticeStats(),
       refetchTypeDist(),
       refetchWrongCounts(),
@@ -290,9 +276,9 @@ export const useDashboard = () => {
     return banks.find((b) => Number(b.id) === latestPracticedBankId)?.name ?? null;
   }, [banks, latestPracticedBankId]);
 
-  const bankOverviewList = useMemo(
+  const bankAnalyticsList = useMemo(
     () =>
-      trendBanks.slice(0, 4).map((bank) => {
+      trendBanks.slice(0, 8).map((bank) => {
         const stat = practiceStatByBankId.get(Number(bank.id));
         const wrongCount = wrongCountByBankId.get(Number(bank.id)) || 0;
         return {
@@ -349,11 +335,6 @@ export const useDashboard = () => {
     loading,
     error,
     dashboardStats: stats,
-    operationLogs,
-    allLogsOpen,
-    setAllLogsOpen,
-    allOperationLogs,
-    loadingAllLogs,
     selectedBankId,
     setSelectedBankId,
     isBankManuallySelected,
@@ -369,7 +350,7 @@ export const useDashboard = () => {
     totalWrongCount,
     wrongBankCount,
     latestPracticedBankName,
-    bankOverviewList,
+    bankAnalyticsList,
     selectedBankSummary,
     practiceChartData,
     reviewForecast,

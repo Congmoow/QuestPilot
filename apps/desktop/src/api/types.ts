@@ -1,5 +1,10 @@
 import type { z } from 'zod';
 import type {
+  AiChatContextOptions,
+  AiFileAttachment,
+  AiGradeAnswerInput,
+  AiGradeAnswerResult,
+  AiImageInput,
   AiMessage as BindingAiMessage,
   AppError,
   ChangeEvent,
@@ -26,21 +31,27 @@ import type {
   PracticeRecord as BindingPracticeRecord,
   PracticeRecordInput as BindingPracticeRecordInput,
   PracticeStats as BindingPracticeStats,
+  PublicApiProfile,
   QuestionKind,
   QuestionRecord,
   QuestionRevision,
   ReviewCardState,
   ReviewState,
+  SaveApiProfileInput,
   SemanticDedupResult,
   SemanticDuplicateGroup,
   SimilarQuestion as BindingSimilarQuestion,
   SnapshotResult,
   SuccessResult,
+  TestApiConfigInput,
   TypesetAnswerMode,
   TypesetExportFormat,
   TypesetExportOptions,
   TypesetPreview,
   TypesetTemplate,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateInstallResult,
   WrongBookCount,
   WrongBookPracticeResult as BindingWrongBookPracticeResult,
 } from '@questpilot/bindings';
@@ -55,6 +66,11 @@ import type {
 } from './schemas';
 
 export type {
+  AiChatContextOptions,
+  AiFileAttachment,
+  AiGradeAnswerInput,
+  AiGradeAnswerResult,
+  AiImageInput,
   AppError,
   ChangeEvent,
   CreatePromptInput,
@@ -70,20 +86,26 @@ export type {
   KnowledgeMastery,
   KnowledgePoint,
   McpServerStatus,
+  PublicApiProfile,
   QuestionKind,
   QuestionRecord,
   QuestionRevision,
   ReviewCardState,
   ReviewState,
+  SaveApiProfileInput,
   SemanticDedupResult,
   SemanticDuplicateGroup,
   SnapshotResult,
   SuccessResult,
+  TestApiConfigInput,
   TypesetAnswerMode,
   TypesetExportFormat,
   TypesetExportOptions,
   TypesetPreview,
   TypesetTemplate,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateInstallResult,
   WrongBookCount,
 };
 
@@ -207,10 +229,21 @@ export interface ApiConnectionResult {
   message?: string;
 }
 
+export interface AiStudyContextSummary {
+  enabled: boolean;
+  bankCount: number;
+  totalQuestions: number;
+  wrongCount: number;
+  dueReviewCount: number;
+  matchedQuestionCount: number;
+  focusedBankName?: string | null;
+}
+
 export interface AiChatResult {
   success: boolean;
   message?: string;
   content: string;
+  contextSummary?: AiStudyContextSummary;
 }
 
 export interface Prompt {

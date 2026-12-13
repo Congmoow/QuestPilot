@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { Globe, RotateCcw } from 'lucide-react';
+import { ArrowUp, Globe, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   DuotoneMonitor,
   DuotoneMoon,
@@ -7,7 +7,8 @@ import {
   DuotoneSun,
 } from '../../../components/MinimalIcons';
 import { ThemeContext } from '../../../components/Layout';
-import { SurfaceCard } from '../../../components/ui';
+import { ActionButton, SurfaceCard } from '../../../components/ui';
+import { useAppUpdater } from '../../updater/hooks/useAppUpdater';
 import {
   DEFAULT_APPEARANCE_PREFERENCES,
   FONT_FAMILY_META,
@@ -29,8 +30,16 @@ const LOCALE_OPTIONS: Array<{ value: LocaleCode; label: string }> = [
 
 const AppearanceSection = ({ embedded = false }: { embedded?: boolean }) => {
   const { locale, setLocale, t } = useLocale();
-  const { theme, resolvedTheme, setTheme, appearance, updateAppearance, resetAppearance } =
-    useContext(ThemeContext);
+  const {
+    theme,
+    resolvedTheme,
+    setTheme,
+    appearance,
+    updateAppearance,
+    resetAppearance,
+    openUpdateDialog,
+  } = useContext(ThemeContext);
+  const { updateInfo, hasUpdate, checking: checkingUpdate, checkForUpdate } = useAppUpdater();
 
   const themeOptions = [
     { value: 'system' as const, label: t(m.settings_theme_system), icon: DuotoneMonitor },
@@ -303,6 +312,44 @@ const AppearanceSection = ({ embedded = false }: { embedded?: boolean }) => {
             ? 'In Quicksort, when each partition splits the array evenly, the average time complexity is O(n log n).'
             : '在快速排序算法中，若每次划分都能将数组近似等分，则平均时间复杂度为 O(n log n)。'}
         </p>
+      </div>
+
+      {/* 软件版本与在线更新 */}
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200/80 bg-surface px-4 py-3 dark:border-[#292929] dark:bg-[#1c1c1c]">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+            <span>软件版本</span>
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-gray-600 dark:bg-[#262626] dark:text-gray-300">
+              v{updateInfo?.currentVersion || '2.0.0-alpha.1'}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            {hasUpdate && updateInfo
+              ? `发现新版本 v${updateInfo.latestVersion}，可直接一键下载更新`
+              : '自动检测 GitHub Releases 新版本，支持应用内直接更新'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {hasUpdate && updateInfo && (
+            <ActionButton size="sm" variant="success" icon={ArrowUp} onClick={openUpdateDialog}>
+              更新至 v{updateInfo.latestVersion}
+            </ActionButton>
+          )}
+          <ActionButton
+            size="sm"
+            variant="secondary"
+            icon={RefreshCw}
+            loading={checkingUpdate}
+            disabled={checkingUpdate}
+            onClick={() => {
+              void checkForUpdate({ silent: false }).then((res) => {
+                if (res?.hasUpdate) openUpdateDialog();
+              });
+            }}
+          >
+            检查更新
+          </ActionButton>
+        </div>
       </div>
     </>
   );

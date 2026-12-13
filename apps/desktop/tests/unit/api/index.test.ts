@@ -172,20 +172,148 @@ describe('tauri-specta 驱动的 API 门面', () => {
     );
   });
 
-  it('AI 问答传递消息与 promptId', async () => {
+  it('多套 API 配置方案支持列表、保存、一键切换与删除命令映射', async () => {
+    const { listApiProfiles, saveApiProfile, activateApiProfile, deleteApiProfile } =
+      await import('../../../src/api');
+
+    const mockProfile = {
+      id: 'profile-1',
+      name: 'DeepSeek 对话',
+      provider: 'deepseek',
+      apiUrl: 'https://api.deepseek.com',
+      modelId: 'deepseek-chat',
+      apiKeyPreview: 'sk-1••••9999',
+      hasApiKey: true,
+      isActive: true,
+      updatedAt: '1700000000000',
+    };
+
+    invokeMock.mockResolvedValueOnce([mockProfile]);
+    await expect(listApiProfiles()).resolves.toEqual([mockProfile]);
+    expect(invokeMock).toHaveBeenLastCalledWith('settings_list_api_profiles', undefined, undefined);
+
+    const saveInput = {
+      id: null,
+      name: 'GPT-4o 识图',
+      provider: 'openai',
+      apiUrl: 'https://api.openai.com',
+      modelId: 'gpt-4o',
+      apiKey: 'sk-vision-key',
+      activate: true,
+    };
+    invokeMock.mockResolvedValueOnce({ ...mockProfile, id: 'profile-2', name: 'GPT-4o 识图' });
+    await saveApiProfile(saveInput);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'settings_save_api_profile',
+      { input: saveInput },
+      undefined,
+    );
+
+    invokeMock.mockResolvedValueOnce({
+      apiKey: '',
+      apiKeyPreview: 'sk-1••••9999',
+      hasApiKey: true,
+      apiUrl: 'https://api.deepseek.com',
+      modelId: 'deepseek-chat',
+      provider: 'deepseek',
+    });
+    await activateApiProfile('profile-1');
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'settings_activate_api_profile',
+      { profileId: 'profile-1' },
+      undefined,
+    );
+
+    invokeMock.mockResolvedValueOnce([]);
+    await deleteApiProfile('profile-1');
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'settings_delete_api_profile',
+      { profileId: 'profile-1' },
+      undefined,
+    );
+  });
+
+  it('AI 问答传递消息、promptId 与学习上下文选项', async () => {
     const { chatWithAI } = await import('../../../src/api');
     invokeMock.mockResolvedValueOnce({ success: true, content: '回答' });
 
-    await chatWithAI([{ role: 'user', content: '问题' }], 7);
+    await chatWithAI([{ role: 'user', content: '问题' }], 7, {
+      enabled: true,
+      bankId: 3,
+      includeMatchedQuestions: true,
+    });
 
     expect(invokeMock).toHaveBeenCalledWith(
       'ai_chat',
       {
         messages: [{ role: 'user', content: '问题' }],
         promptId: 7,
+        contextOptions: {
+          enabled: true,
+          bankId: 3,
+          includeMatchedQuestions: true,
+        },
       },
       undefined,
     );
+  });
+
+  it('AI 图片 OCR 解析传递多图载荷与补充说明', async () => {
+    const { parseQuestionsFromImagesWithAI } = await import('../../../src/api');
+    invokeMock.mockResolvedValueOnce({
+      questions: [
+        {
+          type: 'single',
+          content: '图片识别出的题目',
+          options: [{ id: 'A', text: '选项A' }],
+          answer: 'A',
+          analysis: '',
+        },
+      ],
+      chunkErrors: [],
+      chunks: { total: 1, success: 1 },
+    });
+
+    const res = await parseQuestionsFromImagesWithAI(
+      [{ mimeType: 'image/png', data: 'data:image/png;base64,AAAA', name: 'shot.png' }],
+      '只提取选择题',
+    );
+
+    expect(res.questions).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith(
+      'ai_parse_questions_from_images',
+      {
+        images: [{ mimeType: 'image/png', data: 'data:image/png;base64,AAAA', name: 'shot.png' }],
+        extraText: '只提取选择题',
+      },
+      undefined,
+    );
+  });
+
+  it('AI 判卷调用 ai_grade_answer 并返回结构化评分结果', async () => {
+    const { gradeAnswerWithAI } = await import('../../../src/api');
+    const mockGrade = {
+      isCorrect: true,
+      score: 95,
+      feedback: '语义等价，忽略标点差异。',
+      blankResults: [true],
+      matchedPoints: ['核心要点'],
+      missingPoints: [],
+    };
+    invokeMock.mockResolvedValueOnce(mockGrade);
+
+    const payload = {
+      questionType: 'fill',
+      questionContent: 'TCP 中文全称是 ___',
+      referenceAnswer: '传输控制协议',
+      userAnswer: '传输控制协议。',
+      userBlanks: ['传输控制协议。'],
+      referenceBlanks: ['传输控制协议'],
+      analysis: null,
+    };
+
+    await expect(gradeAnswerWithAI(payload)).resolves.toEqual(mockGrade);
+    expect(invokeMock).toHaveBeenCalledWith('ai_grade_answer', { input: payload }, undefined);
   });
 
   it('迁移状态查询映射到 Tauri command', async () => {
@@ -288,5 +416,53 @@ describe('tauri-specta 驱动的 API 门面', () => {
     expect(listenMock).toHaveBeenCalledWith('db-changed-event', expect.any(Function));
     expect(received).toHaveLength(1);
     expect(dispose).toBe(unlisten);
+  });
+
+  it('应用更新检查与流式下载通过 Tauri Channel 传递实时进度', async () => {
+    const { checkAppUpdate, downloadAndInstallAppUpdate } = await import('../../../src/api');
+    const mockCheck = {
+      hasUpdate: true,
+      currentVersion: '2.0.0-alpha.1',
+      latestVersion: '2.0.1',
+      releaseName: 'QuestPilot v2.0.1',
+      releaseNotes: '修复与优化',
+      publishedAt: '2026-12-13T12:00:00Z',
+      htmlUrl: 'https://github.com/Congmoow/QuestPilot/releases/tag/v2.0.1',
+      assetName: 'QuestPilot_2.0.1_x64-setup.exe',
+      assetUrl:
+        'https://github.com/Congmoow/QuestPilot/releases/download/v2.0.1/QuestPilot_2.0.1_x64-setup.exe',
+      assetSize: 102400,
+      canDirectInstall: true,
+    };
+    invokeMock.mockResolvedValueOnce(mockCheck);
+    await expect(checkAppUpdate()).resolves.toEqual(mockCheck);
+    expect(invokeMock).toHaveBeenLastCalledWith('app_check_update', undefined, undefined);
+
+    const progressEvents: unknown[] = [];
+    invokeMock.mockImplementationOnce(async (_cmd, args) => {
+      const ch = (args as { onProgress: { onmessage?: (msg: unknown) => void } }).onProgress;
+      ch.onmessage?.({
+        stage: 'downloading',
+        downloadedBytes: 51200,
+        totalBytes: 102400,
+        percent: 50,
+        message: '正在下载...',
+      });
+      return {
+        launched: true,
+        willExit: true,
+        installerPath: 'C:\\temp\\setup.exe',
+        message: '安装程序已启动',
+      };
+    });
+
+    const installRes = await downloadAndInstallAppUpdate(
+      mockCheck.assetUrl,
+      mockCheck.assetName,
+      mockCheck.latestVersion,
+      (p) => progressEvents.push(p),
+    );
+    expect(installRes.launched).toBe(true);
+    expect(progressEvents).toHaveLength(1);
   });
 });

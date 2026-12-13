@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle,
   ChevronLeft,
   ChevronRight,
   Flag,
+  Loader2,
   LogOut,
+  RefreshCw,
+  Sparkles,
   ThumbsDown,
   ThumbsUp,
   XCircle,
@@ -31,7 +35,12 @@ import type {
 } from '../../../types/viewModels';
 import { TYPE_LABELS } from '../../../lib/questionLabels';
 import { preloadMathEngine } from '../../../lib/mathGrading';
-import { normalizeFillAnswer } from '../../../lib/practiceHelpers';
+import {
+  isFillAnswerCorrect,
+  isFillBlankCorrect,
+  normalizeFillAnswer,
+} from '../../../lib/practiceHelpers';
+import type { QuestionAiGradeState } from '../hooks/useQuizAiGrading';
 
 export type SharedQuizProps = {
   questions: PracticeQuestion[];
@@ -46,6 +55,12 @@ export type SharedQuizProps = {
   canSubmit: boolean;
   finishing?: boolean;
   exitLabel?: string;
+  hasApiKey?: boolean;
+  aiGradingEnabled?: boolean;
+  setAiGradingEnabled?: (enabled: boolean) => void;
+  aiGradings?: Record<number, QuestionAiGradeState>;
+  hasPendingAiGrading?: boolean;
+  triggerAiGrade?: (question: PracticeQuestion) => void;
   handleAnswer: (questionId: number, answer: string) => void;
   handleFillAnswer: (questionId: number, blankCount: number, index: number, value: string) => void;
   toggleMultipleAnswer: (questionId: number, option: string) => void;
@@ -71,6 +86,12 @@ const PracticeQuiz = ({
   canSubmit,
   finishing = false,
   exitLabel = '退出练习',
+  hasApiKey = false,
+  aiGradingEnabled = true,
+  setAiGradingEnabled,
+  aiGradings,
+  hasPendingAiGrading = false,
+  triggerAiGrade,
   handleAnswer,
   handleFillAnswer,
   toggleMultipleAnswer,
@@ -91,6 +112,17 @@ const PracticeQuiz = ({
       void preloadMathEngine();
     }
   }, [questions]);
+
+  const currentAiGrade = currentQuestion ? aiGradings?.[currentQuestion.id] : undefined;
+  const isCurrentAiLoading = currentAiGrade?.status === 'loading';
+  const currentManualVerdict = currentQuestion ? selfEvaluations[currentQuestion.id] : undefined;
+  const isWaitingForCurrentAi = isCurrentAiLoading && currentManualVerdict === undefined;
+  const isLastQuestion = currentIndex >= questions.length - 1;
+  const blockNext =
+    needsSelfEval ||
+    isWaitingForCurrentAi ||
+    finishing ||
+    (isLastQuestion && hasPendingAiGrading && currentManualVerdict === undefined);
 
   // 键盘快捷键：数字/字母选答 + Enter 确认/下一题（输入框聚焦时不拦截字母数字）
   useEffect(() => {
@@ -113,7 +145,7 @@ const PracticeQuiz = ({
         if (!submitted && canSubmit) {
           e.preventDefault();
           submitAnswer();
-        } else if (e.key === 'Enter' && submitted && !needsSelfEval && !finishing) {
+        } else if (e.key === 'Enter' && submitted && !blockNext) {
           e.preventDefault();
           nextQuestion();
         }
@@ -126,7 +158,7 @@ const PracticeQuiz = ({
         return;
       }
 
-      if (!inInput && e.key === 'ArrowRight' && submitted && !needsSelfEval && !finishing) {
+      if (!inInput && e.key === 'ArrowRight' && submitted && !blockNext) {
         e.preventDefault();
         nextQuestion();
         return;
@@ -172,7 +204,7 @@ const PracticeQuiz = ({
     currentIndex,
     submitted,
     canSubmit,
-    needsSelfEval,
+    blockNext,
     finishing,
     exitDialogOpen,
     earlyFinishOpen,
@@ -197,8 +229,163 @@ const PracticeQuiz = ({
     currentQuestion.type === 'fill' ? normalizeFillAnswer(currentQuestion.answer, blankCount) : [];
 
   const isMultiple = currentQuestion.type === 'multiple';
+  const isFill = currentQuestion.type === 'fill';
   const isShort = currentQuestion.type === 'short';
+  const shortUserText = isShort ? String(userAnswers[currentQuestion.id] || '').trim() : '';
   const shortEval = selfEvaluations[currentQuestion.id];
+  const hasSubjectiveQuestions = questions.some((q) => q.type === 'fill' || q.type === 'short');
+  const localFillCorrect = isFill
+    ? isFillAnswerCorrect(currentQuestion, userAnswers[currentQuestion.id])
+    : false;
+  const aiFillBlankResults =
+    isFill &&
+    currentAiGrade?.status === 'done' &&
+    Array.isArray(currentAiGrade.result.blankResults) &&
+    currentAiGrade.result.blankResults.length === blankCount
+      ? currentAiGrade.result.blankResults
+      : null;
+
+  const renderAiGradeFeedback = () => {
+    if (!showResult || (!isFill && !isShort)) return null;
+
+    if (currentAiGrade?.status === 'loading') {
+      return (
+        <div
+          data-testid="ai-grade-loading"
+          className="flex items-center gap-3 rounded-2xl border border-gray-200/90 bg-gray-50/80 px-4 py-3.5 text-sm text-gray-700 dark:border-[#2a2a2a] dark:bg-[#191919] dark:text-gray-200"
+        >
+          <Loader2 size={16} className="shrink-0 animate-spin text-gray-600 dark:text-gray-300" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">AI 正在语义判卷中...</p>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              自动忽略无关空格、标点、大小写及同义表述差异
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    if (currentAiGrade?.status === 'error') {
+      return (
+        <div
+          data-testid="ai-grade-error"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <AlertCircle size={15} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="leading-5">AI 判卷未完成：{currentAiGrade.message}</span>
+          </div>
+          {hasApiKey && triggerAiGrade && (
+            <ActionButton
+              size="sm"
+              variant="secondary"
+              icon={RefreshCw}
+              onClick={() => triggerAiGrade(currentQuestion)}
+            >
+              重试判卷
+            </ActionButton>
+          )}
+        </div>
+      );
+    }
+
+    if (currentAiGrade?.status === 'done') {
+      const { result } = currentAiGrade;
+      const matchedPoints = result.matchedPoints ?? [];
+      const missingPoints = result.missingPoints ?? [];
+      const overriddenByUser = shortEval !== undefined && shortEval !== result.isCorrect;
+
+      return (
+        <div
+          data-testid="ai-grade-result"
+          className={cn(
+            'rounded-2xl border p-4 transition-colors',
+            result.isCorrect
+              ? 'border-emerald-200/90 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/20'
+              : 'border-amber-200/90 bg-amber-50/50 dark:border-amber-900/60 dark:bg-amber-950/20',
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-gray-100">
+                <Sparkles size={14} />
+                AI 语义判卷
+              </span>
+              <span
+                className={cn(
+                  'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                  result.isCorrect
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'
+                    : 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-200',
+                )}
+              >
+                {result.isCorrect ? '判定正确' : '判定有误'}
+              </span>
+              <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-gray-700 ring-1 ring-gray-200/80 dark:bg-[#181818] dark:text-gray-200 dark:ring-[#2e2e2e]">
+                {result.score} / 100 分
+              </span>
+              {overriddenByUser && (
+                <span className="rounded-full bg-gray-900/10 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-white/10 dark:text-gray-300">
+                  已按手动改判生效
+                </span>
+              )}
+            </div>
+            {hasApiKey && triggerAiGrade && (
+              <button
+                type="button"
+                onClick={() => triggerAiGrade(currentQuestion)}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+              >
+                <RefreshCw size={12} />
+                重新判卷
+              </button>
+            )}
+          </div>
+
+          <p className="mt-2.5 text-sm leading-6 text-gray-700 dark:text-gray-200">
+            {result.feedback}
+          </p>
+
+          {(matchedPoints.length > 0 || missingPoints.length > 0) && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {matchedPoints.length > 0 && (
+                <div className="rounded-xl bg-white/75 px-3 py-2 text-xs dark:bg-[#161616]/80">
+                  <p className="mb-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                    命中要点
+                  </p>
+                  <ul className="space-y-1 text-gray-700 dark:text-gray-300">
+                    {matchedPoints.map((pt, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <Check size={12} className="mt-0.5 shrink-0 text-emerald-500" />
+                        <span>{pt}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {missingPoints.length > 0 && (
+                <div className="rounded-xl bg-white/75 px-3 py-2 text-xs dark:bg-[#161616]/80">
+                  <p className="mb-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                    待补充 / 偏差点
+                  </p>
+                  <ul className="space-y-1 text-gray-700 dark:text-gray-300">
+                    {missingPoints.map((pt, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <AlertCircle size={12} className="mt-0.5 shrink-0 text-amber-500" />
+                        <span>{pt}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return null;
+  };
 
   return (
     <>
@@ -208,13 +395,35 @@ const PracticeQuiz = ({
         answeredCount={answeredCount}
         headerActions={
           <>
+            {hasApiKey && hasSubjectiveQuestions && setAiGradingEnabled && (
+              <button
+                type="button"
+                data-testid="ai-grading-toggle"
+                onClick={() => setAiGradingEnabled(!aiGradingEnabled)}
+                aria-pressed={aiGradingEnabled}
+                title={
+                  aiGradingEnabled
+                    ? '已开启填空/简答题 AI 语义判卷（点击关闭自动判卷）'
+                    : '已关闭自动 AI 判卷，仍可单题手动触发（点击开启）'
+                }
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-control border px-2.5 text-xs font-medium transition-colors',
+                  aiGradingEnabled
+                    ? 'border-gray-900 bg-gray-900 text-white hover:bg-gray-800 dark:border-gray-200 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white'
+                    : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:text-gray-800 dark:border-[#2e2e2e] dark:bg-[#161616] dark:text-gray-400 dark:hover:border-[#404040] dark:hover:text-gray-200',
+                )}
+              >
+                <Sparkles size={13} />
+                <span>AI 判卷：{aiGradingEnabled ? '开' : '关'}</span>
+              </button>
+            )}
             {answeredCount > 0 && currentIndex < questions.length - 1 && (
               <ActionButton
                 variant="secondary"
                 size="sm"
                 icon={Flag}
                 onClick={() => setEarlyFinishOpen(true)}
-                disabled={finishing}
+                disabled={finishing || hasPendingAiGrading}
               >
                 提前交卷 ({answeredCount})
               </ActionButton>
@@ -252,21 +461,35 @@ const PracticeQuiz = ({
         }
         actions={
           !submitted ? (
-            <ActionButton onClick={submitAnswer} disabled={!canSubmit}>
-              {isShort ? '查看参考答案' : '确认答案'}
+            <ActionButton
+              icon={
+                isShort && shortUserText && hasApiKey && aiGradingEnabled ? Sparkles : undefined
+              }
+              onClick={submitAnswer}
+              disabled={!canSubmit}
+            >
+              {isShort
+                ? shortUserText && hasApiKey && aiGradingEnabled
+                  ? '提交并 AI 判卷'
+                  : '查看参考答案'
+                : '确认答案'}
             </ActionButton>
           ) : (
             <ActionButton
               icon={ChevronRight}
               onClick={nextQuestion}
-              disabled={needsSelfEval || finishing}
-              loading={finishing}
+              disabled={blockNext}
+              loading={finishing || isCurrentAiLoading || (isLastQuestion && hasPendingAiGrading)}
             >
-              {needsSelfEval
-                ? '请先完成自评'
-                : currentIndex < questions.length - 1
-                  ? '下一题'
-                  : '查看结果'}
+              {isCurrentAiLoading
+                ? 'AI 判卷中...'
+                : needsSelfEval
+                  ? '请先完成自评'
+                  : isLastQuestion && hasPendingAiGrading
+                    ? '等待判卷完成...'
+                    : !isLastQuestion
+                      ? '下一题'
+                      : '查看结果'}
             </ActionButton>
           )
         }
@@ -401,10 +624,18 @@ const PracticeQuiz = ({
             {currentQuestion.type === 'fill' && (
               <div className="space-y-3">
                 {Array.from({ length: blankCount }).map((_, index) => {
-                  const userItem = (fillValues[index] || '').trim().toLowerCase();
-                  const correctItem = (fillCorrectValues[index] || '').trim().toLowerCase();
-                  const isBlankRight = showResult && userItem === correctItem;
-                  const isBlankWrong = showResult && userItem !== correctItem;
+                  const blankVerdict = showResult
+                    ? isCurrentAiLoading
+                      ? null
+                      : aiFillBlankResults
+                        ? aiFillBlankResults[index]
+                        : isFillBlankCorrect(
+                            fillCorrectValues[index] || '',
+                            fillValues[index] || '',
+                          )
+                    : null;
+                  const isBlankRight = blankVerdict === true;
+                  const isBlankWrong = blankVerdict === false;
                   return (
                     <div
                       key={index}
@@ -429,13 +660,61 @@ const PracticeQuiz = ({
                   );
                 })}
                 {showResult && (
-                  <AlertBanner type="success" title="参考答案">
-                    {fillCorrectValues.map((a, i) => (
-                      <p key={i}>
-                        第 {i + 1} 空：{a || '（未设置）'}
-                      </p>
-                    ))}
-                  </AlertBanner>
+                  <>
+                    <AlertBanner type="success" title="参考答案">
+                      {fillCorrectValues.map((a, i) => (
+                        <p key={i}>
+                          第 {i + 1} 空：{a || '（未设置）'}
+                        </p>
+                      ))}
+                    </AlertBanner>
+                    {renderAiGradeFeedback()}
+                    {(!localFillCorrect || currentAiGrade || shortEval !== undefined) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-gray-200/90 bg-gray-50/70 px-4 py-3 dark:border-[#2a2a2a] dark:bg-[#191919]">
+                        <span className="text-xs text-gray-500 dark:text-gray-400">
+                          {currentAiGrade?.status === 'done'
+                            ? '不认可 AI 判定？可随时手动改判：'
+                            : '仅格式/同义词差异？可交由 AI 语义判卷或手动改判：'}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {hasApiKey && !currentAiGrade && triggerAiGrade && (
+                            <ActionButton
+                              size="sm"
+                              variant="secondary"
+                              icon={Sparkles}
+                              onClick={() => triggerAiGrade(currentQuestion)}
+                            >
+                              AI 语义判卷
+                            </ActionButton>
+                          )}
+                          <ActionButton
+                            size="sm"
+                            variant={
+                              !isCurrentAiLoading && isCorrect(currentQuestion)
+                                ? 'success'
+                                : 'secondary'
+                            }
+                            icon={ThumbsUp}
+                            onClick={() => evaluateShortAnswer(currentQuestion.id, true)}
+                          >
+                            标为答对
+                          </ActionButton>
+                          <ActionButton
+                            size="sm"
+                            variant={
+                              !isCurrentAiLoading && !isCorrect(currentQuestion)
+                                ? 'danger'
+                                : 'secondary'
+                            }
+                            icon={ThumbsDown}
+                            onClick={() => evaluateShortAnswer(currentQuestion.id, false)}
+                          >
+                            标为答错
+                          </ActionButton>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -446,7 +725,11 @@ const PracticeQuiz = ({
                   value={String(userAnswers[currentQuestion.id] || '')}
                   onChange={(e) => handleAnswer(currentQuestion.id, e.target.value)}
                   disabled={submitted}
-                  placeholder="可先写出你的回答要点，或直接点击下方按钮对照参考答案自评..."
+                  placeholder={
+                    hasApiKey && aiGradingEnabled
+                      ? '请写出你的回答要点，提交后将自动由 AI 语义判卷，也可留空直接对照参考答案自评...'
+                      : '可先写出你的回答要点，或直接点击下方按钮对照参考答案自评...'
+                  }
                   rows={5}
                 />
                 {showResult && (
@@ -457,11 +740,26 @@ const PracticeQuiz = ({
                         className="bg-transparent p-0"
                       />
                     </AlertBanner>
+                    {renderAiGradeFeedback()}
                     <div className="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/60">
                       <p className="mb-3 text-sm font-semibold text-gray-700 dark:text-gray-200">
-                        请对照参考答案进行自评（自评结果将计入正确率与错题本）：
+                        {currentAiGrade?.status === 'done'
+                          ? 'AI 已自动采纳判分结果，你也可以手动修正（将计入正确率与错题本）：'
+                          : isCurrentAiLoading
+                            ? '正在等待 AI 判卷，也可以直接手动自评：'
+                            : '请对照参考答案进行自评（自评结果将计入正确率与错题本）：'}
                       </p>
                       <div className="flex flex-wrap gap-3">
+                        {hasApiKey && shortUserText && !currentAiGrade && triggerAiGrade && (
+                          <ActionButton
+                            size="sm"
+                            variant="secondary"
+                            icon={Sparkles}
+                            onClick={() => triggerAiGrade(currentQuestion)}
+                          >
+                            AI 智能判卷
+                          </ActionButton>
+                        )}
                         <ActionButton
                           size="sm"
                           variant={shortEval === true ? 'success' : 'secondary'}
@@ -491,7 +789,7 @@ const PracticeQuiz = ({
               </AlertBanner>
             )}
 
-            {showResult && (!isShort || shortEval !== undefined) && (
+            {showResult && !isCurrentAiLoading && (!isShort || shortEval !== undefined) && (
               <div className="flex items-center gap-2">
                 {isCorrect(currentQuestion) ? (
                   <CheckCircle className="text-green-500" size={18} />
