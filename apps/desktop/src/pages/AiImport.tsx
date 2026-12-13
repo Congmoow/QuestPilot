@@ -45,6 +45,7 @@ import {
   SegmentedTabs,
   SurfaceCard,
 } from '../components/ui';
+import { AI_IMPORT_FILE_ACCEPT } from '../lib/documentUpload';
 import { TYPE_LABELS } from '../lib/questionLabels';
 import {
   useAiImport,
@@ -178,6 +179,7 @@ const AiImport = () => {
     draggingFilePaths,
     dragPosition,
     fileIconUrl,
+    extractingFile,
     parsing,
     parsedQuestions,
     error,
@@ -209,13 +211,9 @@ const AiImport = () => {
       ? '拖拽 .toml 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴'
       : mode === 'json'
         ? '拖拽 .json 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴'
-        : '支持粘贴文本、Ctrl+V 粘贴截图、上传或拖入题目图片（OCR 识别）及 .md / .txt 文件';
+        : '支持粘贴文本、Ctrl+V 粘贴截图、上传或拖入 Word / PDF / Excel、图片（OCR 识别）及 .md / .txt 文件';
   const currentFileAccept =
-    mode === 'toml'
-      ? '.toml'
-      : mode === 'json'
-        ? '.json,application/json'
-        : '.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif,.bmp';
+    mode === 'toml' ? '.toml' : mode === 'json' ? '.json,application/json' : AI_IMPORT_FILE_ACCEPT;
 
   const handleOpenFilePicker = () => {
     if (!fileInputRef.current) return;
@@ -323,7 +321,7 @@ const AiImport = () => {
       <div className="space-y-6">
         <PageHeader
           title="题目导入"
-          subtitle="支持 AI 文本 / 图片 OCR 解析、JSON 与 TOML 批量导入"
+          subtitle="支持 Word / PDF / Excel 文档、图片 OCR、文本 AI 解析及 JSON / TOML 批量导入"
         />
 
         <SegmentedTabs
@@ -392,7 +390,7 @@ const AiImport = () => {
                       variant="secondary"
                       icon={File}
                       onClick={() => setShowFileRawEditor(false)}
-                      disabled={parsing || importing}
+                      disabled={extractingFile || parsing || importing}
                     >
                       文件视图
                     </ActionButton>
@@ -403,7 +401,7 @@ const AiImport = () => {
                       variant="secondary"
                       icon={ImagePlus}
                       onClick={handleOpenImagePicker}
-                      disabled={parsing || importing}
+                      disabled={extractingFile || parsing || importing}
                     >
                       上传图片
                     </ActionButton>
@@ -413,9 +411,10 @@ const AiImport = () => {
                     variant="secondary"
                     icon={FolderOpen}
                     onClick={handleOpenFilePicker}
-                    disabled={parsing || importing}
+                    disabled={extractingFile || parsing || importing}
+                    loading={extractingFile}
                   >
-                    选择文件
+                    {extractingFile ? '提取中...' : '选择文件'}
                   </ActionButton>
                 </div>
               }
@@ -450,18 +449,28 @@ const AiImport = () => {
                               <p className="truncate text-[11px] font-medium text-gray-900 dark:text-gray-100">
                                 {activeLoadedFile.name}
                               </p>
+                              {activeLoadedFile.summary && (
+                                <p
+                                  className="mt-0.5 truncate text-[10px] text-gray-500 dark:text-gray-400"
+                                  title={activeLoadedFile.summary}
+                                >
+                                  {activeLoadedFile.summary}
+                                </p>
+                              )}
                               <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] text-gray-400 dark:text-gray-500">
                                 {activeFileSizeLabel && (
                                   <span className="tabular-nums">{activeFileSizeLabel}</span>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => setShowFileRawEditor(true)}
-                                  className="inline-flex items-center gap-0.5 text-gray-500 underline-offset-2 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
-                                >
-                                  <Eye size={10} />
-                                  原文
-                                </button>
+                                {inputText.trim().length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowFileRawEditor(true)}
+                                    className="inline-flex items-center gap-0.5 text-gray-500 underline-offset-2 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
+                                  >
+                                    <Eye size={10} />
+                                    原文
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -620,21 +629,24 @@ const AiImport = () => {
                   icon={attachedImages.length > 0 ? ScanText : Wand2}
                   onClick={handleParse}
                   disabled={
+                    extractingFile ||
                     parsing ||
                     importing ||
                     !hasApiKey ||
                     (!inputText.trim() && attachedImages.length === 0)
                   }
-                  loading={parsing}
+                  loading={extractingFile || parsing}
                   className="min-w-48 flex-1"
                 >
-                  {parsing
-                    ? attachedImages.length > 0
-                      ? 'OCR 识别解析中...'
-                      : 'AI 解析中...'
-                    : attachedImages.length > 0
-                      ? `OCR 识别并解析 (${attachedImages.length} 张图)`
-                      : 'AI 智能解析'}
+                  {extractingFile
+                    ? '正在提取文档内容...'
+                    : parsing
+                      ? attachedImages.length > 0
+                        ? 'OCR 识别解析中...'
+                        : 'AI 解析中...'
+                      : attachedImages.length > 0
+                        ? `OCR 识别并解析 (${attachedImages.length} 张图)`
+                        : 'AI 智能解析'}
                 </ActionButton>
               ) : mode === 'json' ? (
                 <ActionButton

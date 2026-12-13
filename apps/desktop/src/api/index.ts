@@ -38,6 +38,7 @@ import type {
   DashboardStats,
   DbHealthStatus,
   DedupResult,
+  DocumentExtractResult,
   DraftData,
   DueReviewItem,
   FileSelectionResult,
@@ -106,10 +107,12 @@ export type {
   DbChangedBatch,
   DbHealthStatus,
   DedupResult,
+  DocumentExtractResult,
   DueReviewItem,
   DuplicateGroup,
   DraftData,
   ErrorCode,
+  ExtractedDocumentImage,
   FileSelectionResult,
   FsrsForecastDay,
   FsrsOptimizationResult,
@@ -726,6 +729,17 @@ export const parseIngestFile = async (filePath: string): Promise<IngestParseResu
   return commands.ingestParseFile(filePath);
 };
 
+export const extractDocumentFile = async (filePath: string): Promise<DocumentExtractResult> => {
+  return commands.documentExtractFile(filePath);
+};
+
+export const extractDocumentBytes = async (
+  fileName: string,
+  dataBase64: string,
+): Promise<DocumentExtractResult> => {
+  return commands.documentExtractBytes(fileName, dataBase64);
+};
+
 export const exportAnkiApkg = async (bankId: number): Promise<SaveDialogResult> => {
   return normalizeSaveDialogResult(await commands.ankiExportApkg(bankId));
 };
@@ -906,6 +920,10 @@ export default {
     selectFile: selectIngestFile,
     parseFile: parseIngestFile,
     exportAnkiApkg,
+  },
+  document: {
+    extractFile: extractDocumentFile,
+    extractBytes: extractDocumentBytes,
   },
   mcp: {
     getStatus: getMcpStatus,

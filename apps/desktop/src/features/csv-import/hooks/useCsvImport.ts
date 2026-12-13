@@ -15,6 +15,7 @@ import {
 import { queryKeys } from '../../../api/queryKeys';
 import type { ImportResult, ParseResult, QuestionBank } from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
+import { isBatchImportDocumentPath, isBatchImportSupportedPath } from '../../../lib/documentUpload';
 
 type UploadStatus = 'idle' | 'uploading' | 'parsing' | 'parsed' | 'importing' | 'success' | 'error';
 
@@ -74,12 +75,9 @@ export const useCsvImport = () => {
             return;
           }
           setDraggingCsv(false);
-          const supportedPath = payload.paths?.find((p) => {
-            const lower = p.toLowerCase();
-            return lower.endsWith('.csv') || lower.endsWith('.docx') || lower.endsWith('.xlsx');
-          });
+          const supportedPath = payload.paths?.find((p) => isBatchImportSupportedPath(p));
           if (!supportedPath) {
-            setErrorMessage('请拖入 .csv / .docx / .xlsx 格式的文件');
+            setErrorMessage('请拖入 .csv / .docx / .doc / .pdf / .xlsx / .xls 格式的文件');
             return;
           }
           const fileName = supportedPath.split(/[/\\]/).pop() || supportedPath;
@@ -155,7 +153,7 @@ export const useCsvImport = () => {
         setImportResult(null);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '选择 Word / Excel 文档失败');
+      setErrorMessage(error instanceof Error ? error.message : '选择 Word / PDF / Excel 文档失败');
     }
   };
 
@@ -164,8 +162,7 @@ export const useCsvImport = () => {
     setUploadStatus('parsing');
     setErrorMessage('');
     try {
-      const lower = filePath.toLowerCase();
-      if (lower.endsWith('.docx') || lower.endsWith('.xlsx')) {
+      if (isBatchImportDocumentPath(filePath)) {
         const ingested = await parseIngestFile(filePath);
         const mapped: ParseResult = {
           valid: ingested.questions as unknown as ParseResult['valid'],

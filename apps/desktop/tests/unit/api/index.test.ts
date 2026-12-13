@@ -465,4 +465,33 @@ describe('tauri-specta 驱动的 API 门面', () => {
     expect(installRes.launched).toBe(true);
     expect(progressEvents).toHaveLength(1);
   });
+
+  it('文档提取接口正确调用 document_extract_bytes 与 document_extract_file', async () => {
+    const { extractDocumentBytes, extractDocumentFile } = await import('../../../src/api');
+    const mockExtracted = {
+      format: 'pdf',
+      text: '### 第 1 页\n\n1. HTTP 默认端口是 80',
+      summary: '1 页',
+      pageCount: 1,
+      sheetCount: null,
+      images: [],
+      warnings: [],
+    };
+
+    invokeMock.mockResolvedValueOnce(mockExtracted);
+    await expect(extractDocumentBytes('exam.pdf', 'JVBERi0xLjQK')).resolves.toEqual(mockExtracted);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'document_extract_bytes',
+      { fileName: 'exam.pdf', dataBase64: 'JVBERi0xLjQK' },
+      undefined,
+    );
+
+    invokeMock.mockResolvedValueOnce(mockExtracted);
+    await expect(extractDocumentFile('D:\\docs\\exam.pdf')).resolves.toEqual(mockExtracted);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'document_extract_file',
+      { filePath: 'D:\\docs\\exam.pdf' },
+      undefined,
+    );
+  });
 });

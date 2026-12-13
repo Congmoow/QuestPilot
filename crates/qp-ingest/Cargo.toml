@@ -6,9 +6,14 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+base64.workspace = true
 blake3.workspace = true
+calamine.workspace = true
+cfb.workspace = true
 crc32fast.workspace = true
+encoding_rs.workspace = true
 flate2.workspace = true
+pdf_oxide.workspace = true
 qp-domain = { path = "../qp-domain" }
 quick-xml.workspace = true
 serde.workspace = true

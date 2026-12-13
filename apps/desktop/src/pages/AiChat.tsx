@@ -39,6 +39,7 @@ import {
   getAiProviderDisplayInfo,
   resolveAiProviderId,
 } from '../features/ai-chat/utils/providerAssets';
+import { CHAT_FILE_ACCEPT } from '../lib/documentUpload';
 
 const FeatureIcon0 = (props: { size?: number }) => <AiChatFeatureIcon index={0} {...props} />;
 const FeatureIcon1 = (props: { size?: number }) => <AiChatFeatureIcon index={1} {...props} />;
@@ -75,9 +76,6 @@ const features: AIChatWelcomeFeature[] = [
   },
 ];
 
-const CHAT_FILE_ACCEPT =
-  '.md,.markdown,.txt,.json,.toml,.csv,.tsv,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.h,.rs,.go,.sql,.html,.css,.xml,.yaml,.yml,.log,.ini,.conf';
-
 function formatBytes(bytes?: number | null): string | null {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
   if (bytes < 1024) return `${bytes} B`;
@@ -98,6 +96,8 @@ const AiChat = () => {
     setInput,
     attachedImages,
     attachedFiles,
+    extractingFiles,
+    draggingFiles,
     handleAddImages,
     handleAddFiles,
     handleRemoveImage,
@@ -242,6 +242,19 @@ const AiChat = () => {
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {draggingFiles && (
+          <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-gray-900/50 bg-white/85 backdrop-blur-xs dark:border-gray-200/50 dark:bg-[#161616]/85">
+            <div className="flex flex-col items-center gap-2 text-center">
+              <FileUp size={26} className="text-gray-700 dark:text-gray-200" />
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                松开即可添加附件
+              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                支持 Word (.docx/.doc)、PDF、Excel (.xlsx/.xls)、图片及常见文本/代码文件
+              </p>
+            </div>
+          </div>
+        )}
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
@@ -449,8 +462,8 @@ const AiChat = () => {
             onPaste={handleComposerPaste}
             onSend={() => void handleSend()}
             loading={loading}
-            disabled={!input.trim() && !hasAttachments}
-            placeholder="可直接问学情、错题规律或题库原题，也可以点左下角 + 上传图片或文件..."
+            disabled={extractingFiles || (!input.trim() && !hasAttachments)}
+            placeholder="可直接问学情、错题规律或题库原题，也可点左下角 + 上传 Word / PDF / Excel 或图片..."
             attachments={
               hasAttachments ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -488,38 +501,45 @@ const AiChat = () => {
                       </button>
                     </div>
                   ))}
-                  {attachedFiles.map((file) => (
-                    <div
-                      key={file.id}
-                      data-testid="chat-composer-file"
-                      className="group relative flex h-14 max-w-[200px] items-center gap-2 rounded-xl border border-gray-200/90 bg-gray-50/90 pl-2.5 pr-7 dark:border-[#323232] dark:bg-[#242424]"
-                    >
-                      <DesktopFileIcon fileName={file.name} iconUrl={file.iconUrl} size={28} />
-                      <div className="min-w-0">
-                        <p
-                          className="truncate text-xs font-medium text-gray-800 dark:text-gray-100"
-                          title={file.name}
-                        >
-                          {file.name}
-                        </p>
-                        {formatBytes(file.size) && (
-                          <p className="text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
-                            {formatBytes(file.size)}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`移除文件 ${file.name}`}
-                        title="移除文件"
-                        disabled={loading}
-                        onClick={() => handleRemoveFile(file.id)}
-                        className="absolute right-1.5 top-1.5 inline-flex size-4 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
+                  {attachedFiles.map((file) => {
+                    const sizeText = formatBytes(file.size);
+                    const metaLine = [sizeText, file.summary].filter(Boolean).join(' · ');
+                    return (
+                      <div
+                        key={file.id}
+                        data-testid="chat-composer-file"
+                        className="group relative flex h-14 max-w-[230px] items-center gap-2 rounded-xl border border-gray-200/90 bg-gray-50/90 pl-2.5 pr-7 dark:border-[#323232] dark:bg-[#242424]"
                       >
-                        <X size={10} />
-                      </button>
-                    </div>
-                  ))}
+                        <DesktopFileIcon fileName={file.name} iconUrl={file.iconUrl} size={28} />
+                        <div className="min-w-0">
+                          <p
+                            className="truncate text-xs font-medium text-gray-800 dark:text-gray-100"
+                            title={file.name}
+                          >
+                            {file.name}
+                          </p>
+                          {metaLine && (
+                            <p
+                              className="truncate text-[10px] tabular-nums text-gray-400 dark:text-gray-500"
+                              title={metaLine}
+                            >
+                              {metaLine}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`移除文件 ${file.name}`}
+                          title="移除文件"
+                          disabled={loading || extractingFiles}
+                          onClick={() => handleRemoveFile(file.id)}
+                          className="absolute right-1.5 top-1.5 inline-flex size-4 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : undefined
             }
@@ -528,16 +548,22 @@ const AiChat = () => {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    disabled={loading}
+                    disabled={loading || extractingFiles}
                     aria-label="添加附件"
-                    title="上传图片或文件"
+                    title={
+                      extractingFiles ? '正在解析文档...' : '上传图片或 Word / PDF / Excel 文件'
+                    }
                     data-testid="chat-attach-trigger"
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-gray-200/90 bg-gray-50/80 text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#343434] dark:bg-[#242424] dark:text-gray-300 dark:hover:border-[#484848] dark:hover:bg-[#2c2c2c] dark:hover:text-white"
                   >
-                    <Plus size={16} strokeWidth={2} />
+                    {extractingFiles ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Plus size={16} strokeWidth={2} />
+                    )}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-56">
+                <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60">
                   <DropdownMenuItem
                     onSelect={handleOpenImagePicker}
                     className="cursor-pointer py-2"
@@ -559,7 +585,7 @@ const AiChat = () => {
                         上传文件
                       </p>
                       <p className="text-[11px] font-normal text-gray-400 dark:text-gray-500">
-                        MD / TXT / CSV / JSON / 代码等
+                        Word / PDF / Excel / MD / 代码等
                       </p>
                     </div>
                   </DropdownMenuItem>

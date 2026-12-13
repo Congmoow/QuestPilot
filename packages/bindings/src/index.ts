@@ -103,6 +103,8 @@ export const commands = {
 	typesetExportBank: (options: TypesetExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<FileSaveResult>("typeset_export_bank", { options }, _options),
 	ingestSelectFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("ingest_select_file", undefined, options),
 	ingestParseFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<IngestParseResult>("ingest_parse_file", { filePath }, options),
+	documentExtractFile: (filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<DocumentExtractResult>("document_extract_file", { filePath }, options),
+	documentExtractBytes: (fileName: string, dataBase64: string, options?: InvokeOptions) => __TAURI_INVOKE<DocumentExtractResult>("document_extract_bytes", { fileName, dataBase64 }, options),
 	ankiExportApkg: (bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<FileSaveResult>("anki_export_apkg", { bankId }, options),
 	mcpGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_get_status", undefined, options),
 	mcpStart: (port: number | null, options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_start", { port }, options),
@@ -281,6 +283,16 @@ export type DedupResult = {
 	totalDuplicateCount: number,
 };
 
+export type DocumentExtractResult = {
+	format: string,
+	text: string,
+	summary: string,
+	pageCount?: number | null,
+	sheetCount?: number | null,
+	images: ExtractedDocumentImage[],
+	warnings: string[],
+};
+
 /**  FSRS 到期待复习条目（题目 + 当前复习状态）。 */
 export type DueReviewItem = {
 	question: Question,
@@ -297,6 +309,14 @@ export type DuplicateGroup = {
 
 /**  跨语言统一错误码，供前端 i18n 映射到对应语言文案。 */
 export type ErrorCode = "VALIDATION_FAILED" | "INVALID_BANK_NAME" | "INVALID_QUESTION_TYPE" | "EMPTY_QUESTION_CONTENT" | "INVALID_OPTIONS" | "INVALID_ANSWER" | "BLANK_COUNT_MISMATCH" | "INVALID_THEME" | "INVALID_DRAFT" | "EMPTY_MESSAGES" | "DEFAULT_PROMPT_PROTECTED" | "NOT_FOUND" | "BANK_NOT_FOUND" | "QUESTION_NOT_FOUND" | "PROMPT_NOT_FOUND" | "CHAT_NOT_FOUND" | "EMPTY_EXPORT" | "DATABASE_ERROR" | "DATABASE_CORRUPTED" | "MIGRATION_FAILED" | "LEGACY_MIGRATION_REJECTED" | "SECRET_STORE_UNAVAILABLE" | "UNAUTHORIZED_PATH" | "AI_ERROR" | "IO_ERROR" | "INTERNAL_ERROR";
+
+export type ExtractedDocumentImage = {
+	name: string,
+	mimeType: string,
+	dataUrl: string,
+	width: number,
+	height: number,
+};
 
 export type FileSaveResult = {
 	success: boolean,

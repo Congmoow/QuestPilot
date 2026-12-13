@@ -12,6 +12,7 @@ import {
   SurfaceCard,
   ToolbarCard,
 } from '../components/ui';
+import { describeDocumentKind } from '../lib/documentUpload';
 import { cn } from '../lib/utils';
 import { useCsvImport } from '../features/csv-import/hooks/useCsvImport';
 
@@ -46,8 +47,8 @@ const CsvImport = () => {
         title="表格与文档批量导入"
         subtitle={
           bank
-            ? `导入到题库：${bank.name}（支持 CSV / Word .docx 含公式 / Excel .xlsx）`
-            : '通过 CSV、Word (.docx) 或 Excel (.xlsx) 批量导入题目'
+            ? `导入到题库：${bank.name}（支持 CSV / Word .docx·.doc / PDF / Excel .xlsx·.xls）`
+            : '通过 CSV、Word (.docx/.doc)、PDF (.pdf) 或 Excel (.xlsx/.xls) 批量导入题目'
         }
         actions={
           <div className="flex flex-wrap gap-2.5">
@@ -57,7 +58,7 @@ const CsvImport = () => {
               onClick={() => void handleSelectDocumentFile()}
               disabled={uploadStatus === 'importing'}
             >
-              导入 Word / Excel
+              导入 Word / PDF / Excel
             </ActionButton>
             <ActionButton
               variant="secondary"
@@ -128,10 +129,10 @@ const CsvImport = () => {
             <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
               {draggingCsv
                 ? '松开即可载入题目文件'
-                : '点击选择 CSV 文件，或点击右上角导入 Word / Excel'}
+                : '点击选择 CSV 文件，或点击右上角导入 Word / PDF / Excel'}
             </h3>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              支持直接拖拽 .csv / .docx（自动识别 Word 公式）/ .xlsx 文件到窗口
+              支持直接拖拽 .csv / .docx（含公式与表格）/ .doc / .pdf / .xlsx / .xls 文件到窗口
             </p>
           </button>
         ) : (
@@ -167,7 +168,9 @@ const CsvImport = () => {
             {uploadStatus === 'parsing' && (
               <div className="flex flex-col items-center justify-center gap-3 py-8 text-gray-500 dark:text-gray-400">
                 <Loader2 className="size-8 animate-spin text-primary" />
-                <p className="text-sm font-medium">正在解析 CSV 数据...</p>
+                <p className="text-sm font-medium">
+                  正在解析 {describeDocumentKind(file.name)} 数据...
+                </p>
               </div>
             )}
 

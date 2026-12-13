@@ -765,4 +765,205 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
       version: '2.0.1',
     });
   });
+
+  test('题目导入 AI 智能解析支持上传 Word / PDF / Excel 及扫描件 PDF 自动转图片 OCR', async ({
+    page,
+  }) => {
+    const tinyPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0sQAAAAASUVORK5CYII=';
+
+    await injectTauriSmokeHarness(page, {
+      settings_get_api_config: {
+        apiKey: '',
+        apiKeyPreview: 'sk-d••••oc',
+        hasApiKey: true,
+        apiUrl: 'https://api.example.com',
+        modelId: 'gpt-4o',
+        provider: 'openai',
+      },
+      question_bank_get_all: [
+        {
+          id: 1,
+          name: '计算机综合题库',
+          description: '',
+          questionCount: 0,
+          createdAt: '2026-12-13',
+          updatedAt: '2026-12-13',
+        },
+      ],
+      document_extract_bytes: {
+        format: 'docx',
+        text: '# 操作系统期中题库\n\n1. 进程调度的基本单位是？\nA. 进程\nB. 线程\n答案：B',
+        summary: '4 段 · 1 个表格',
+        pageCount: null,
+        sheetCount: null,
+        images: [],
+        warnings: [],
+      },
+      ai_parse_questions: {
+        questions: [
+          {
+            type: 'single',
+            content: '进程调度的基本单位是？',
+            options: [
+              { id: 'A', text: '进程' },
+              { id: 'B', text: '线程' },
+            ],
+            answer: 'B',
+            analysis: '现代操作系统中线程是调度的基本单位',
+          },
+        ],
+        chunkErrors: [],
+        chunks: { total: 1, success: 1 },
+      },
+    });
+
+    await page.goto('/#/ai-import');
+    const selectBtn = page.getByRole('button', { name: '选择文件' });
+    await expect(selectBtn).toBeVisible({ timeout: 8000 });
+
+    // 1. 上传 Word (.docx) 文档，校验通过 document_extract_bytes 提取并展示桌面图标与摘要
+    const docxChooserPromise = page.waitForEvent('filechooser');
+    await selectBtn.click();
+    const docxChooser = await docxChooserPromise;
+    await docxChooser.setFiles({
+      name: 'midterm.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buffer: Buffer.from('PK\x03\x04mock-docx-bytes'),
+    });
+
+    const fileTile = page.getByTestId('desktop-file-tile');
+    await expect(fileTile).toBeVisible({ timeout: 5000 });
+    await expect(fileTile).toContainText('midterm.docx');
+    await expect(fileTile).toContainText('4 段 · 1 个表格');
+
+    const extractCalls = await readTauriInvocations(page, 'document_extract_bytes');
+    expect(extractCalls.length).toBe(1);
+    expect(extractCalls[0].args).toMatchObject({ fileName: 'midterm.docx' });
+
+    // 点击「AI 智能解析」验证提取文本被正确传入 ai_parse_questions 并展示解析题目
+    await page.getByRole('button', { name: 'AI 智能解析' }).last().click();
+    await expect(page.getByText('进程调度的基本单位是？')).toBeVisible({ timeout: 5000 });
+
+    // 2. 切换 mock 为扫描件 PDF（仅返回内嵌图片），上传后自动切换为 OCR 识别模式
+    await page.evaluate((imgUrl) => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+        };
+      };
+      const origInvoke = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'document_extract_bytes') {
+          return Promise.resolve({
+            format: 'pdf',
+            text: '',
+            summary: '1 页 · 扫描件（提取 1 张图）',
+            pageCount: 1,
+            sheetCount: null,
+            images: [
+              {
+                name: 'PDF-第1页-图1.png',
+                mimeType: 'image/png',
+                dataUrl: imgUrl,
+                width: 800,
+                height: 1200,
+              },
+            ],
+            warnings: [
+              '检测到该 PDF 为扫描件或纯图文档，已自动提取 1 张页面图片供多模态 AI / OCR 识别',
+            ],
+          });
+        }
+        return origInvoke(cmd, args);
+      };
+    }, tinyPngDataUrl);
+
+    const pdfChooserPromise = page.waitForEvent('filechooser');
+    await selectBtn.click();
+    const pdfChooser = await pdfChooserPromise;
+    await pdfChooser.setFiles({
+      name: 'scanned-paper.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4 mock-scan'),
+    });
+
+    await expect(page.getByTestId('desktop-file-tile')).toContainText('scanned-paper.pdf');
+    await expect(page.getByTestId('ocr-image-thumb')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /OCR 识别并解析 \(1 张图\)/ })).toBeVisible();
+  });
+
+  test('AI 对话通过 + 号菜单上传 Word / PDF / Excel 文档并附带解析文本发送', async ({ page }) => {
+    await injectTauriSmokeHarness(page, {
+      settings_get_api_config: {
+        apiKey: '',
+        apiKeyPreview: 'sk-d••••oc',
+        hasApiKey: true,
+        apiUrl: 'https://api.example.com',
+        modelId: 'gpt-4o',
+        provider: 'openai',
+      },
+      document_extract_bytes: {
+        format: 'xlsx',
+        text: '## 工作表：复习计划（共 2 行）\n\n| 科目 | 重点 |\n| --- | --- |\n| 计网 | TCP 拥塞控制 |',
+        summary: '1 个工作表 · 2 行',
+        pageCount: null,
+        sheetCount: 1,
+        images: [],
+        warnings: [],
+      },
+      chat_history_save: {
+        id: 22,
+        title: '帮我根据表格制定复习节奏',
+        messages: [],
+        promptId: null,
+        createdAt: '2026-12-13 20:30:00',
+        updatedAt: '2026-12-13 20:30:00',
+      },
+      ai_chat: {
+        success: true,
+        message: '已读取你的 Excel 复习计划表，建议优先攻克 TCP 拥塞控制。',
+        content: '已读取你的 Excel 复习计划表，建议优先攻克 TCP 拥塞控制。',
+      },
+    });
+
+    await page.goto('/#/ai-chat');
+    const attachTrigger = page.getByTestId('chat-attach-trigger');
+    await expect(attachTrigger).toBeVisible({ timeout: 8000 });
+
+    // 验证 + 菜单明确展示 Word / PDF / Excel 支持文案
+    await attachTrigger.click();
+    await expect(page.getByRole('menuitem', { name: /Word \/ PDF \/ Excel/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // 上传 Excel 文件，验证自动调用 document_extract_bytes 并显示摘要卡片
+    await page.getByTestId('chat-file-input').setInputFiles({
+      name: 'study-plan.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.from('PK\x03\x04mock-xlsx-bytes'),
+    });
+
+    const fileChip = page.getByTestId('chat-composer-file');
+    await expect(fileChip).toHaveCount(1);
+    await expect(fileChip).toContainText('study-plan.xlsx');
+    await expect(fileChip).toContainText('1 个工作表 · 2 行');
+
+    await page.getByPlaceholder(/可直接问学情/).fill('帮我根据表格制定复习节奏');
+    await page.getByRole('button', { name: '发送问题' }).click();
+    await expect(page.getByText(/建议优先攻克 TCP 拥塞控制/)).toBeVisible({ timeout: 5000 });
+
+    const extractCalls = await readTauriInvocations(page, 'document_extract_bytes');
+    expect(extractCalls.length).toBe(1);
+    expect(extractCalls[0].args).toMatchObject({ fileName: 'study-plan.xlsx' });
+
+    const chatCalls = await readTauriInvocations(page, 'ai_chat');
+    expect(chatCalls.length).toBe(1);
+    const sentMessages = (
+      chatCalls[0].args as {
+        messages: Array<{ files?: Array<{ name: string; content: string }> }>;
+      }
+    ).messages;
+    expect(sentMessages[0].files?.[0]?.name).toBe('study-plan.xlsx');
+    expect(sentMessages[0].files?.[0]?.content).toContain('TCP 拥塞控制');
+  });
 });

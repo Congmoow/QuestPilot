@@ -9,7 +9,7 @@ const MAX_OUTPUT_TOKENS: u64 = 8192;
 const JSON_ERROR_PREVIEW_LENGTH: usize = 500;
 const DEFAULT_MAX_CHARS_PER_CHUNK: usize = 3000;
 const MAX_IMAGES_PER_OCR_CHUNK: usize = 3;
-const MAX_CHAT_FILE_CHARS: usize = 20_000;
+const MAX_CHAT_FILE_CHARS: usize = 32_000;
 const OCR_TIMEOUT_SECS: u64 = 120;
 
 #[derive(Debug, Clone)]

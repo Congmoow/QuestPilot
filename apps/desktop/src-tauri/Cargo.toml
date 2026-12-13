@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build.workspace = true
 
 [dependencies]
-base64 = "0.22"
+base64.workspace = true
 csv.workspace = true
 qp-app = { path = "../../../crates/qp-app" }
 qp-domain = { path = "../../../crates/qp-domain" }

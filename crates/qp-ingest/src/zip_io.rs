@@ -127,6 +127,12 @@ impl<'a> ZipArchive<'a> {
     pub fn has_entry(&self, name: &str) -> bool {
         self.entries.contains_key(name)
     }
+
+    pub fn entry_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.entries.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        names
+    }
 }
 
 /// 将内存文件集合打包为标准 Deflate ZIP 字节流。

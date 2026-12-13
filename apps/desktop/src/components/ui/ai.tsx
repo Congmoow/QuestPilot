@@ -22,7 +22,13 @@ const FILE_EXT_ACCENT: Record<string, string> = {
   TXT: '#525252',
   CSV: '#16a34a',
   XLSX: '#16a34a',
+  XLSM: '#16a34a',
+  XLS: '#16a34a',
+  XLSB: '#16a34a',
+  ODS: '#16a34a',
   DOCX: '#2563eb',
+  DOC: '#2563eb',
+  PDF: '#dc2626',
 };
 
 /**

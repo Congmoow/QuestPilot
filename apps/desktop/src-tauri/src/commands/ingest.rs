@@ -1,13 +1,21 @@
 use std::fs;
 
+use base64::Engine;
 use qp_domain::AppError;
-use qp_ingest::{IngestParseResult, export_anki_apkg, parse_document_file};
+use qp_ingest::{
+    DocumentExtractResult, IngestParseResult, export_anki_apkg, extract_document_bytes,
+    extract_document_file, parse_document_file,
+};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::state::AppState;
 
 use super::FileSaveResult;
+
+const MAX_DOCUMENT_FILE_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_DOCUMENT_UPLOAD_BYTES: usize = 30 * 1024 * 1024;
+const MAX_DOCUMENT_BASE64_BYTES: usize = 42 * 1024 * 1024;
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -20,7 +28,10 @@ pub async fn ingest_select_file(
         let file_path = window
             .dialog()
             .file()
-            .add_filter("Word / Excel 题库文档", &["docx", "xlsx"])
+            .add_filter(
+                "Word / PDF / Excel 题库文档",
+                &["docx", "doc", "pdf", "xlsx", "xlsm", "xls", "xlsb", "ods"],
+            )
             .blocking_pick_file();
         Ok::<Option<String>, AppError>(file_path.map(|path| path.to_string()))
     })
@@ -46,6 +57,57 @@ pub async fn ingest_parse_file(
     })
     .await
     .map_err(|e| AppError::config(format!("解析文档任务失败: {e}")))?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn document_extract_file(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<DocumentExtractResult, AppError> {
+    let authorized_path = state.verify_readable_file(&file_path)?;
+    tokio::task::spawn_blocking(move || {
+        let meta = fs::metadata(&authorized_path)
+            .map_err(|e| AppError::config(format!("读取文档信息失败: {e}")))?;
+        if meta.len() > MAX_DOCUMENT_FILE_BYTES {
+            return Err(AppError::config("单个文档大小不能超过 50 MB"));
+        }
+        extract_document_file(&authorized_path).map_err(AppError::config)
+    })
+    .await
+    .map_err(|e| AppError::config(format!("提取文档内容任务失败: {e}")))?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(data_base64), err)]
+pub async fn document_extract_bytes(
+    file_name: String,
+    data_base64: String,
+) -> Result<DocumentExtractResult, AppError> {
+    let trimmed = data_base64.trim();
+    let payload = trimmed
+        .strip_prefix("data:")
+        .and_then(|rest| rest.split_once(',').map(|(_, b64)| b64))
+        .unwrap_or(trimmed);
+
+    if payload.len() > MAX_DOCUMENT_BASE64_BYTES {
+        return Err(AppError::config("单个上传文档大小不能超过 30 MB"));
+    }
+
+    let payload_owned = payload.to_string();
+    tokio::task::spawn_blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(payload_owned.as_bytes())
+            .map_err(|e| AppError::config(format!("解码上传文件内容失败: {e}")))?;
+        if bytes.len() > MAX_DOCUMENT_UPLOAD_BYTES {
+            return Err(AppError::config("单个上传文档大小不能超过 30 MB"));
+        }
+        extract_document_bytes(&file_name, &bytes).map_err(AppError::config)
+    })
+    .await
+    .map_err(|e| AppError::config(format!("提取上传文档内容任务失败: {e}")))?
 }
 
 #[tauri::command(rename_all = "camelCase")]

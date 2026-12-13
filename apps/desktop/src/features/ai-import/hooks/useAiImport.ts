@@ -1,15 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import api from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
 import type {
   AiImageInput,
   CreateQuestionInput,
+  DocumentExtractResult,
   ImportResult,
   ParseError,
   QuestionType,
 } from '../../../api';
+import {
+  MAX_DOCUMENT_BYTES,
+  MAX_IMAGE_BYTES,
+  isAiImportDocumentOrTextFileName,
+  isOfficeOrPdfFileName,
+  readFileAsBase64,
+} from '../../../lib/documentUpload';
 import { countFillBlanks } from '../../../lib/fillBlank';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import type { ParseChunkError } from '../utils/normalize';
@@ -30,6 +39,8 @@ export type LoadedImportFile = {
   name: string;
   path?: string;
   size?: number;
+  summary?: string;
+  warnings?: string[];
 };
 
 export type AttachedImportImage = {
@@ -38,10 +49,11 @@ export type AttachedImportImage = {
   mimeType: string;
   dataUrl: string;
   size?: number;
+  fromDocument?: boolean;
 };
 
 const MAX_ATTACHED_IMAGES = 12;
-const MAX_IMAGE_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_IMAGE_FILE_BYTES = MAX_IMAGE_BYTES;
 
 const inferImageMimeFromName = (name: string, fallbackType?: string): string => {
   if (fallbackType && fallbackType.startsWith('image/')) return fallbackType;
@@ -147,6 +159,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const [draggingFilePaths, setDraggingFilePaths] = useState<string[]>([]);
   const [dragPosition, setDragPosition] = useState<{ x: number; y: number } | null>(null);
   const [fileIconState, setFileIconState] = useState<{ path: string; url: string } | null>(null);
+  const [extractingFile, setExtractingFile] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestionDraft[]>([]);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
@@ -400,15 +413,71 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     setAttachedImages((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  const applyExtractedAiDocument = useCallback(
+    (
+      fileName: string,
+      extracted: DocumentExtractResult,
+      meta: { path?: string; size?: number },
+    ) => {
+      setInputText(extracted.text);
+      setLoadedFile({
+        mode: 'ai',
+        name: fileName,
+        path: meta.path,
+        size: meta.size ?? new Blob([extracted.text]).size,
+        summary: extracted.summary || undefined,
+        warnings: extracted.warnings.length > 0 ? extracted.warnings : undefined,
+      });
+      setShowFileRawEditor(false);
+
+      if (extracted.images.length > 0) {
+        const docImages: AttachedImportImage[] = extracted.images
+          .slice(0, MAX_ATTACHED_IMAGES)
+          .map((img) => ({
+            id: `doc-img-${Date.now()}-${++uidCounter}`,
+            name: img.name,
+            mimeType: img.mimeType,
+            dataUrl: img.dataUrl,
+            size: estimateDataUrlBytes(img.dataUrl),
+            fromDocument: true,
+          }));
+        setAttachedImages((prev) => {
+          const manualImages = prev.filter((item) => !item.fromDocument);
+          return [...manualImages, ...docImages].slice(0, MAX_ATTACHED_IMAGES);
+        });
+      } else {
+        setAttachedImages((prev) => prev.filter((item) => !item.fromDocument));
+      }
+
+      if (extracted.warnings.length > 0) {
+        toast.info(extracted.warnings[0]);
+      }
+    },
+    [],
+  );
+
   const loadAiFilePath = useCallback(
     async (filePath: string) => {
       setError(null);
       setInputText('');
       setParsedQuestions([]);
       setImportResult(null);
+      const fileName = filePath.split(/[/\\]/).pop() || filePath;
+      if (isOfficeOrPdfFileName(fileName)) {
+        setExtractingFile(true);
+        try {
+          const extracted = await api.document.extractFile(filePath);
+          applyExtractedAiDocument(fileName, extracted, { path: filePath });
+        } catch (err) {
+          showError('解析文档失败', err instanceof Error ? err.message : '解析文档失败');
+        } finally {
+          setExtractingFile(false);
+        }
+        return;
+      }
+
       try {
         const content = await api.file.readText(filePath);
-        const fileName = filePath.split(/[/\\]/).pop() || filePath;
         setInputText(content);
         setLoadedFile({
           mode: 'ai',
@@ -416,12 +485,13 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           path: filePath,
           size: new Blob([content]).size,
         });
+        setAttachedImages((prev) => prev.filter((item) => !item.fromDocument));
         setShowFileRawEditor(false);
       } catch (err) {
         showError('读取文件失败', err instanceof Error ? err.message : '读取文件失败');
       }
     },
-    [showError],
+    [applyExtractedAiDocument, showError],
   );
 
   const handleRemoveQuestion = (uid: string) => {
@@ -708,9 +778,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           ? lowerName.endsWith('.json')
           : mode === 'toml'
             ? lowerName.endsWith('.toml')
-            : lowerName.endsWith('.md') ||
-              lowerName.endsWith('.markdown') ||
-              lowerName.endsWith('.txt');
+            : isAiImportDocumentOrTextFileName(lowerName);
 
       if (!matched) {
         showError(
@@ -719,7 +787,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
             ? '请选择 .json 文件'
             : mode === 'toml'
               ? '请选择 .toml 文件'
-              : '请选择 .md / .txt 文件或图片文件',
+              : '请选择 Word (.docx/.doc)、PDF (.pdf)、Excel (.xlsx/.xls)、.md / .txt 或图片文件',
         );
         return;
       }
@@ -728,6 +796,25 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
       setImportResult(null);
       setParseWarnings(null);
       setShowParseWarnings(false);
+
+      if (mode === 'ai' && isOfficeOrPdfFileName(lowerName)) {
+        if (file.size > MAX_DOCUMENT_BYTES) {
+          showError('文件过大', `文档「${file.name}」超过 30 MB 上限，请拆分后再上传`);
+          return;
+        }
+        setExtractingFile(true);
+        setParsedQuestions([]);
+        try {
+          const dataBase64 = await readFileAsBase64(file);
+          const extracted = await api.document.extractBytes(file.name, dataBase64);
+          applyExtractedAiDocument(file.name, extracted, { size: file.size });
+        } catch (err) {
+          showError('解析文档失败', err instanceof Error ? err.message : '解析文档失败');
+        } finally {
+          setExtractingFile(false);
+        }
+        return;
+      }
 
       try {
         const content = await file.text();
@@ -741,12 +828,13 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           parseTomlText(content);
         } else {
           setInputText(content);
+          setAttachedImages((prev) => prev.filter((item) => !item.fromDocument));
         }
       } catch (err) {
         showError('读取文件失败', err instanceof Error ? err.message : '读取文件失败');
       }
     },
-    [handleAddImageFiles, mode, parseJsonText, parseTomlText, showError],
+    [applyExtractedAiDocument, handleAddImageFiles, mode, parseJsonText, parseTomlText, showError],
   );
 
   const loadJsonFilePath = useCallback(
@@ -907,7 +995,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
               mode === 'json'
                 ? '请拖入 .json 文件'
                 : mode === 'ai'
-                  ? '请拖入图片（PNG/JPG/WebP）或 .md / .txt 文件'
+                  ? '请拖入 Word (.docx/.doc)、PDF (.pdf)、Excel (.xlsx/.xls)、图片或 .md / .txt 文件'
                   : '请拖入 .toml 文件',
             );
             return;
@@ -969,7 +1057,10 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   };
 
   const handleRemoveLoadedFile = useCallback(() => {
-    if (mode === 'ai') setInputText('');
+    if (mode === 'ai') {
+      setInputText('');
+      setAttachedImages((prev) => prev.filter((item) => !item.fromDocument));
+    }
     if (mode === 'json') setJsonInput('');
     if (mode === 'toml') setTomlInput('');
     setLoadedFile((prev) => (prev?.mode === mode ? null : prev));
@@ -1002,6 +1093,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     draggingFilePaths,
     dragPosition,
     fileIconUrl,
+    extractingFile,
     parsing,
     parsedQuestions,
     error,
