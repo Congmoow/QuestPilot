@@ -2453,11 +2453,8 @@ impl ReviewPort for SqliteStore {
         for row in rows {
             let due_day: String = row.get("due_day");
             let cnt: i64 = row.get("cnt");
-            if due_day <= today {
-                if let Some(slot) = counts.get_mut(&today) {
-                    *slot += cnt;
-                }
-            } else if let Some(slot) = counts.get_mut(&due_day) {
+            let bucket = if due_day <= today { &today } else { &due_day };
+            if let Some(slot) = counts.get_mut(bucket) {
                 *slot += cnt;
             }
         }

@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(right.lapses, 1);
         assert_eq!(right.consecutive_correct, 1);
         assert_eq!(right.reps, 2);
-        assert!(right.due_at > "2026-06-02 10:00:00".to_string());
+        assert!(right.due_at.as_str() > "2026-06-02 10:00:00");
     }
 
     #[test]
