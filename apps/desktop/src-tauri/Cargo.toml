@@ -18,13 +18,15 @@ base64.workspace = true
 csv.workspace = true
 qp-app = { path = "../../../crates/qp-app" }
 qp-domain = { path = "../../../crates/qp-domain" }
+qp-embed = { path = "../../../crates/qp-embed", features = ["local-bert"] }
 qp-ingest = { path = "../../../crates/qp-ingest" }
 qp-mcp = { path = "../../../crates/qp-mcp" }
 qp-store = { path = "../../../crates/qp-store" }
-qp-typeset = { path = "../../../crates/qp-typeset" }
+qp-typeset = { path = "../../../crates/qp-typeset", features = ["embedded-typst"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 specta.workspace = true
 specta-typescript.workspace = true
 tauri.workspace = true

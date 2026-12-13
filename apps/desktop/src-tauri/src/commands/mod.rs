@@ -10,6 +10,7 @@ pub mod prompt_chat;
 pub mod question;
 pub mod question_bank;
 pub mod review;
+pub mod semantic_model;
 pub mod settings;
 pub mod stats;
 pub mod toml;

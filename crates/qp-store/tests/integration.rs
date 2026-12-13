@@ -1371,3 +1371,132 @@ async fn api_profiles_support_create_switch_copy_key_and_delete_without_plaintex
         "sk-openai-vision-2222"
     );
 }
+
+struct MockSemantic384Provider;
+
+impl qp_embed::EmbeddingProvider for MockSemantic384Provider {
+    fn model_id(&self) -> &str {
+        "mock-semantic-384d-v1"
+    }
+
+    fn dimension(&self) -> usize {
+        384
+    }
+
+    fn embed(&self, text: &str) -> Vec<f32> {
+        let mut vec = vec![0.0_f32; 384];
+        if text.contains("死锁") || text.contains("僵局") {
+            vec[0] = 1.0;
+        } else {
+            vec[1] = 1.0;
+        }
+        vec
+    }
+}
+
+#[tokio::test]
+async fn step2_semantic_embeddings_migrate_cleanly_when_provider_changes() {
+    use sqlx::Row;
+
+    let base_store = SqliteStore::open_in_memory().await.unwrap();
+    let app_v1 = AppServices::new(
+        Arc::new(base_store.clone()),
+        Arc::new(InMemorySecretStore::default()),
+    );
+
+    let bank = app_v1
+        .create_bank(CreateQuestionBankInput {
+            name: "操作系统".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q1 = app_v1
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "操作系统产生死锁的四个必要条件是什么？".into(),
+                options: None,
+                answer: "互斥、占有并等待、不可剥夺、循环等待".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let q2 = app_v1
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "多进程竞争资源陷入僵局的四大前提分别是什么？".into(),
+                options: None,
+                answer: "互斥、占有并等待、不可剥夺、循环等待".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let _q3 = app_v1
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "TCP 三次握手建立连接的具体流程是什么？".into(),
+                options: None,
+                answer: "SYN -> SYN-ACK -> ACK".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // 1. 先用默认 256 维 LocalNgramEmbedder 建缓存
+    let _ = app_v1
+        .find_semantic_duplicates(bank.id, Some(0.72))
+        .await
+        .unwrap();
+    let row_before =
+        sqlx::query("SELECT model_id, dim, length(vector) AS blen FROM question_embeddings WHERE question_id = ?1")
+            .bind(q1.id)
+            .fetch_one(base_store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        row_before.get::<String, _>("model_id"),
+        qp_embed::LOCAL_MODEL_ID
+    );
+    assert_eq!(row_before.get::<i64, _>("dim"), 256);
+    assert_eq!(row_before.get::<i64, _>("blen"), 256 * 4);
+
+    // 2. 切换至 384 维语义模型，应自动批量迁移 question_embeddings 缓存并召回低字面重合的同义题
+    let migrated_store = base_store
+        .clone()
+        .with_embedder(Arc::new(MockSemantic384Provider));
+    let app_v2 = AppServices::new(
+        Arc::new(migrated_store.clone()),
+        Arc::new(InMemorySecretStore::default()),
+    );
+
+    let dedup = app_v2
+        .find_semantic_duplicates(bank.id, Some(0.85))
+        .await
+        .unwrap();
+    assert_eq!(dedup.groups.len(), 1);
+    assert_eq!(dedup.groups[0].keep_id, q1.id);
+    assert_eq!(dedup.groups[0].duplicate_ids, vec![q2.id]);
+
+    let row_after =
+        sqlx::query("SELECT model_id, dim, length(vector) AS blen FROM question_embeddings WHERE question_id = ?1")
+            .bind(q1.id)
+            .fetch_one(migrated_store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        row_after.get::<String, _>("model_id"),
+        "mock-semantic-384d-v1"
+    );
+    assert_eq!(row_after.get::<i64, _>("dim"), 384);
+    assert_eq!(row_after.get::<i64, _>("blen"), 384 * 4);
+}

@@ -1,19 +1,62 @@
 //! 本地离线轻量向量嵌入与语义检索引擎（`qp-embed`）。
 //!
-//! 采用确定性多粒度特征哈希（CJK 字符 2-gram / 3-gram + 英文词元 + 词缀 n-gram）投影至
-//! 128 维 L2 归一化稠密向量（每题仅占 512 字节 SQLite BLOB），零外部模型下载、毫秒级响应，
-//! 并通过 [`EmbeddingProvider`] Trait 预留后续接入 ONNX Runtime / 远端 Embedding API 的扩展点。
+//! 默认采用确定性多粒度特征哈希（CJK 字符 1/2/3-gram + 英文词元 + 词缀 n-gram）投影至
+//! 256 维 L2 归一化稠密向量（每题仅占 1024 字节 SQLite BLOB），零外部模型下载、毫秒级响应；
+//! 并通过 [`EmbeddingProvider`] Trait 隔离抽象，支持按需启用 `local-onnx`（`fastembed-rs`）或远端后端。
+
+pub mod eval;
+#[cfg(feature = "local-bert")]
+pub mod local_bert;
 
 use qp_domain::{SemanticDedupResult, SemanticDuplicateGroup};
 
 pub const DEFAULT_EMBEDDING_DIM: usize = 256;
 pub const LOCAL_MODEL_ID: &str = "qp-local-ngram-v2";
 
-/// 嵌入向量提供者抽象接口，允许无缝切换本地轻量模型或 ONNX/远端模型。
+/// 按需下载的官方中文+中英混合语义模型标识与校验元数据（`BAAI/bge-small-zh-v1.5`）。
+pub const BGE_SMALL_ZH_BACKEND_KEY: &str = "bge-small-zh-v1.5";
+pub const BGE_SMALL_ZH_MODEL_ID: &str = "local-bert:BAAI/bge-small-zh-v1.5";
+pub const BGE_SMALL_ZH_DIM: usize = 512;
+pub const BGE_SMALL_ZH_HF_REPO: &str = "BAAI/bge-small-zh-v1.5";
+pub const BGE_SMALL_ZH_HF_REV: &str = "7999e1d3359715c523056ef9478215996d62a620";
+
+#[derive(Debug, Clone, Copy)]
+pub struct ModelArtifactSpec {
+    pub filename: &'static str,
+    pub expected_bytes: u64,
+    pub sha256_hex: &'static str,
+}
+
+pub const BGE_SMALL_ZH_ARTIFACTS: &[ModelArtifactSpec] = &[
+    ModelArtifactSpec {
+        filename: "config.json",
+        expected_bytes: 776,
+        sha256_hex: "3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a",
+    },
+    ModelArtifactSpec {
+        filename: "tokenizer.json",
+        expected_bytes: 439_125,
+        sha256_hex: "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+    },
+    ModelArtifactSpec {
+        filename: "model.safetensors",
+        expected_bytes: 95_827_648,
+        sha256_hex: "354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026",
+    },
+];
+
+pub const BGE_SMALL_ZH_TOTAL_BYTES: u64 = 776 + 439_125 + 95_827_648;
+
+/// 嵌入向量提供者抽象接口，允许无缝切换本地轻量模型、ONNX 本地语义模型或远端模型。
 pub trait EmbeddingProvider: Send + Sync {
     fn model_id(&self) -> &str;
     fn dimension(&self) -> usize;
     fn embed(&self, text: &str) -> Vec<f32>;
+
+    /// 批量编码文本列表；ONNX / 远端后端可覆写以利用批量向量化推理吞吐。
+    fn embed_batch(&self, texts: &[&str]) -> Vec<Vec<f32>> {
+        texts.iter().map(|t| self.embed(t)).collect()
+    }
 }
 
 /// 面向中英混合题干的本地确定性 n-gram 稠密向量编码器。
@@ -168,7 +211,7 @@ fn add_hashed_feature(vec: &mut [f32], prefix: &str, feature: &str, weight: f32)
     vec[idx] += sign * weight;
 }
 
-fn l2_normalize(vec: &mut [f32]) {
+pub fn l2_normalize(vec: &mut [f32]) {
     let norm = vec.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 1e-8 {
         for v in vec.iter_mut() {

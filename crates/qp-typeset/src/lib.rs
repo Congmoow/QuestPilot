@@ -2,14 +2,21 @@
 //!
 //! 支持 3 套出版级模板（A4 标准试卷 / B4 双栏考试卷 / 错题巩固专练纸）与 3 种答案模式
 //! （纯题目卷 / 卷尾附参考答案 / 题下红色解析版），同步产出：
-//! - 规范 Typst `.typ` 源码（可直接交付 `typst compile` 二次精排）；
+//! - 规范 Typst `.typ` 源码（原生转换 LaTeX 数学公式、粗体、行内代码与 Markdown 表格）；
 //! - 自包含 `@page` 出版级 HTML（支持 WebView2 一键打印/另存 PDF，自带装订线与双栏）；
-//! - 纯 Rust 零外部依赖多页 `%PDF-1.4` 矢量 PDF 字节流（内置 `UniGB-UCS2-H` 中英文 Type0 字体映射）。
+//! - 纯 Rust 零外部依赖多页 `%PDF-1.4` 矢量 PDF 字节流（默认基线）以及可选 `embedded-typst`
+//!   嵌入式 Typst 编译器直出出版级矢量 PDF（严格沙箱文件边界 + 系统 CJK / 内置数学字体）。
+
+pub mod markup;
+#[cfg(feature = "embedded-typst")]
+pub mod typst_engine;
 
 use std::fmt::Write as _;
 
 use qp_domain::Question;
 use serde::{Deserialize, Serialize};
+
+use crate::markup::{escape_typst_plain, render_rich_typst};
 
 #[derive(Debug, Deserialize)]
 struct ParsedOption {
@@ -60,6 +67,51 @@ pub struct TypesetPreview {
     pub question_count: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfEngineKind {
+    Typst,
+    Legacy,
+}
+
+#[derive(Debug, Clone)]
+pub struct PdfExportOutput {
+    pub bytes: Vec<u8>,
+    pub engine: PdfEngineKind,
+    pub page_count: Option<usize>,
+    pub fallback_reason: Option<String>,
+}
+
+/// 生成最佳可用 PDF 字节流：启用 `embedded-typst` 时优先使用沙箱 Typst 0.15 出版级引擎，
+/// 若个别异常题干导致 Typst 编译报错，则自动无缝回退内置 `%PDF-1.4` 引擎确保导出永不中断。
+pub fn render_pdf_bytes_best(req: &TypesetRequest) -> PdfExportOutput {
+    #[cfg(feature = "embedded-typst")]
+    {
+        match typst_engine::render_typst_pdf(req) {
+            Ok(report) => PdfExportOutput {
+                bytes: report.pdf_bytes,
+                engine: PdfEngineKind::Typst,
+                page_count: Some(report.page_count),
+                fallback_reason: None,
+            },
+            Err(reason) => PdfExportOutput {
+                bytes: render_pdf_bytes(req),
+                engine: PdfEngineKind::Legacy,
+                page_count: None,
+                fallback_reason: Some(reason),
+            },
+        }
+    }
+    #[cfg(not(feature = "embedded-typst"))]
+    {
+        PdfExportOutput {
+            bytes: render_pdf_bytes(req),
+            engine: PdfEngineKind::Legacy,
+            page_count: None,
+            fallback_reason: None,
+        }
+    }
+}
+
 /// 生成预览数据包（Typst 源码 + 可直接打印的 HTML）。
 pub fn build_preview(req: &TypesetRequest) -> TypesetPreview {
     TypesetPreview {
@@ -89,17 +141,7 @@ fn parse_options(question: &Question) -> Vec<ParsedOption> {
 }
 
 fn escape_typst(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 8);
-    for ch in input.chars() {
-        match ch {
-            '#' | '[' | ']' | '$' | '*' | '_' | '<' | '>' | '@' | '\\' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            _ => out.push(ch),
-        }
-    }
-    out
+    escape_typst_plain(input)
 }
 
 fn escape_html(input: &str) -> String {
@@ -141,7 +183,7 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
             out.push_str("#set page(paper: \"a4\", margin: (left: 18mm, right: 18mm, top: 18mm, bottom: 18mm), numbering: \"第 1 / 1 页\")\n");
         }
     }
-    out.push_str("#set text(font: (\"Noto Serif CJK SC\", \"SimSun\", \"Songti SC\"), size: 10.5pt, lang: \"zh\")\n");
+    out.push_str("#set text(font: (\"Noto Serif SC\", \"SimSun\", \"Microsoft YaHei\", \"Libertinus Serif\", \"New Computer Modern\"), size: 10.5pt, lang: \"zh\")\n");
     out.push_str("#set par(leading: 0.8em, justify: true)\n\n");
 
     if req.show_sealing_line {
@@ -174,7 +216,7 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
         let _ = writeln!(
             out,
             "#block(breakable: false, below: 1em)[\n  *{num}. 【{kind_label}】* {}",
-            escape_typst(&q.content)
+            render_rich_typst(&q.content)
         );
         let options = parse_options(q);
         if !options.is_empty() {
@@ -184,7 +226,7 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
                     out,
                     "  #h(1.2em) *{}*. {} \\",
                     escape_typst(&opt.id),
-                    escape_typst(&opt.text)
+                    render_rich_typst(&opt.text)
                 );
             }
         }
@@ -195,13 +237,13 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
             let _ = writeln!(
                 out,
                 "  #v(0.3em)\n  #text(fill: rgb(\"#dc2626\"), weight: \"bold\")[【参考答案】{}]",
-                escape_typst(&q.answer)
+                render_rich_typst(&q.answer)
             );
             if let Some(analysis) = q.analysis.as_deref().filter(|s| !s.trim().is_empty()) {
                 let _ = writeln!(
                     out,
                     "  \\\n  #text(fill: rgb(\"#b91c1c\"))[【解析】{}]",
-                    escape_typst(analysis.trim())
+                    render_rich_typst(analysis.trim())
                 );
             }
         }
@@ -212,9 +254,9 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
         out.push_str("#pagebreak()\n#align(center)[#text(size: 14pt, weight: \"bold\")[参考答案与解析]]\n#v(0.6em)\n");
         for (idx, q) in req.questions.iter().enumerate() {
             let num = idx + 1;
-            let _ = write!(out, "*{num}.* {}", escape_typst(&q.answer));
+            let _ = write!(out, "*{num}.* {}", render_rich_typst(&q.answer));
             if let Some(analysis) = q.analysis.as_deref().filter(|s| !s.trim().is_empty()) {
-                let _ = write!(out, " — {}", escape_typst(analysis.trim()));
+                let _ = write!(out, " — {}", render_rich_typst(analysis.trim()));
             }
             out.push_str("\n\n");
         }

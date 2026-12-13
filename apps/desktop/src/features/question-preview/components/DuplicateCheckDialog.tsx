@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -15,8 +15,9 @@ import {
   findDuplicates,
   findSemanticDuplicates,
   getQuestionsByBankId,
+  getSemanticModelStatus,
 } from '../../../api';
-import type { DuplicateGroup, Question } from '../../../api';
+import type { DuplicateGroup, Question, SemanticModelStatus } from '../../../api';
 import Dialog from '../../../components/Dialog';
 import { ActionButton } from '../../../components/ui';
 
@@ -62,6 +63,24 @@ export function DuplicateCheckDialog({
   const [truncatedNotice, setTruncatedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [checkType, setCheckType] = useState<'exact' | 'semantic' | 'ai'>('exact');
+  const [semanticStatus, setSemanticStatus] = useState<SemanticModelStatus | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getSemanticModelStatus()
+      .then((st) => {
+        if (!cancelled) setSemanticStatus(st);
+      })
+      .catch(() => {
+        // ignore in legacy/mock environments without semantic status handler
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const isBgeActive = semanticStatus?.activeBackend === 'bge-small-zh-v1.5';
 
   const reset = () => {
     setMode('idle');
@@ -103,14 +122,37 @@ export function DuplicateCheckDialog({
     setMode('semantic-checking');
     setTruncatedNotice(null);
     try {
-      const res = await findSemanticDuplicates(bankId, 0.72);
-      const enriched: EnrichedDuplicateGroup[] = res.groups.map((g) => ({
-        keepId: g.keepId,
-        duplicateIds: g.duplicateIds,
-        sampleContent: g.sampleContent,
-        count: g.count,
-        reason: `本地语义相似度 ${Math.round((g.avgSimilarity ?? 0) * 100)}%`,
-      }));
+      // BGE-Small-ZH 中文语义向量在 0.62 阈值下召回更均衡；轻量 n-gram 沿用 0.72
+      const threshold = isBgeActive ? 0.62 : 0.72;
+      const [res, page] = await Promise.all([
+        findSemanticDuplicates(bankId, threshold),
+        getQuestionsByBankId(bankId, { page: 1, pageSize: 1000 }),
+      ]);
+      const qMap = new Map<number, Question>(page.data.map((q) => [q.id, q]));
+      const engineLabel = isBgeActive ? 'BGE-Small-ZH 语义相似度' : '本地 n-gram 相似度';
+
+      const enriched: EnrichedDuplicateGroup[] = res.groups.map((g) => {
+        const allIds = [g.keepId, ...g.duplicateIds];
+        const items = allIds
+          .map((id, idx) => {
+            const q = qMap.get(id);
+            return q ? { id: q.id, content: q.content, answer: q.answer, isKeep: idx === 0 } : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        return {
+          keepId: g.keepId,
+          duplicateIds: g.duplicateIds,
+          sampleContent: g.sampleContent,
+          count: g.count,
+          reason: `${engineLabel} ${Math.round((g.avgSimilarity ?? 0) * 100)}%`,
+          items: items.length >= 2 ? items : undefined,
+        };
+      });
+      if (isBgeActive) {
+        setTruncatedNotice(
+          '提示：本地向量召回可能会把同主题对照题（如“三次握手 vs 四次挥手”）归为高相似，建议展开对比或改用「两阶段 AI 查重」精准复判。',
+        );
+      }
       applyGroups(enriched);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '本地语义查重失败，请重试');
@@ -123,23 +165,74 @@ export function DuplicateCheckDialog({
     setMode('ai-checking');
     setTruncatedNotice(null);
     try {
-      const page = await getQuestionsByBankId(bankId, { page: 1, pageSize: 500 });
+      const page = await getQuestionsByBankId(bankId, { page: 1, pageSize: 1000 });
       const questions = page.data;
-      if (page.total > questions.length) {
-        setTruncatedNotice(
-          `当前题库共 ${page.total} 题，AI 模糊查重已扫描前 ${questions.length} 题。`,
-        );
-      }
       if (questions.length === 0) {
         applyGroups([]);
         return;
       }
 
-      const listText = questions
-        .map((q) => `${q.id}|${q.content.slice(0, 100)}|${q.answer}`)
-        .join('\n');
+      const questionMap = new Map<number, Question>(questions.map((q) => [q.id, q]));
+      let prompt: string;
 
-      const prompt = `你是一个题目查重助手。以下是题库中的题目列表（格式：ID|题干|答案），请找出其中语义相同或高度相似的题目。
+      // 两阶段混合查重：启用 BGE 本地模型或大题库（>60 题）时，先用本地向量召回候选重复组，再交由 AI 精准复判过滤难负样本
+      const shouldUseTwoStage = isBgeActive || questions.length > 60;
+      let usedTwoStage = false;
+
+      if (shouldUseTwoStage) {
+        const recallThreshold = isBgeActive ? 0.52 : 0.55;
+        const recalled = await findSemanticDuplicates(bankId, recallThreshold);
+        if (recalled.groups.length > 0) {
+          usedTwoStage = true;
+          const candidateGroups = recalled.groups.slice(0, 60);
+          const candidateText = candidateGroups
+            .map((g, idx) => {
+              const ids = [g.keepId, ...g.duplicateIds];
+              const rows = ids
+                .map((id) => {
+                  const q = questionMap.get(id);
+                  return q ? `  ${q.id}|${q.content.slice(0, 140)}|${q.answer.slice(0, 80)}` : null;
+                })
+                .filter(Boolean)
+                .join('\n');
+              return `候选组 ${idx + 1}（向量相似度 ${Math.round((g.avgSimilarity ?? 0) * 100)}%）：\n${rows}`;
+            })
+            .join('\n\n');
+
+          setTruncatedNotice(
+            `两阶段混合查重：${isBgeActive ? 'BGE-Small-ZH' : '本地向量'} 从 ${questions.length} 题中召回 ${recalled.groups.length} 组候选，已由 AI 复判过滤易混淆对照题。`,
+          );
+
+          prompt = `你是一个严谨的题目查重复判专家。以下是本地语义向量初筛召回的候选重复组（格式：ID|题干|答案）。
+请逐组仔细核对，**仅保留真正考查同一知识点且等价重复的题目**；务必剔除同主题但考点/答案相反或不同的易混淆对照题（例如：三次握手 vs 四次挥手、过拟合 vs 欠拟合、定积分 vs 不定积分、L1 vs L2 正则化、快排 vs 归并）。
+
+${candidateText}
+
+请以JSON格式返回确认重复的组，只返回JSON，不要有任何其他内容：
+{"groups":[{"ids":[1,2],"reason":"题干语义等价且答案一致"}]}
+
+若全部候选均非真正重复，返回：{"groups":[]}`;
+        } else if (isBgeActive) {
+          setTruncatedNotice(
+            `两阶段混合查重：BGE-Small-ZH 扫描全部 ${questions.length} 题未召回疑似重复候选，无需额外消耗 AI Token。`,
+          );
+          applyGroups([]);
+          return;
+        }
+      }
+
+      if (!usedTwoStage) {
+        const capped = questions.slice(0, 500);
+        if (page.total > capped.length) {
+          setTruncatedNotice(
+            `当前题库共 ${page.total} 题，AI 模糊查重已扫描前 ${capped.length} 题。`,
+          );
+        }
+        const listText = capped
+          .map((q) => `${q.id}|${q.content.slice(0, 100)}|${q.answer}`)
+          .join('\n');
+
+        prompt = `你是一个题目查重助手。以下是题库中的题目列表（格式：ID|题干|答案），请找出其中语义相同或高度相似的题目（注意区分同主题反义对照题）。
 
 ${listText}
 
@@ -147,8 +240,9 @@ ${listText}
 {"groups":[{"ids":[1,2],"reason":"题干语义相同"}]}
 
 如果没有发现重复，返回：{"groups":[]}`;
+      }
 
-      const aiRes = await chatWithAI([{ role: 'user', content: prompt }]);
+      const aiRes = await chatWithAI([{ role: 'user', content: prompt! }]);
       const content = aiRes.content ?? '';
 
       const match = content.match(/\{[\s\S]*\}/);
@@ -167,7 +261,6 @@ ${listText}
         throw new Error('AI 返回结果缺少 groups 字段，请稍后重试');
       }
 
-      const questionMap = new Map<number, Question>(questions.map((q) => [q.id, q]));
       const seenIds = new Set<number>();
       const dupGroups: EnrichedDuplicateGroup[] = [];
 
@@ -274,9 +367,18 @@ ${listText}
                 className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
               >
                 <Sparkles className="size-6 text-gray-800 dark:text-gray-200" strokeWidth={1.65} />
-                <span className="font-semibold text-gray-900 dark:text-gray-100">本地语义查重</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-gray-900 dark:text-gray-100">
+                    本地语义查重
+                  </span>
+                  <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-[#242424] dark:text-gray-400">
+                    {isBgeActive ? 'BGE 512d' : 'n-gram 256d'}
+                  </span>
+                </div>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                  纯离线本地向量聚类，快速识别改写或近义重复题，无需 API Key。
+                  {isBgeActive
+                    ? '使用已下载的 BGE-Small-ZH 离线语义向量聚类，支持展开逐题核对。'
+                    : '纯离线本地向量聚类，可在「设置 → AI API」按需下载 BGE 中文语义模型。'}
                 </span>
               </button>
 
@@ -286,9 +388,13 @@ ${listText}
                 className="flex flex-col items-start gap-2 rounded-card border border-gray-200 bg-white p-5 text-left transition-colors hover:border-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-[#161616] dark:hover:border-gray-400 dark:hover:bg-gray-800/60"
               >
                 <Bot className="size-6 text-gray-800 dark:text-gray-200" strokeWidth={1.65} />
-                <span className="font-semibold text-gray-900 dark:text-gray-100">AI 模糊查重</span>
+                <span className="font-semibold text-gray-900 dark:text-gray-100">
+                  {isBgeActive ? '两阶段 AI 查重' : 'AI 模糊查重'}
+                </span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                  借助 AI 识别语义相似的题目，可逐组展开核对后再删除（需已配置 API Key）。
+                  {isBgeActive
+                    ? 'BGE 向量全库召回候选对 + AI 精准复判剔除反义混淆题，大题库更省 Token。'
+                    : '借助 AI 识别语义相似的题目，大题库自动结合本地向量预召回（需配置 API Key）。'}
                 </span>
               </button>
             </div>

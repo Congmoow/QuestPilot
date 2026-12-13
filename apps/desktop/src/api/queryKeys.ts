@@ -37,6 +37,9 @@ export const queryKeys = {
   mcp: {
     status: () => ['mcp', 'status'] as const,
   },
+  semantic: {
+    modelStatus: () => ['semantic', 'modelStatus'] as const,
+  },
   wrongBook: {
     items: (bankId: number | null, page: number, pageSize: number) =>
       ['wrongBook', 'items', bankId, page, pageSize] as const,

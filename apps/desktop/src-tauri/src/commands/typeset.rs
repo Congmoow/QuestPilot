@@ -3,8 +3,8 @@ use std::fs;
 
 use qp_domain::AppError;
 use qp_typeset::{
-    TypesetAnswerMode, TypesetExportFormat, TypesetPreview, TypesetRequest, TypesetTemplate,
-    build_preview, render_pdf_bytes, render_print_html, render_typst_source,
+    PdfEngineKind, TypesetAnswerMode, TypesetExportFormat, TypesetPreview, TypesetRequest,
+    TypesetTemplate, build_preview, render_pdf_bytes_best, render_print_html, render_typst_source,
 };
 use serde::Deserialize;
 use tauri::{State, WebviewWindow};
@@ -113,8 +113,23 @@ pub async fn typeset_export_bank(
         let path_str = file_path.to_string();
         match format {
             TypesetExportFormat::Pdf => {
-                let bytes = render_pdf_bytes(&req);
-                fs::write(&path_str, bytes)
+                let output = render_pdf_bytes_best(&req);
+                if let Some(reason) = output.fallback_reason.as_deref() {
+                    tracing::warn!(
+                        engine = ?output.engine,
+                        reason,
+                        "Typst 嵌入式排版回退至内置 PDF 引擎"
+                    );
+                } else {
+                    tracing::info!(
+                        engine = ?output.engine,
+                        pages = ?output.page_count,
+                        bytes = output.bytes.len(),
+                        used_typst = matches!(output.engine, PdfEngineKind::Typst),
+                        "离线 PDF 试卷导出完成"
+                    );
+                }
+                fs::write(&path_str, output.bytes)
                     .map_err(|e| AppError::config(format!("写入 PDF 试卷失败: {e}")))?;
             }
             TypesetExportFormat::Typst => {

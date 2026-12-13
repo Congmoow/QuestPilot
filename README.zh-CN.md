@@ -123,7 +123,7 @@
 | 功能模块 | 核心能力 |
 | :--- | :--- |
 | **学习分析看板与日志** | Apache ECharts 6 多维图表：FSRS 14 天复习预测、学习热力图（活跃期/近 90 天）、各题库题量与正确率联动对比、每日正误结构/BKT 掌握度切换、单题库趋势曲线、题型环图，以及独立「操作日志」页 |
-| **题库管理与生态导出** | 题库增删改查、分页与关键词/语义检索、BLAKE3 精确去重与语义相似题去重、软删除回收站与修订历史；支持离线组卷排版（A4 标准卷 / B4 双栏 / 错题本导出 HTML / Typst / PDF）、Anki `.apkg` 与 CSV 导出 |
+| **题库管理与生态导出** | 题库增删改查、分页与关键词/语义检索（默认零体积 n-gram，支持设置页按需下载纯 Rust `BGE-Small-ZH` 本地语义模型）、BLAKE3 精确去重与两阶段混合语义查重（向量召回 + AI 终判）、软删除回收站与修订历史；支持**嵌入式 Typst 0.15 出版级离线 PDF 组卷**（A4 标准卷 / B4 双栏 / 错题本，含 LaTeX 公式与表格排版）、Anki `.apkg` 与 CSV 导出 |
 | **全格式文档与流式导入** | 纯 Rust 原生解析 **Word**（`.docx` 含 OMML→LaTeX 与表格、`.doc` OLE2/RTF）、**PDF**（`pdf_oxide` 中英文分页提取 + 扫描件自动抽图 OCR）、**Excel**（`calamine` 多工作表 `.xlsx`/`.xls`/`.xlsb`/`.ods`）、**图片 OCR**（`Ctrl+V` / 上传 / 拖拽）、JSON、TOML、CSV 与手动草稿；AI 解析基于 `Output.array` + `elementStream` 逐题流式上屏且支持中途停止保留结果 |
 | **专注刷题与 AI 判卷** | 全键盘快捷键（`A–D` / `1–4` / `Enter`）、CortexJS 数学等价判分、填空题本地标点/空格容错，以及填空题与简答题 **AI 语义判卷**（评分、逐空判定、要点命中/缺失反馈与人工改判） |
 | **错题本与 FSRS-5 复习** | 练习答错自动归集、自定义移出阈值；内置 **FSRS-5 间隔记忆队列**（重来 / 困难 / 良好 / 简单四档评分）与一键 FSRS 参数优化 |
@@ -307,13 +307,13 @@ QuestPilot/
 
 详见唯一生效架构基线 [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md)：
 
-- **AI 对话 Tool Calling**：基于现有 Vercel AI SDK 流式层，支持模型按需调用本地题库/错题检索工具
-- **本地语义模型评测（`qp-embed`）**：基于真实中文/公式/中英混合题库建立查重基准，对比现有 n-gram、按需下载本地 ONNX（`fastembed-rs`）与可选远端 Embedding
-- **嵌入式 Typst 纵向验证（`qp-typeset`）**：以真实含公式试卷样张对比系统字体加载、LaTeX→Typst 数学转换与包体/编译成本
+- **已完成 — 本地语义模型评测（`qp-embed`）**：基于 48 对中文 / 公式 / 中英混合 / 高混淆难负样本完成 `LocalNgramEmbedder` 与纯 Rust `fastembed`（`candle` + `BAAI/bge-small-zh-v1.5`）实测，并打通跨维度 SQLite 向量索引迁移，详见 [step2-embed-benchmark.md](docs/architecture/step2-embed-benchmark.md)
+- **已完成 — 嵌入式 Typst 纵向验证（`qp-typeset`）**：落地零外部包 LaTeX 公式/表格→Typst 转换器、严格文件访问沙箱 `SandboxedTypstWorld` 与可选 `embedded-typst` 出版级 PDF 样张实测，详见 [step3-typst-spike.md](docs/architecture/step3-typst-spike.md)
+- **下一步 — AI 对话 Tool Calling 与两阶段混合查重**：基于 Vercel AI SDK 支持按需调用本地题库/错题工具，并按需推进 `bge-small-zh-v1.5` 召回 + LLM 复判
 - **有条件 Windows 原生扩展**：仅当全局框选截题 HUD / `UIAutomation` 取词等需求确认超出 Rust `windows` crate 能力边界时再以窄接口评估引入
 
 ---
 
 ## 许可证
 
-本项目基于 **[MIT License](LICENSE)** 开源 — Copyright &copy; 2026 WangZhongWu。
+本项目基于 **[MIT License](LICENSE)** 开源 — Copyright &copy; 2026 WangZhongWu。可选特性第三方许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

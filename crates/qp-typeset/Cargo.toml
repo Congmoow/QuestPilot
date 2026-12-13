@@ -5,8 +5,30 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# 可选嵌入式 Typst 0.15 编译器纵向验证（严格内存沙箱 World + 系统 CJK / 内置数学字体）
+embedded-typst = [
+  "dep:chrono",
+  "dep:typst",
+  "dep:typst-kit",
+  "dep:typst-layout",
+  "dep:typst-pdf",
+]
+
 [dependencies]
+chrono = { workspace = true, optional = true }
 qp-domain = { path = "../qp-domain" }
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
+typst = { version = "0.15", optional = true }
+typst-kit = { version = "0.15", optional = true, default-features = false, features = [
+  "scan-fonts",
+  "embedded-fonts",
+] }
+typst-layout = { version = "0.15", optional = true }
+typst-pdf = { version = "0.15", optional = true }
+
+[dev-dependencies]
+pdf_oxide.workspace = true

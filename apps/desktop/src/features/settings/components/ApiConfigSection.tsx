@@ -27,6 +27,7 @@ import type { PublicApiProfile } from '../../../api';
 import { cn } from '../../../lib/utils';
 import { useApiConfig } from '../hooks/useApiConfig';
 import { AI_PROVIDERS } from '../utils/providers';
+import LocalSemanticModelCard from './LocalSemanticModelCard';
 
 const getProviderLabel = (providerId: string): string => {
   const matched = AI_PROVIDERS.find((p) => p.id === providerId);
@@ -377,6 +378,8 @@ const ApiConfigSection = ({ embedded = false }: { embedded?: boolean }) => {
           时会自动沿用当前方案密钥，方便为同一服务商保存多个模型方案；「测试连接」仅发起探测，不会覆盖已保存配置。
         </p>
       </div>
+
+      <LocalSemanticModelCard />
 
       <ConfirmDialog
         open={pendingDelete !== null}

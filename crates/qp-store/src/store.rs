@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock as StdRwLock};
 
 use async_trait::async_trait;
 use qp_app::{
@@ -38,6 +39,7 @@ pub struct SqliteStore {
     pool: SqlitePool,
     health: DbHealthStatus,
     change_tx: broadcast::Sender<DbChangedBatch>,
+    embedder: Arc<StdRwLock<Arc<dyn EmbeddingProvider>>>,
 }
 
 impl SqliteStore {
@@ -48,6 +50,7 @@ impl SqliteStore {
             pool,
             health,
             change_tx,
+            embedder: Arc::new(StdRwLock::new(Arc::new(LocalNgramEmbedder::default()))),
         })
     }
 
@@ -67,7 +70,33 @@ impl SqliteStore {
             pool,
             health,
             change_tx,
+            embedder: Arc::new(StdRwLock::new(Arc::new(LocalNgramEmbedder::default()))),
         })
+    }
+
+    /// 构造时替换语义向量提供者（便于单测与初始化注入）。
+    pub fn with_embedder(self, embedder: Arc<dyn EmbeddingProvider>) -> Self {
+        self.set_embedder(embedder);
+        self
+    }
+
+    /// 运行时热切换语义向量提供者（模型或维度变化时将在下次检索/查重自动批量迁移缓存，并释放旧模型内存）。
+    pub fn set_embedder(&self, embedder: Arc<dyn EmbeddingProvider>) {
+        if let Ok(mut guard) = self.embedder.write() {
+            *guard = embedder;
+        }
+    }
+
+    /// 获取当前活跃的语义向量提供者句柄。
+    pub fn current_embedder(&self) -> Arc<dyn EmbeddingProvider> {
+        self.embedder
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|_| Arc::new(LocalNgramEmbedder::default()))
+    }
+
+    pub fn embedding_model_id(&self) -> String {
+        self.current_embedder().model_id().to_string()
     }
 
     /// 绑定外部共享的变更广播发送器（便于热重载数据库时保持已有订阅不断流）。
@@ -2755,18 +2784,21 @@ impl KnowledgePort for SqliteStore {
 // ── SemanticPort（M6 本地向量缓存、语义查重与相似题检索） ──────────────────────
 
 impl SqliteStore {
-    /// 懒加载并同步指定范围内的题目本地向量缓存。
+    /// 懒加载并同步指定范围内的题目本地向量缓存（支持切换模型或维度时自动批量重建索引）。
     async fn ensure_embeddings(
         &self,
         bank_id: Option<i64>,
     ) -> Result<Vec<(i64, String, Vec<f32>)>, DomainError> {
-        let embedder = LocalNgramEmbedder::default();
-        let model_id = embedder.model_id();
+        let embedder = self.current_embedder();
+        let model_id = embedder.model_id().to_string();
+        let expected_dim = embedder.dimension();
+        let expected_blob_len = expected_dim * 4;
 
         let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
             sqlx::query(
                 "SELECT q.id, q.stem_md, q.analysis_md, q.content_hash,
-                        qe.model_id AS emb_model, qe.content_hash AS emb_hash, qe.vector
+                        qe.model_id AS emb_model, qe.dim AS emb_dim,
+                        qe.content_hash AS emb_hash, qe.vector
                  FROM questions q
                  LEFT JOIN question_embeddings qe ON qe.question_id = q.id
                  WHERE q.bank_id = ?1 AND q.deleted_at IS NULL
@@ -2778,7 +2810,8 @@ impl SqliteStore {
         } else {
             sqlx::query(
                 "SELECT q.id, q.stem_md, q.analysis_md, q.content_hash,
-                        qe.model_id AS emb_model, qe.content_hash AS emb_hash, qe.vector
+                        qe.model_id AS emb_model, qe.dim AS emb_dim,
+                        qe.content_hash AS emb_hash, qe.vector
                  FROM questions q
                  LEFT JOIN question_embeddings qe ON qe.question_id = q.id
                  WHERE q.deleted_at IS NULL
@@ -2789,45 +2822,60 @@ impl SqliteStore {
         }
         .map_err(|e| DomainError::Database(format!("读取题目向量缓存失败: {e}")))?;
 
-        let mut results = Vec::with_capacity(rows.len());
-        let mut to_upsert: Vec<(i64, String, Vec<u8>)> = Vec::new();
+        let mut results: Vec<(i64, String, Option<Vec<f32>>)> = Vec::with_capacity(rows.len());
+        let mut stale_inputs: Vec<(usize, i64, String, String)> = Vec::new();
 
-        for row in rows {
+        for (idx, row) in rows.into_iter().enumerate() {
             let id: i64 = row.get("id");
             let stem_md: String = row.get("stem_md");
             let analysis_md: Option<String> = row.get("analysis_md");
             let content_hash: String = row.get("content_hash");
             let emb_model: Option<String> = row.get("emb_model");
+            let emb_dim: Option<i64> = row.get("emb_dim");
             let emb_hash: Option<String> = row.get("emb_hash");
             let raw_blob: Option<Vec<u8>> = row.get("vector");
 
-            let cache_valid = emb_model.as_deref() == Some(model_id)
+            let cache_valid = emb_model.as_deref() == Some(model_id.as_str())
+                && emb_dim == Some(expected_dim as i64)
                 && emb_hash.as_deref() == Some(content_hash.as_str())
-                && raw_blob.is_some();
+                && raw_blob
+                    .as_ref()
+                    .is_some_and(|blob| blob.len() == expected_blob_len);
 
-            let vector = if cache_valid && let Some(blob) = raw_blob {
-                decode_vector_blob(&blob)
+            if cache_valid && let Some(blob) = raw_blob {
+                results.push((id, stem_md, Some(decode_vector_blob(&blob))));
             } else {
                 let text = match analysis_md.as_deref().filter(|s| !s.trim().is_empty()) {
                     Some(analysis) => format!("{stem_md}\n{analysis}"),
                     None => stem_md.clone(),
                 };
-                let vec = embedder.embed(&text);
-                to_upsert.push((id, content_hash, encode_vector_blob(&vec)));
-                vec
-            };
-
-            results.push((id, stem_md, vector));
+                stale_inputs.push((idx, id, content_hash, text));
+                results.push((id, stem_md, None));
+            }
         }
 
-        if !to_upsert.is_empty() {
+        if !stale_inputs.is_empty() {
+            let texts: Vec<String> = stale_inputs
+                .iter()
+                .map(|(_, _, _, text)| text.clone())
+                .collect();
+            let embedder_bg = embedder.clone();
+            let computed = tokio::task::spawn_blocking(move || {
+                let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+                embedder_bg.embed_batch(&refs)
+            })
+            .await
+            .map_err(|e| DomainError::Database(format!("后台计算题目向量失败: {e}")))?;
+
             let mut tx = self
                 .pool
                 .begin_with("BEGIN IMMEDIATE")
                 .await
                 .map_err(|e| DomainError::Database(format!("开启向量缓存写入事务失败: {e}")))?;
-            let dim = embedder.dimension() as i64;
-            for (qid, hash, blob) in to_upsert {
+            let dim = expected_dim as i64;
+
+            for ((slot_idx, qid, hash, _), vec) in stale_inputs.into_iter().zip(computed) {
+                let blob = encode_vector_blob(&vec);
                 sqlx::query(
                     "INSERT INTO question_embeddings (question_id, model_id, dim, vector, content_hash, updated_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
@@ -2839,20 +2887,25 @@ impl SqliteStore {
                        updated_at = excluded.updated_at",
                 )
                 .bind(qid)
-                .bind(model_id)
+                .bind(&model_id)
                 .bind(dim)
                 .bind(blob)
                 .bind(hash)
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| DomainError::Database(format!("写入题目向量缓存失败: {e}")))?;
+                results[slot_idx].2 = Some(vec);
             }
+
             tx.commit()
                 .await
                 .map_err(|e| DomainError::Database(format!("提交向量缓存事务失败: {e}")))?;
         }
 
-        Ok(results)
+        Ok(results
+            .into_iter()
+            .map(|(id, stem, vec)| (id, stem, vec.unwrap_or_else(|| vec![0.0; expected_dim])))
+            .collect())
     }
 
     async fn load_similar_questions(
@@ -2905,11 +2958,20 @@ impl SemanticPort for SqliteStore {
         let safe_limit = limit.clamp(1, 50) as usize;
         let embedded = self.ensure_embeddings(Some(target.bank_id)).await?;
 
-        let target_vec = embedded
+        let target_vec = match embedded
             .iter()
             .find(|(id, _, _)| *id == question_id)
             .map(|(_, _, v)| v.clone())
-            .unwrap_or_else(|| LocalNgramEmbedder::default().embed(&target.content));
+        {
+            Some(v) => v,
+            None => {
+                let embedder_bg = self.current_embedder();
+                let content = target.content.clone();
+                tokio::task::spawn_blocking(move || embedder_bg.embed(&content))
+                    .await
+                    .map_err(|e| DomainError::Database(format!("计算目标题目向量失败: {e}")))?
+            }
+        };
 
         let candidates: Vec<(i64, Vec<f32>)> =
             embedded.into_iter().map(|(id, _, vec)| (id, vec)).collect();
@@ -2934,7 +2996,11 @@ impl SemanticPort for SqliteStore {
             return Ok(Vec::new());
         }
         let safe_limit = limit.clamp(1, 50) as usize;
-        let query_vec = LocalNgramEmbedder::default().embed(trimmed);
+        let embedder_bg = self.current_embedder();
+        let query_owned = trimmed.to_string();
+        let query_vec = tokio::task::spawn_blocking(move || embedder_bg.embed(&query_owned))
+            .await
+            .map_err(|e| DomainError::Database(format!("计算查询向量失败: {e}")))?;
         let embedded = self.ensure_embeddings(bank_id).await?;
         let candidates: Vec<(i64, Vec<f32>)> =
             embedded.into_iter().map(|(id, _, vec)| (id, vec)).collect();

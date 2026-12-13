@@ -43,6 +43,10 @@ use commands::{
         question_find_similar, question_search_semantic, review_get_due_queue, review_get_forecast,
         review_optimize_parameters, review_submit_rating, stats_get_activity_heatmap,
     },
+    semantic_model::{
+        semantic_model_abort_download, semantic_model_delete, semantic_model_download,
+        semantic_model_get_status, semantic_model_set_backend,
+    },
     settings::{
         migration_backup_and_replace_from_legacy, migration_get_legacy_status,
         settings_activate_api_profile, settings_delete_api_profile, settings_get_api_config,
@@ -169,6 +173,11 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             question_find_semantic_duplicates,
             question_find_similar,
             question_search_semantic,
+            semantic_model_get_status,
+            semantic_model_download,
+            semantic_model_abort_download,
+            semantic_model_set_backend,
+            semantic_model_delete,
             typeset_preview_bank,
             typeset_export_bank,
             ingest_select_file,

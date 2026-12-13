@@ -24,6 +24,7 @@ pub struct AppState {
     paths: AuthorizedPathRegistry,
     mcp: LocalMcpManager,
     ai_proxy_aborts: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
+    semantic_download_abort: Arc<Mutex<Option<oneshot::Sender<()>>>>,
 }
 
 impl AppState {
@@ -42,24 +43,111 @@ impl AppState {
             backup_path = ?health.backup_path,
             "SQLite 连接池初始化完成并通过完整性体检"
         );
-        let snapshot_dir = db_path
+        let base_dir = db_path
             .parent()
             .unwrap_or_else(|| Path::new("."))
-            .join("backups");
-        Ok(Self {
+            .to_path_buf();
+        let snapshot_dir = base_dir.join("backups");
+        let store_arc = Arc::new(store);
+        let state = Self {
             db_path,
-            store: Arc::new(RwLock::new(Arc::new(store))),
+            store: Arc::new(RwLock::new(store_arc.clone())),
             secrets: Arc::new(KeyringSecretStore),
             change_tx,
             paths: AuthorizedPathRegistry::new(snapshot_dir),
             mcp: LocalMcpManager::new(),
             ai_proxy_aborts: Arc::new(Mutex::new(HashMap::new())),
-        })
+            semantic_download_abort: Arc::new(Mutex::new(None)),
+        };
+
+        // 若用户曾按需下载并启用了本地 BGE 语义模型，则在后台懒加载以免拖慢窗口冷启动
+        let model_dir = state.semantic_model_dir();
+        let desired_backend =
+            qp_app::SettingsPort::get_setting(store_arc.as_ref(), "semantic_embed_backend")
+                .await
+                .ok()
+                .flatten();
+        if desired_backend.as_deref() == Some(qp_embed::BGE_SMALL_ZH_BACKEND_KEY)
+            && model_dir.join("model.safetensors").is_file()
+            && model_dir.join("config.json").is_file()
+            && model_dir.join("tokenizer.json").is_file()
+        {
+            let store_bg = store_arc.clone();
+            tokio::spawn(async move {
+                let loaded = tokio::task::spawn_blocking(move || {
+                    qp_embed::local_bert::LocalBertEmbedder::from_dir(
+                        &model_dir,
+                        qp_embed::BGE_SMALL_ZH_MODEL_ID,
+                    )
+                })
+                .await;
+                match loaded {
+                    Ok(Ok(embedder)) => {
+                        store_bg.set_embedder(Arc::new(embedder));
+                        tracing::info!(
+                            model_id = qp_embed::BGE_SMALL_ZH_MODEL_ID,
+                            "后台加载本地按需语义模型完成"
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, "后台加载本地语义模型失败，继续使用 n-gram 基线");
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "后台加载本地语义模型任务中断，继续使用 n-gram 基线");
+                    }
+                }
+            });
+        }
+
+        Ok(state)
     }
 
     pub async fn services(&self) -> AppServices {
         let store = self.store.read().await.clone();
         AppServices::new(store, self.secrets.clone())
+    }
+
+    pub async fn current_store(&self) -> Arc<SqliteStore> {
+        self.store.read().await.clone()
+    }
+
+    /// 本地按需下载的语义模型存放目录（与 `questpilot.db` 同级的 `models/bge-small-zh-v1.5`）。
+    pub fn semantic_model_dir(&self) -> PathBuf {
+        self.db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("models")
+            .join(qp_embed::BGE_SMALL_ZH_BACKEND_KEY)
+    }
+
+    pub fn register_semantic_download_abort(&self) -> oneshot::Receiver<()> {
+        let (tx, rx) = oneshot::channel();
+        if let Ok(mut slot) = self.semantic_download_abort.lock()
+            && let Some(prev) = slot.replace(tx)
+        {
+            let _ = prev.send(());
+        }
+        rx
+    }
+
+    pub fn clear_semantic_download_abort(&self) {
+        if let Ok(mut slot) = self.semantic_download_abort.lock() {
+            slot.take();
+        }
+    }
+
+    pub fn abort_semantic_download(&self) -> bool {
+        let sender = self
+            .semantic_download_abort
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if let Some(tx) = sender {
+            let _ = tx.send(());
+            true
+        } else {
+            false
+        }
     }
 
     pub async fn mcp_status(&self) -> McpServerStatus {

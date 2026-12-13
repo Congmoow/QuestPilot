@@ -107,6 +107,11 @@ export const commands = {
 	questionFindSemanticDuplicates: (bankId: number, threshold: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SemanticDedupResult>("question_find_semantic_duplicates", { bankId, threshold }, options),
 	questionFindSimilar: (questionId: number, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SimilarQuestion[]>("question_find_similar", { questionId, limit }, options),
 	questionSearchSemantic: (bankId: number | null, query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SimilarQuestion[]>("question_search_semantic", { bankId, query, limit }, options),
+	semanticModelGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SemanticModelStatus>("semantic_model_get_status", undefined, options),
+	semanticModelDownload: (source: string | null, onEvent: Channel<SemanticModelDownloadEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SemanticModelStatus>("semantic_model_download", { source, onEvent }, options),
+	semanticModelAbortDownload: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("semantic_model_abort_download", undefined, options),
+	semanticModelSetBackend: (backend: string, options?: InvokeOptions) => __TAURI_INVOKE<SemanticModelStatus>("semantic_model_set_backend", { backend }, options),
+	semanticModelDelete: (options?: InvokeOptions) => __TAURI_INVOKE<SemanticModelStatus>("semantic_model_delete", undefined, options),
 	typesetPreviewBank: (options: TypesetExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<TypesetPreview>("typeset_preview_bank", { options }, _options),
 	typesetExportBank: (options: TypesetExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<FileSaveResult>("typeset_export_bank", { options }, _options),
 	ingestSelectFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("ingest_select_file", undefined, options),
@@ -631,6 +636,19 @@ export type SemanticDuplicateGroup = {
 	sampleContent: string,
 	avgSimilarity: number | null,
 	count: number,
+};
+
+export type SemanticModelDownloadEvent = { type: "progress"; file: string; downloadedBytes: number; totalBytes: number; percent: number; phase: string } | { type: "completed"; status: SemanticModelStatus } | { type: "cancelled" } | { type: "error"; message: string };
+
+export type SemanticModelStatus = {
+	activeBackend: string,
+	modelId: string,
+	dimension: number,
+	downloaded: boolean,
+	loaded: boolean,
+	diskSizeBytes: number,
+	expectedSizeBytes: number,
+	modelDir: string,
 };
 
 /**  相似题目检索结果（RAG / 举一反三）。 */

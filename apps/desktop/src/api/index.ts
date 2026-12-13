@@ -73,6 +73,8 @@ import type {
   SaveApiProfileInput,
   SaveDialogResult,
   SemanticDedupResult,
+  SemanticModelDownloadEvent,
+  SemanticModelStatus,
   SimilarQuestion,
   SnapshotResult,
   SuccessResult,
@@ -158,6 +160,8 @@ export type {
   SaveDialogResult,
   SemanticDedupResult,
   SemanticDuplicateGroup,
+  SemanticModelDownloadEvent,
+  SemanticModelStatus,
   SimilarQuestion,
   SnapshotResult,
   SuccessResult,
@@ -741,6 +745,35 @@ export const searchQuestionsSemantic = async (
   )) as unknown as SimilarQuestion[];
 };
 
+export const getSemanticModelStatus = async (): Promise<SemanticModelStatus> => {
+  return commands.semanticModelGetStatus();
+};
+
+export const downloadSemanticModel = async (
+  source: 'huggingface' | 'hf-mirror' | null,
+  onEvent?: (event: SemanticModelDownloadEvent) => void,
+): Promise<SemanticModelStatus> => {
+  const channel = new Channel<SemanticModelDownloadEvent>();
+  channel.onmessage = (event) => {
+    onEvent?.(event);
+  };
+  return commands.semanticModelDownload(source, channel);
+};
+
+export const abortSemanticModelDownload = async (): Promise<boolean> => {
+  return commands.semanticModelAbortDownload();
+};
+
+export const setSemanticModelBackend = async (
+  backend: 'ngram' | 'bge-small-zh-v1.5',
+): Promise<SemanticModelStatus> => {
+  return commands.semanticModelSetBackend(backend);
+};
+
+export const deleteSemanticModel = async (): Promise<SemanticModelStatus> => {
+  return commands.semanticModelDelete();
+};
+
 // ==================== M7 离线排版导出 API ====================
 
 export const previewTypesetBank = async (
@@ -951,6 +984,11 @@ export default {
     findDuplicates: findSemanticDuplicates,
     findSimilar: findSimilarQuestions,
     search: searchQuestionsSemantic,
+    getModelStatus: getSemanticModelStatus,
+    downloadModel: downloadSemanticModel,
+    abortModelDownload: abortSemanticModelDownload,
+    setModelBackend: setSemanticModelBackend,
+    deleteModel: deleteSemanticModel,
   },
   typeset: {
     preview: previewTypesetBank,

@@ -139,7 +139,7 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     expect(activeAriaLabel).not.toBe('关闭弹窗');
 
     await page.getByRole('button', { name: /本地语义查重/ }).click();
-    await expect(page.getByText(/本地语义相似度 89%/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/本地 n-gram 相似度 89%/)).toBeVisible({ timeout: 5000 });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(320);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -613,7 +613,7 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     // 点击新建配置并保存一套新方案
     await page.getByRole('button', { name: '新建配置' }).click();
     await page.getByPlaceholder(/例如：DeepSeek 刷题/).fill('Claude 精析');
-    await page.getByRole('combobox').click();
+    await page.getByRole('combobox').filter({ hasText: 'OpenAI' }).click();
     await page.getByRole('menuitem', { name: 'Claude (Anthropic)' }).click();
     await page.getByPlaceholder(/输入 Anthropic API Key/).fill('sk-ant-demo-3333');
     await page.getByRole('button', { name: '保存并启用' }).click();
@@ -1214,5 +1214,121 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
 
     const proxyCalls = await readTauriInvocations(page, 'ai_proxy_stream');
     expect(proxyCalls.length).toBe(1);
+  });
+
+  test('设置页支持按需下载 BGE-Small-ZH 本地语义模型（带进度与热切换/删除）', async ({ page }) => {
+    await injectTauriSmokeHarness(page, {
+      question_bank_get_all: [MOCK_BANK],
+    });
+
+    await page.goto('/#/');
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+        };
+        __TAURI_RELEASE_SMOKE__: { emitChannel: (token: unknown, msg: unknown) => void };
+      };
+      const origInvoke = w.__TAURI_INTERNALS__.invoke;
+      let state = {
+        activeBackend: 'ngram',
+        modelId: 'qp-local-ngram-v2',
+        dimension: 256,
+        downloaded: false,
+        loaded: false,
+        diskSizeBytes: 0,
+        expectedSizeBytes: 96267549,
+        modelDir: 'C:\\Users\\demo\\models\\bge-small-zh-v1.5',
+      };
+      w.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+        if (cmd === 'semantic_model_get_status') return state;
+        if (cmd === 'semantic_model_download') {
+          const token = args?.onEvent;
+          const emit = (msg: unknown) => w.__TAURI_RELEASE_SMOKE__.emitChannel(token, msg);
+          return new Promise((resolve) => {
+            emit({
+              type: 'progress',
+              file: 'model.safetensors',
+              downloadedBytes: 48_000_000,
+              totalBytes: 96_267_549,
+              percent: 50,
+              phase: 'downloading',
+            });
+            setTimeout(() => {
+              state = {
+                ...state,
+                activeBackend: 'bge-small-zh-v1.5',
+                modelId: 'local-bert:BAAI/bge-small-zh-v1.5',
+                dimension: 512,
+                downloaded: true,
+                loaded: true,
+                diskSizeBytes: 96_267_549,
+              };
+              emit({ type: 'completed', status: state });
+              resolve(state);
+            }, 80);
+          });
+        }
+        if (cmd === 'semantic_model_set_backend') {
+          const next = String(args?.backend ?? 'ngram');
+          state =
+            next === 'bge-small-zh-v1.5'
+              ? {
+                  ...state,
+                  activeBackend: 'bge-small-zh-v1.5',
+                  modelId: 'local-bert:BAAI/bge-small-zh-v1.5',
+                  dimension: 512,
+                  loaded: true,
+                }
+              : {
+                  ...state,
+                  activeBackend: 'ngram',
+                  modelId: 'qp-local-ngram-v2',
+                  dimension: 256,
+                  loaded: false,
+                };
+          return state;
+        }
+        if (cmd === 'semantic_model_delete') {
+          state = {
+            ...state,
+            activeBackend: 'ngram',
+            modelId: 'qp-local-ngram-v2',
+            dimension: 256,
+            downloaded: false,
+            loaded: false,
+            diskSizeBytes: 0,
+          };
+          return state;
+        }
+        return origInvoke(cmd, args);
+      };
+    });
+
+    await page.getByRole('button', { name: '系统设置' }).click();
+    await page.getByRole('button', { name: 'AI API' }).click();
+
+    const card = page.getByTestId('local-semantic-model-card');
+    await expect(card).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('semantic-backend-badge')).toContainText('轻量哈希 n-gram');
+
+    await card.getByRole('button', { name: /按需下载并启用/ }).click();
+    await expect(page.getByTestId('semantic-backend-badge')).toContainText(
+      'BGE-Small-ZH (512 维)',
+      {
+        timeout: 5000,
+      },
+    );
+
+    await card.getByRole('button', { name: /切回轻量 n-gram/ }).click();
+    await expect(page.getByTestId('semantic-backend-badge')).toContainText('轻量哈希 n-gram', {
+      timeout: 5000,
+    });
+
+    await card.getByRole('button', { name: '删除权重' }).click();
+    await page.getByRole('button', { name: '确认删除' }).click();
+    await expect(card.getByRole('button', { name: /按需下载并启用/ })).toBeVisible({
+      timeout: 5000,
+    });
   });
 });

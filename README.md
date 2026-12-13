@@ -123,7 +123,7 @@ Centered split-pane settings modal with live appearance controls (`Light / Dark 
 | Module | Capabilities |
 | :--- | :--- |
 | **Analytics Dashboard & Logs** | Apache ECharts 6 multi-chart dashboard: FSRS 14-day review forecast, learning heatmap (`Active / 90d`), cross-bank comparison with drill-down linkage, daily accuracy / BKT mastery toggle, single-bank trend curve, type donut, plus a standalone Activity Logs page |
-| **Question Banks & Export** | Create / edit / delete banks; paginated browsing, keyword & semantic search, exact (BLAKE3) & semantic deduplication, Recycle Bin restore & revision history, offline exam typesetting (`A4 / B4 Two-Column / Wrong-Book` to HTML / Typst / PDF), Anki `.apkg` & UTF-8 BOM CSV export |
+| **Question Banks & Export** | Create / edit / delete banks; paginated browsing, keyword & semantic search (zero-bloat n-gram default + optional on-demand pure-Rust `BGE-Small-ZH` download in Settings), exact (BLAKE3) & two-stage hybrid semantic dedup (local vector recall + AI judge), Recycle Bin restore & revision history; **embedded Typst 0.15 publication-grade offline PDF typesetting** (`A4 / B4 Two-Column / Wrong-Book` with LaTeX math & tables), Anki `.apkg` & UTF-8 BOM CSV export |
 | **Multi-Format & Streaming Ingestion** | Pure-Rust native parsing for **Word** (`.docx` with OMML→LaTeX & tables, `.doc` OLE2/RTF), **PDF** (`pdf_oxide` CJK text + scanned-PDF image extraction), **Excel** (`calamine` multi-sheet `.xlsx`/`.xls`/`.xlsb`/`.ods`), **Image OCR** (`Ctrl+V` / upload / drag-drop), JSON, TOML, CSV & Manual drafts; live question-by-question streaming (`Output.array` / `elementStream`) with stop-parsing preservation |
 | **Practice & AI Grading** | Keyboard-first quiz sessions (`A–D` / `1–4` / `Enter`), CortexJS mathematical equivalence, local punctuation/space tolerance, and **AI semantic grading** with score, feedback, matched/missing points & manual override for fill-in-the-blank and short-answer questions |
 | **Wrong-Book & FSRS-5 Review** | Automatic wrong-answer collection, configurable mastery threshold, **FSRS-5 spaced-repetition review queue** (`Again / Hard / Good / Easy`), and one-click FSRS parameter optimization |
@@ -307,13 +307,13 @@ QuestPilot/
 
 See [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md) for the canonical roadmap:
 
-- **AI Chat Tool Calling**: On-demand local bank/wrong-book tool calls built on top of the Vercel AI SDK streaming layer
-- **Local Semantic Model Benchmark (`qp-embed`)**: Evaluate real Chinese/math/bilingual question benchmarks comparing n-gram hashing vs. opt-in local ONNX (`fastembed-rs`) and optional remote embeddings
-- **Embedded Typst Spike (`qp-typeset`)**: Proof-of-concept print comparison for math-heavy exam PDFs using system CJK fonts & LaTeX→Typst math conversion before committing binary/build cost
+- **Completed — Semantic Model Benchmark (`qp-embed`)**: Evaluated 48 realistic Chinese/math/bilingual/hard-negative pairs (`LocalNgramEmbedder` vs. pure-Rust `fastembed` `candle` `BAAI/bge-small-zh-v1.5`) and verified cross-dimension SQLite index migration; see [step2-embed-benchmark.md](docs/architecture/step2-embed-benchmark.md)
+- **Completed — Embedded Typst Vertical Spike (`qp-typeset`)**: Implemented native LaTeX-to-Typst math/table conversion, strict sandboxed `SandboxedTypstWorld`, and side-by-side Poppler-verified PDF print samples behind opt-in feature `embedded-typst`; see [step3-typst-spike.md](docs/architecture/step3-typst-spike.md)
+- **Next — AI Chat Tool Calling & Two-Stage Dedup**: On-demand local bank/wrong-book tool calls over Vercel AI SDK, plus opt-in on-demand `bge-small-zh-v1.5` candidate recall paired with LLM Judge verification
 - **Conditional Windows Native Extensions**: Only introduce narrow native bindings if future capabilities (e.g., global screen-capture HUD or UIAutomation) exceed Rust's `windows` crate
 
 ---
 
 ## License
 
-Released under the **[MIT License](LICENSE)** — Copyright &copy; 2026 WangZhongWu.
+Released under the **[MIT License](LICENSE)** — Copyright &copy; 2026 WangZhongWu. Optional feature notices are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

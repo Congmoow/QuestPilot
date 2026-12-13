@@ -23,8 +23,8 @@
 | **存储与实时同步** | `qp-store`：`sqlx` SQLite WAL、`attempts` 事件日志、v1.9.x 备份无损迁移、回收站/修订历史、变更流 `DbChangedEvent`、OS 密钥链多套 API 配置隔离 | 按需演进 TanStack DB 或保持 TanStack Query + 变更流自动失效 |
 | **AI 流式编排与安全代理** | **Rust 安全流式代理**（`ai_proxy_stream` / `ai_proxy_abort` + Tauri `Channel` + Origin 白名单校验 + `AbortSignal` 真实断流）+ **TS Vercel AI SDK**（流式对话/思考过程/停止生成 + `streamText`/`Output.array`/`elementStream` 逐题流式导题）+ 原生题库学情注入 + 多模态 OCR + 填空/简答 AI 语义判卷 | AI 对话 Tool Calling（按需检索题库/错题替代固定长度上下文）、Batch API / Prompt 评测集 |
 | **文档解析与题库摄取** | `qp-ingest`：纯 Rust 完整支持 Word（`.docx` 含表格/OMML 公式转 LaTeX/纯图提取、`.doc` OLE2 Piece Table/RTF/HTML）、PDF（`pdf_oxide` 中英文 CMap 分页提取 + 扫描件页面抽图转 OCR）、Excel（`calamine` 多工作表 `.xlsx`/`.xlsm`/`.xls`/`.xlsb`/`.ods`）、CSV/TOML/JSON 及 Anki `.apkg` 导出 | 仅当离线复杂版面 OCR 实测出现明确短板时再评估隔离方案 |
-| **语义检索与查重** | `qp-embed`：256 维确定性多粒度 n-gram 哈希（`LocalNgramEmbedder`，零体积、毫秒级），已通过 `EmbeddingProvider` Trait 隔离抽象 | **[高优先 Spike]** 建立真实中文/公式/中英混合题库评测集，对比 `fastembed-rs`（ONNX 按需下载模式）与远端 Embedding API 的召回、体积、内存与索引迁移成本后再拍板 |
-| **离线组卷排版与 PDF** | `qp-typeset`：A4 标准卷 / B4 双栏卷 / 错题本模板，生成 Typst 源码、HTML 实时预览与内置纯 Rust `%PDF-1.4` 导出 | **[中高优先 Spike]** 拿真实含公式/表格试卷做样张对比，评估内嵌 `typst` crate（优先读取系统字体 + LaTeX→Typst 数学转换 + NOTICE 合规）的印刷收益与体积/编译成本 |
+| **语义检索与查重** | `qp-embed`：默认零体积 256 维 `LocalNgramEmbedder` + 可选按需下载的纯 Rust `candle` 离线模型 `BAAI/bge-small-zh-v1.5`（512 维，零安装包膨胀、`reqwest` 断点/取消/双源镜像 + SHA-256 校验、`RwLock` 运行时热切换与跨维度自动索引迁移）+ 前端设置页管理卡片 + **两阶段混合查重**（本地向量召回候选 → AI LLM Judge 过滤高混淆难负样本），详见 [step2-embed-benchmark.md](./step2-embed-benchmark.md) | 未来按需扩展多模型注册表或接入远端 Embedding API 备选 |
+| **离线组卷排版与 PDF** | `qp-typeset`：A4 标准卷 / B4 双栏卷 / 错题本模板，内置零外部包 LaTeX 数学公式与 Markdown 表格→Typst 转换器、HTML 实时预览，**桌面端已默认切换为嵌入式 `typst 0.15` 出版级 PDF 导出**（严格沙箱 `SandboxedTypstWorld` + 失败自动回退 `%PDF-1.4` + `[profile.release]` strip/thin-LTO/`opt-level="s"` 体积压缩 + `THIRD_PARTY_NOTICES.md` 随包分发），详见 [step3-typst-spike.md](./step3-typst-spike.md) | 未来按需增加更多试卷模板、自定义页眉页脚与答题卡样式 |
 | **Windows 原生集成** | Rust `windows` crate 实现原生 Shell 文件图标提取（`SHGetFileInfoW`）；Tauri 原生窗口控制、文件拖拽白名单与应用内自动更新 | **[有条件]** 仅当全局框选截题 HUD、`UIAutomation` 无障碍取词、WinRT OCR 经 Rust `windows` crate 确认难以可靠实现时，再以独立窄接口评估 C++20 或 C# NativeAOT |
 | **外部 Agent 生态** | `qp-mcp`：本地 HTTP MCP Server（Token 鉴权与轮换、工具调用计数） | 按需扩展写入类受控工具与 stdio 传输 |
 
@@ -57,9 +57,9 @@ QuestPilot/
 
 ---
 
-## 3. 下一阶段演进顺序（验证驱动）
+## 3. 演进里程碑状态（验证驱动）
 
 1. **已完成（Step 0 + Step 1）**：统一唯一架构文档与 ADR；落地 Rust 密钥安全流式代理（`Tauri Channel` + `AbortSignal`）与 TypeScript Vercel AI SDK 流式对话 / 逐题流式导题（`streamText` + `Output.array` / `elementStream`）。
-2. **下一步（Step 2）**：给 `qp-embed` 建立真实中文/公式/中英混合题库查重评测基准，对比本地 ONNX（`fastembed-rs`）与可选远端 Embedding 的实际收益与资源成本。
-3. **后续（Step 3）**：用真实含公式试卷完成嵌入式 Typst 样张与包体/字体评估，再决定是否合入主干。
-4. **按需立项**：Windows C++20 原生层、Python、Go 或 C# 仅在出现明确验收指标且现有 Rust/TS 边界无法满足时，通过小型原型对比后再单独决策。
+2. **已完成并产品化（Step 2）**：建立 48 对中文 / 公式 / 中英混合 / 高混淆难负样本评测基准，落地纯 Rust `candle` `LocalBertEmbedder`（零 `ort-sys` / `fastembed` 依赖）、`qp-store` 运行时热切换与跨维度自动索引迁移、支持 `hf-mirror.com` / `huggingface.co` 双源与 SHA-256 校验的 Tauri 按需下载器、设置页模型管理卡片及两阶段混合查重，详见 [step2-embed-benchmark.md](./step2-embed-benchmark.md)。
+3. **已完成并产品化（Step 3）**：完成 `qp-typeset` 纯 Rust LaTeX 公式/表格→Typst 转换器、严格沙箱 `SandboxedTypstWorld`、`typst 0.15` 嵌入式 PDF 样张实测并**默认上线至桌面端**（含失败兜底回退），配套 `[profile.release]`（`strip` + `thin LTO` + `opt-level="s"`）将 `typst_spike.exe` 压降 18%（完整 `questpilot-tauri.exe` 压缩后 `25.67 MB`）并将 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) 随安装包分发，详见 [step3-typst-spike.md](./step3-typst-spike.md)。
+4. **后续有条件立项**：Windows C++20 原生层、Python、Go 或 C# 仅在出现明确验收指标且现有 Rust/TS 边界无法满足时，通过小型原型对比后再单独决策。
