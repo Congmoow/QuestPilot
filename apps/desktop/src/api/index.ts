@@ -28,6 +28,9 @@ import type {
   AiChatResult,
   AiMessage,
   AiParseResult,
+  AiProxyStreamEvent,
+  AiProxyStreamRequest,
+  AiRuntimeTarget,
   ApiConfig,
   ApiConnectionResult,
   ChangeEvent,
@@ -60,6 +63,7 @@ import type {
   PracticeRecord,
   PracticeRecordInput,
   PracticeStats,
+  PreparedAiChatContext,
   Prompt,
   PublicApiProfile,
   QueryOptions,
@@ -93,6 +97,9 @@ export type {
   AiImageInput,
   AiMessage,
   AiParseResult,
+  AiProxyStreamEvent,
+  AiProxyStreamRequest,
+  AiRuntimeTarget,
   AiStudyContextSummary,
   ApiConfig,
   ApiConnectionResult,
@@ -134,6 +141,7 @@ export type {
   PracticeRecord,
   PracticeRecordInput,
   PracticeStats,
+  PreparedAiChatContext,
   Prompt,
   PublicApiProfile,
   QueryOptions,
@@ -513,6 +521,34 @@ export const chatWithAI = async (
   )) as unknown as AiChatResult;
 };
 
+export const getAiRuntimeTarget = async (): Promise<AiRuntimeTarget | null> => {
+  return (await commands.aiGetRuntimeTarget()) ?? null;
+};
+
+export const prepareAiChatContext = async (
+  messages: AiMessage[],
+  promptId?: number | null,
+  contextOptions?: AiChatContextOptions | null,
+): Promise<PreparedAiChatContext | null> => {
+  return (
+    (await commands.aiPrepareChatContext(messages, promptId ?? null, contextOptions ?? null)) ??
+    null
+  );
+};
+
+export const streamAiProxy = async (
+  request: AiProxyStreamRequest,
+  onEvent: (event: AiProxyStreamEvent) => void,
+): Promise<void> => {
+  const channel = new Channel<AiProxyStreamEvent>();
+  channel.onmessage = onEvent;
+  await commands.aiProxyStream(request, channel);
+};
+
+export const abortAiProxyStream = async (requestId: string): Promise<boolean> => {
+  return Boolean(await commands.aiProxyAbort(requestId));
+};
+
 // ==================== Prompt API ====================
 
 export const getAllPrompts = async (): Promise<Prompt[]> => commands.promptGetAll();
@@ -866,6 +902,10 @@ export default {
     parseQuestionsFromImages: parseQuestionsFromImagesWithAI,
     gradeAnswer: gradeAnswerWithAI,
     chat: chatWithAI,
+    getRuntimeTarget: getAiRuntimeTarget,
+    prepareChatContext: prepareAiChatContext,
+    streamProxy: streamAiProxy,
+    abortProxyStream: abortAiProxyStream,
   },
   prompt: {
     getAll: getAllPrompts,

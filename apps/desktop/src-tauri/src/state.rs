@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use qp_app::{AppServices, SecretStore};
 use qp_domain::{AppError, DbChangedBatch};
@@ -8,7 +9,7 @@ use qp_store::{
     KeyringSecretStore, LegacyDatabaseReplaceResult, SqliteStore,
     replace_target_with_legacy_candidate,
 };
-use tokio::sync::{RwLock, broadcast};
+use tokio::sync::{RwLock, broadcast, oneshot};
 
 use crate::security::AuthorizedPathRegistry;
 
@@ -22,6 +23,7 @@ pub struct AppState {
     change_tx: broadcast::Sender<DbChangedBatch>,
     paths: AuthorizedPathRegistry,
     mcp: LocalMcpManager,
+    ai_proxy_aborts: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             change_tx,
             paths: AuthorizedPathRegistry::new(snapshot_dir),
             mcp: LocalMcpManager::new(),
+            ai_proxy_aborts: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -110,6 +113,39 @@ impl AppState {
 
     pub fn verify_snapshot_target(&self, raw_path: &str) -> Result<PathBuf, AppError> {
         self.paths.verify_snapshot_target(raw_path)
+    }
+
+    /// 注册一个正在进行的 AI 流式代理请求，返回用于监听取消信号的 `oneshot::Receiver`。
+    pub fn register_ai_proxy_abort(&self, request_id: String) -> oneshot::Receiver<()> {
+        let (tx, rx) = oneshot::channel();
+        if let Ok(mut map) = self.ai_proxy_aborts.lock()
+            && let Some(prev) = map.insert(request_id, tx)
+        {
+            let _ = prev.send(());
+        }
+        rx
+    }
+
+    /// 注销已结束的 AI 流式代理请求，释放取消句柄。
+    pub fn unregister_ai_proxy_abort(&self, request_id: &str) {
+        if let Ok(mut map) = self.ai_proxy_aborts.lock() {
+            map.remove(request_id);
+        }
+    }
+
+    /// 主动取消指定的 AI 流式代理请求，返回是否存在并已触发取消。
+    pub fn abort_ai_proxy_request(&self, request_id: &str) -> bool {
+        let sender = self
+            .ai_proxy_aborts
+            .lock()
+            .ok()
+            .and_then(|mut map| map.remove(request_id));
+        if let Some(tx) = sender {
+            let _ = tx.send(());
+            true
+        } else {
+            false
+        }
     }
 
     /// 原子替换旧库：先持写锁关闭现有连接池释放 Windows 文件锁，再替换文件并热重载新连接池。

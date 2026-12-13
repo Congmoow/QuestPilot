@@ -52,6 +52,14 @@ export const commands = {
 	aiGradeAnswer: (input: AiGradeAnswerInput, options?: InvokeOptions) => __TAURI_INVOKE<AiGradeAnswerResult>("ai_grade_answer", { input }, options),
 	aiChat: (messages: AiMessage[], promptId: number | null, contextOptions: AiChatContextOptions | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_chat", { messages, promptId, contextOptions }, options),
 	aiImportQuestionsDirect: (content: string, bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<AiImportResult>("ai_import_questions_direct", { content, bankId }, options),
+	/**  返回当前激活 API 配置的非敏感运行目标（不含 API Key），供前端 AI SDK 构造 Provider。 */
+	aiGetRuntimeTarget: (options?: InvokeOptions) => __TAURI_INVOKE<AiRuntimeTarget>("ai_get_runtime_target", undefined, options),
+	/**  在 Rust 侧组装 Prompt 与本地题库/错题/学情上下文，返回脱敏运行目标供前端 AI SDK 流式对话使用。 */
+	aiPrepareChatContext: (messages: AiMessage[], promptId: number | null, contextOptions: AiChatContextOptions | null, options?: InvokeOptions) => __TAURI_INVOKE<PreparedAiChatContext>("ai_prepare_chat_context", { messages, promptId, contextOptions }, options),
+	/**  安全流式 HTTP 代理：校验目标 Origin、注入 OS 密钥链真实 API Key 并经 Tauri Channel 实时回传分片。 */
+	aiProxyStream: (request: AiProxyStreamRequest, onEvent: Channel<AiProxyStreamEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("ai_proxy_stream", { request, onEvent }, options),
+	/**  取消指定 `request_id` 对应的流式代理连接。 */
+	aiProxyAbort: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ai_proxy_abort", { requestId }, options),
 	settingsGetWrongBookThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("settings_get_wrong_book_threshold", undefined, options),
 	settingsSetWrongBookThreshold: (threshold: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_wrong_book_threshold", { threshold }, options),
 	draftSave: (data: Value, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("draft_save", { data }, options),
@@ -174,6 +182,34 @@ export type AiMessage = {
 	content: string,
 	images?: AiImageInput[] | null,
 	files?: AiFileAttachment[] | null,
+};
+
+export type AiProxyStreamEvent = { type: "response"; status: number; headers: { [key in string]: string } } | { type: "chunk"; data: string } | { type: "end" } | { type: "error"; message: string };
+
+export type AiProxyStreamRequest = {
+	requestId: string,
+	method: string,
+	url: string,
+	headers: { [key in string]: string },
+	body?: string | null,
+	timeoutSecs?: number | null,
+};
+
+export type AiRuntimeTarget = {
+	provider: string,
+	apiUrl: string,
+	modelId: string,
+};
+
+/**  返回给前端展示的轻量上下文摘要，便于用户直观知晓 AI 本次参考了哪些本地数据。 */
+export type AiStudyContextSummary = {
+	enabled: boolean,
+	bankCount: number,
+	totalQuestions: number,
+	wrongCount: number,
+	dueReviewCount: number,
+	matchedQuestionCount: number,
+	focusedBankName: string | null,
 };
 
 export type ApiConfig = {
@@ -465,6 +501,14 @@ export type PracticeStats = {
 	practiceCount: number,
 	avgAccuracy: number,
 	lastPractice: string | null,
+};
+
+export type PreparedAiChatContext = {
+	provider: string,
+	apiUrl: string,
+	modelId: string,
+	systemPrompt: string,
+	contextSummary: AiStudyContextSummary,
 };
 
 export type Prompt = {

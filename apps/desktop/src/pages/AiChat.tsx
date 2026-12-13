@@ -103,6 +103,8 @@ const AiChat = () => {
     handleRemoveImage,
     handleRemoveFile,
     loading,
+    streamingContent,
+    streamingReasoning,
     error,
     lastFailedInput,
     prompts,
@@ -124,6 +126,7 @@ const AiChat = () => {
     dropdownRef,
     historyRef,
     handleSend,
+    handleStop,
     handleRetry,
     dismissError,
     handleKeyDown,
@@ -373,10 +376,42 @@ const AiChat = () => {
                     <AiIcon provider={aiConfig.provider} modelId={aiConfig.modelId} size={20} />
                   }
                 >
-                  <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                    <Loader2 size={15} className="animate-spin" />
-                    <span className="text-xs">正在思考中...</span>
-                  </div>
+                  {streamingContent || streamingReasoning ? (
+                    <div className="space-y-2.5" data-testid="chat-streaming-bubble">
+                      {streamingReasoning && (
+                        <details
+                          open={!streamingContent}
+                          className="rounded-xl border border-gray-200/80 bg-gray-50/80 px-3 py-2 text-xs text-gray-500 dark:border-[#2c2c2c] dark:bg-[#1a1a1a] dark:text-gray-400"
+                        >
+                          <summary className="cursor-pointer select-none font-medium text-gray-600 dark:text-gray-300">
+                            {streamingContent ? '思考过程' : '正在深度思考...'}
+                          </summary>
+                          <div className="mt-2 whitespace-pre-wrap leading-5">
+                            {streamingReasoning}
+                          </div>
+                        </details>
+                      )}
+                      {streamingContent ? (
+                        <div>
+                          <MessageRenderer content={streamingContent} />
+                          <span className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+                            <Loader2 size={11} className="animate-spin" />
+                            <span>正在流式输出...</span>
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                          <Loader2 size={14} className="animate-spin" />
+                          <span className="text-xs">正在整理回答...</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                      <Loader2 size={15} className="animate-spin" />
+                      <span className="text-xs">正在思考中...</span>
+                    </div>
+                  )}
                 </ChatMessageBubble>
               )}
               <div ref={messagesEndRef} />
@@ -461,6 +496,7 @@ const AiChat = () => {
             onKeyDown={handleKeyDown}
             onPaste={handleComposerPaste}
             onSend={() => void handleSend()}
+            onStop={handleStop}
             loading={loading}
             disabled={extractingFiles || (!input.trim() && !hasAttachments)}
             placeholder="可直接问学情、错题规律或题库原题，也可点左下角 + 上传 Word / PDF / Excel 或图片..."

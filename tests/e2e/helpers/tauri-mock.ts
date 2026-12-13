@@ -103,6 +103,9 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
   },
   ingest_select_file: null,
   ingest_parse_file: { sourceFormat: 'docx', questions: [], errors: [] },
+  ai_get_runtime_target: null,
+  ai_prepare_chat_context: null,
+  ai_proxy_abort: true,
   document_extract_file: {
     format: 'docx',
     text: '',
@@ -224,9 +227,36 @@ export async function injectTauriSmokeHarness(
 
   await page.addInitScript((mockHandlers: Record<string, unknown>) => {
     const calls: TauriInvocation[] = [];
+    const channels = new Map<number, (payload: unknown) => void>();
+    let nextCallbackId = 1;
     const smokeState = {
       calls,
       maximized: Boolean(mockHandlers['plugin:window|is_maximized']),
+      emitChannel: (channelToken: unknown, message: unknown) => {
+        if (channelToken && typeof channelToken === 'object') {
+          const maybeChannel = channelToken as {
+            onmessage?: (msg: unknown) => void;
+            toJSON?: () => string;
+          };
+          if (typeof maybeChannel.onmessage === 'function') {
+            maybeChannel.onmessage(message);
+            return;
+          }
+          if (typeof maybeChannel.toJSON === 'function') {
+            const serialized = maybeChannel.toJSON();
+            const match = serialized.match(/^__CHANNEL__:(\d+)$/);
+            if (match) {
+              channels.get(Number(match[1]))?.({ message });
+              return;
+            }
+          }
+        }
+        const raw = typeof channelToken === 'string' ? channelToken : '';
+        const match = raw.match(/^__CHANNEL__:(\d+)$/);
+        if (!match) return;
+        const fn = channels.get(Number(match[1]));
+        fn?.({ message });
+      },
     };
 
     const browserWindow = window as unknown as Record<string, unknown>;
@@ -256,8 +286,16 @@ export async function injectTauriSmokeHarness(
 
         return Promise.resolve(mockHandlers[cmd] ?? null);
       },
-      transformCallback: () => 1,
-      unregisterCallback: () => {},
+      transformCallback: (callback?: (payload: unknown) => void) => {
+        const id = nextCallbackId++;
+        if (typeof callback === 'function') {
+          channels.set(id, callback);
+        }
+        return id;
+      },
+      unregisterCallback: (id: number) => {
+        channels.delete(id);
+      },
       metadata: {
         currentWindow: { label: 'main' },
         currentWebview: { windowLabel: 'main', label: 'main' },

@@ -43,16 +43,8 @@ test.describe('设置页 — API 配置', () => {
   test('服务商选择器或模型字段可见', async ({ page }) => {
     await injectTauriMock(page);
     await page.goto('/#/settings');
-    await page.waitForTimeout(800);
 
     // provider / model 选择区域
-    const body = page.locator('body');
-    const hasProvider = await body.evaluate(
-      (el) =>
-        el.textContent?.includes('服务商') ||
-        el.textContent?.includes('模型') ||
-        el.textContent?.includes('API'),
-    );
-    expect(hasProvider).toBeTruthy();
+    await expect(page.locator('body')).toContainText(/服务商|模型|API/, { timeout: 5000 });
   });
 });

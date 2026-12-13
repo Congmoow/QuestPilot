@@ -22,6 +22,7 @@ import {
   isOfficeOrPdfFileName,
   readFileAsBase64,
 } from '../../../lib/documentUpload';
+import { streamAiChat } from '../../ai-sdk/chatStream';
 import type { AiConfigView } from '../utils/providers';
 
 export type ChatAttachedImage = {
@@ -115,6 +116,8 @@ export const useAiChat = () => {
   const [extractingFiles, setExtractingFiles] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [streamingContent, setStreamingContent] = useState('');
+  const [streamingReasoning, setStreamingReasoning] = useState('');
   const [error, setError] = useState('');
   const [lastFailedPayload, setLastFailedPayload] = useState<FailedPayload | null>(null);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
@@ -145,8 +148,22 @@ export const useAiChat = () => {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
+
+  const abortActiveStream = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      abortActiveStream();
+    };
+  }, [abortActiveStream]);
 
   const loadChatHistory = useCallback(async () => {
     try {
@@ -212,7 +229,7 @@ export const useAiChat = () => {
       forceScrollRef.current = false;
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, loading]);
+  }, [messages, loading, streamingContent, streamingReasoning]);
 
   useEffect(() => {
     const handleClickOutside = (e: globalThis.MouseEvent) => {
@@ -593,6 +610,10 @@ export const useAiChat = () => {
     }
 
     const reqId = ++requestIdRef.current;
+    abortActiveStream();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const chatIdAtSend = currentChatId;
     const promptIdAtSend = selectedPrompt?.id;
     const contextOptionsAtSend: AiChatContextOptions = {
@@ -628,15 +649,52 @@ export const useAiChat = () => {
     setAttachedFiles([]);
     setError('');
     setLastFailedPayload(null);
+    setStreamingContent('');
+    setStreamingReasoning('');
     setLoading(true);
 
     try {
-      const result = await api.ai.chat(newMessages, promptIdAtSend, contextOptionsAtSend);
+      const result = await streamAiChat({
+        messages: newMessages,
+        promptId: promptIdAtSend,
+        contextOptions: contextOptionsAtSend,
+        abortSignal: controller.signal,
+        onTextDelta: (_delta, accumulated) => {
+          if (requestIdRef.current === reqId) {
+            setStreamingContent(accumulated);
+          }
+        },
+        onReasoningDelta: (_delta, accumulated) => {
+          if (requestIdRef.current === reqId) {
+            setStreamingReasoning(accumulated);
+          }
+        },
+      });
       if (requestIdRef.current !== reqId) return;
+
+      if (result.aborted) {
+        if (result.content.trim()) {
+          const partialAssistant: AiMessage = {
+            role: 'assistant',
+            content: result.content,
+          };
+          const finalMessages = [...newMessages, partialAssistant];
+          setMessages(finalMessages);
+          await saveChatToHistory(finalMessages, chatIdAtSend, promptIdAtSend);
+          toast.info('已停止生成，保留已输出内容');
+        } else {
+          setMessages(baseMessages);
+          setInput(trimmed);
+          setAttachedImages(imagesToSend);
+          setAttachedFiles(filesToSend);
+          toast.info('已停止生成');
+        }
+        return;
+      }
 
       const assistantMessage: AiMessage = {
         role: 'assistant',
-        content: result.message || result.content || '抱歉，我无法理解您的问题。',
+        content: result.content || '抱歉，我无法理解您的问题。',
       };
       const finalMessages = [...newMessages, assistantMessage];
       setMessages(finalMessages);
@@ -650,12 +708,21 @@ export const useAiChat = () => {
       setAttachedImages(imagesToSend);
       setAttachedFiles(filesToSend);
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       if (requestIdRef.current === reqId) {
         setLoading(false);
+        setStreamingContent('');
+        setStreamingReasoning('');
         inputRef.current?.focus();
       }
     }
   };
+
+  const handleStop = useCallback(() => {
+    abortActiveStream();
+  }, [abortActiveStream]);
 
   const handleSend = () => sendPayload(input, attachedImages, attachedFiles);
 
@@ -690,7 +757,10 @@ export const useAiChat = () => {
 
   const loadChat = async (chatId: number) => {
     requestIdRef.current += 1;
+    abortActiveStream();
     setLoading(false);
+    setStreamingContent('');
+    setStreamingReasoning('');
     setError('');
     setLastFailedPayload(null);
     setAttachedImages([]);
@@ -719,7 +789,10 @@ export const useAiChat = () => {
       await loadChatHistory();
       if (chatId === currentChatId) {
         requestIdRef.current += 1;
+        abortActiveStream();
         setLoading(false);
+        setStreamingContent('');
+        setStreamingReasoning('');
         setMessages([]);
         setCurrentChatId(null);
         setError('');
@@ -737,7 +810,10 @@ export const useAiChat = () => {
 
   const newChat = () => {
     requestIdRef.current += 1;
+    abortActiveStream();
     setLoading(false);
+    setStreamingContent('');
+    setStreamingReasoning('');
     setMessages([]);
     setCurrentChatId(null);
     setError('');
@@ -761,6 +837,8 @@ export const useAiChat = () => {
     handleRemoveImage,
     handleRemoveFile,
     loading,
+    streamingContent,
+    streamingReasoning,
     error,
     lastFailedInput: Boolean(lastFailedPayload),
     prompts,
@@ -782,6 +860,7 @@ export const useAiChat = () => {
     dropdownRef,
     historyRef,
     handleSend,
+    handleStop,
     handleRetry,
     dismissError,
     handleKeyDown,

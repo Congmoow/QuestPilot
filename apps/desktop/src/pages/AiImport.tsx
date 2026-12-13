@@ -13,10 +13,12 @@ import {
   File,
   FolderOpen,
   ImagePlus,
+  Loader2,
   Plus,
   Save,
   ScanText,
   Settings,
+  Square,
   Trash2,
   Wand2,
   X,
@@ -181,6 +183,7 @@ const AiImport = () => {
     fileIconUrl,
     extractingFile,
     parsing,
+    streamProgress,
     parsedQuestions,
     error,
     importing,
@@ -191,6 +194,7 @@ const AiImport = () => {
     showParseWarnings,
     setShowParseWarnings,
     handleParse,
+    handleStopParsing,
     handleRemoveQuestion,
     handleUpdateQuestion,
     handleImport,
@@ -625,29 +629,45 @@ const AiImport = () => {
 
             <div className="flex flex-wrap gap-3">
               {mode === 'ai' ? (
-                <ActionButton
-                  icon={attachedImages.length > 0 ? ScanText : Wand2}
-                  onClick={handleParse}
-                  disabled={
-                    extractingFile ||
-                    parsing ||
-                    importing ||
-                    !hasApiKey ||
-                    (!inputText.trim() && attachedImages.length === 0)
-                  }
-                  loading={extractingFile || parsing}
-                  className="min-w-48 flex-1"
-                >
-                  {extractingFile
-                    ? '正在提取文档内容...'
-                    : parsing
-                      ? attachedImages.length > 0
-                        ? 'OCR 识别解析中...'
-                        : 'AI 解析中...'
-                      : attachedImages.length > 0
-                        ? `OCR 识别并解析 (${attachedImages.length} 张图)`
-                        : 'AI 智能解析'}
-                </ActionButton>
+                <>
+                  <ActionButton
+                    icon={attachedImages.length > 0 ? ScanText : Wand2}
+                    onClick={handleParse}
+                    disabled={
+                      extractingFile ||
+                      parsing ||
+                      importing ||
+                      !hasApiKey ||
+                      (!inputText.trim() && attachedImages.length === 0)
+                    }
+                    loading={extractingFile || parsing}
+                    className="min-w-48 flex-1"
+                  >
+                    {extractingFile
+                      ? '正在提取文档内容...'
+                      : parsing
+                        ? streamProgress && streamProgress.totalChunks > 1
+                          ? `${attachedImages.length > 0 ? 'OCR 流式识别' : 'AI 流式解析'} (${streamProgress.currentChunk}/${streamProgress.totalChunks} 段 · 已出 ${parsedQuestions.length} 题)...`
+                          : parsedQuestions.length > 0
+                            ? `${attachedImages.length > 0 ? 'OCR 流式识别中' : 'AI 流式解析中'} (已出 ${parsedQuestions.length} 题)...`
+                            : attachedImages.length > 0
+                              ? 'OCR 识别解析中...'
+                              : 'AI 解析中...'
+                        : attachedImages.length > 0
+                          ? `OCR 识别并解析 (${attachedImages.length} 张图)`
+                          : 'AI 智能解析'}
+                  </ActionButton>
+                  {parsing && (
+                    <ActionButton
+                      variant="secondary"
+                      icon={Square}
+                      onClick={handleStopParsing}
+                      data-testid="ai-import-stop-button"
+                    >
+                      停止解析
+                    </ActionButton>
+                  )}
+                </>
               ) : mode === 'json' ? (
                 <ActionButton
                   icon={Code}
@@ -747,7 +767,7 @@ const AiImport = () => {
                 </AlertBanner>
               )}
 
-              {parsing ? (
+              {parsing && parsedQuestions.length === 0 ? (
                 <ParseResultSkeleton />
               ) : parsedQuestions.length === 0 ? (
                 <ParseEmptyState />
@@ -765,11 +785,20 @@ const AiImport = () => {
                       removeIcon={Trash2}
                     />
                   ))}
+                  {parsing && (
+                    <div
+                      data-testid="ai-import-streaming-indicator"
+                      className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 bg-gray-50/70 py-3 text-xs font-medium text-gray-500 dark:border-[#2e2e2e] dark:bg-[#1a1a1a] dark:text-gray-400"
+                    >
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>正在流式识别后续题目...</span>
+                    </div>
+                  )}
                 </div>
               )}
             </SurfaceCard>
 
-            {parsedQuestions.length > 0 && (
+            {parsedQuestions.length > 0 && !parsing && (
               <ActionButton
                 variant="success"
                 icon={Save}

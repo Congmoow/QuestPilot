@@ -18,6 +18,9 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.119",
+    "@ai-sdk/google": "^4.0.137",
+    "@ai-sdk/openai-compatible": "^3.0.103",
     "@cortex-js/compute-engine": "^0.211.0",
     "@questpilot/bindings": "workspace:*",
     "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -31,6 +34,7 @@
     "@tanstack/react-virtual": "^3.13.0",
     "@tauri-apps/api": "^2.11.0",
     "@xstate/react": "^6.0.0",
+    "ai": "^7.1.4",
     "clsx": "^2.1.0",
     "cmdk": "^1.1.1",
     "echarts": "^6.1.0",

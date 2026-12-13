@@ -3,7 +3,7 @@
 <h1>QuestPilot</h1>
 
 <p>
-  <strong>本地优先、AI 驱动的桌面端题库管理、专注刷题与学习分析工作台</strong>
+  <strong>本地优先、AI 流式驱动的桌面端题库管理、FSRS 记忆复习与学习分析工作台</strong>
 </p>
 
 <p>
@@ -19,6 +19,7 @@
   <img src="https://img.shields.io/badge/Rust-2024-171717?style=flat&logo=rust&logoColor=white" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/SQLite-WAL%20%2B%20sqlx-171717?style=flat&logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/TypeScript-5.9-171717?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Vercel%20AI%20SDK-Streaming-171717?style=flat" alt="Vercel AI SDK" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2D7356?style=flat" alt="MIT License" />
   </a>
@@ -41,7 +42,7 @@
   <img src="docs/images/dashboard-light.png" alt="QuestPilot 数据看板预览" width="920" />
 </picture>
 
-<p><em>基于 Tauri 2 + React 19 + Rust 2024 + SQLite（sqlx WAL）构建的离线桌面应用——无需注册账号、数据完全留在本地、实时中英双语切换、全链路键盘优先。</em></p>
+<p><em>基于 Tauri 2 + React 19 + Rust 2024 + SQLite（sqlx WAL）+ Vercel AI SDK 构建的离线桌面学习工作台——无需注册账号、零外挂子进程、实时中英双语切换、全链路键盘优先。</em></p>
 
 </div>
 
@@ -49,19 +50,19 @@
 
 ## 项目简介
 
-市面上多数刷题与题库工具要么将数据绑定在云端订阅中，要么充斥着干扰专注的浮夸动效。**QuestPilot** 面向深度学习与考试备考场景，打造了一套沉静克制、出版级排版的本地桌面题库工作台：
+市面上多数刷题与题库工具要么将数据绑定在云端订阅中，要么充斥着干扰专注的浮夸动效。**QuestPilot** 面向深度学习与考试备考场景，打造了一套沉静克制、工程级可靠的本地桌面题库工作台：
 
-- **100% 本地优先与隐私安全**：全部题库、刷题记录、错题本与 AI 对话保存在本地 SQLite 数据库；API Key 优先写入操作系统密钥库。
-- **极简编辑风单色界面**：纯无色相中性灰阶（`R = G = B`）、外围微灰 + 居中悬浮白卡工作区，界面主体严守黑白秩序，仅在数据图表与关键语义反馈上引入统一克制的低饱和色彩。
-- **完整学习闭环**：多格式题目导入（`AI 智能解析 / JSON / TOML / CSV / 手动录入`）→ 搜索与查重清理 → 键盘快捷刷题 → 自动错题本复习 → 支持 LaTeX 公式渲染的 AI 导师答疑。
-- **生产级 Rust 与 TypeScript 工程架构**：六边形 Rust 工作区（`qp-domain` / `qp-app` / `qp-store`）、`sqlx 0.8` 异步 WAL 连接池与 v1.9→v2 无损升级、`tauri-specta` 端到端强类型契约、路径白名单安全加固与 Windows/Linux 自动化质量门禁。
+- **100% 本地优先与隐私安全**：全部题库、刷题记录、FSRS 复习状态、错题本与 AI 对话保存在本地 SQLite 数据库；多套 AI API 密钥隔离存放在操作系统密钥管理器中，由 Rust 安全流式代理独占注入，密钥永不暴露给前端。
+- **极简编辑风单色界面**：纯无色相中性灰阶（`R = G = B`）、外围微灰 + 居中悬浮白卡工作区、Apache ECharts 6 多维数据图表，界面主体严守黑白秩序，仅在图表与关键语义反馈上引入克制色板。
+- **全链路智能学习闭环**：原生支持 **Word / PDF / Excel / 图片 OCR / JSON / TOML / CSV** 上传并**逐题流式解析** → 精确与语义查重 → 键盘快捷刷题（**本地数学/标点容错 + AI 填空/简答语义判卷**）→ **FSRS-5 间隔记忆复习** → **流式 AI 导师答疑**（原生感知题库与学情、支持图片与文档上传、内置本地 MCP 服务）。
+- **生产级 Rust + TypeScript 单程序工程**：模块化 Rust 工作区（`qp-domain` / `qp-app` / `qp-store` / `qp-embed` / `qp-ingest` / `qp-typeset` / `qp-mcp`）、`sqlx 0.8` 异步 WAL 连接池、`tauri-specta` 端到端强类型契约、Tauri Channel 安全流式代理、应用内自动更新与自动化 CI 门禁。
 
 ---
 
 ## 界面展示
 
-### 1. 亮 / 暗双色数据看板
-单行四列核心指标、随节点正确率动态映射红/绿双色的趋势曲线与渐变区域、克制配色的题型分布环图、题库快览与最近动态时间线。
+### 1. 多维 ECharts 6 学习分析看板与独立操作日志页
+紧凑四列指标卡、**FSRS 未来 14 天复习预测**、**学习热力图**（支持「活跃期 / 近 90 天」切换）、**各题库题量与正确率对比（点击柱条联动下钻趋势）**、近期每日正误结构与 **BKT 知识点掌握度切换**、单题库正确率曲线、题型分布环图，以及独立拆出的**操作日志**页面。
 
 <table>
   <tr>
@@ -71,45 +72,45 @@
     </td>
     <td width="50%" align="center">
       <img src="docs/images/dashboard-dark.png" alt="数据看板 暗色模式" />
-      <br /><sub><strong>暗色模式</strong> — 纯中性黑曜石阶（<code>#0D0D0D</code> / <code>#161616</code>），无蓝偏更护眼</sub>
+      <br /><sub><strong>暗色模式</strong> — 纯中性黑曜石阶（<code>#0D0D0D</code> / <code>#161616</code>），深度优化暗色图表网格与配色</sub>
     </td>
   </tr>
 </table>
 
-### 2. 结构化题库预览与专注刷题
-支持 5 大题型的分页管理、关键字检索、题型筛选、重复题清理与 CSV 导出；刷题模式提供专注进度条与全键盘操作（`A–D` / `1–4` 选题、`Enter` 确认）。
+### 2. 结构化题库管理、离线组卷排版与 AI 判卷刷题
+支持 5 大题型的分页管理、关键词与语义检索、精确/语义去重、**离线组卷排版实时预览与 PDF / Typst / HTML 导出**、Anki `.apkg` 导出与回收站一键恢复；刷题模式提供全键盘操作（`A–D` / `1–4` / `Enter`）、**CortexJS 数学等价判分**及**填空题/简答题 AI 语义判卷与人工改判**。
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/question-bank.png" alt="题库详情与题目管理" />
-      <br /><sub><strong>题库预览</strong> — 柔和鼠尾草绿答案高亮、解析展开、查重去重与导出</sub>
+      <br /><sub><strong>题库预览</strong> — 柔和鼠尾草绿答案高亮、语义查重、离线排版预览与 Anki 导出</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/practice-quiz.png" alt="专注随机练题" />
-      <br /><sub><strong>随机练题</strong> — 沉浸式答题卡片、键盘快捷键与即时解析反馈</sub>
+      <br /><sub><strong>随机练题</strong> — 沉浸式答题卡片、本地标点/数学容错与 AI 语义判卷点评</sub>
     </td>
   </tr>
 </table>
 
-### 3. 多格式题目导入与支持 LaTeX 的 AI 问答
-「题目导入」将 AI 智能解析、JSON 与 TOML 批量导入统一在同一简洁编辑区中，均支持系统文件选择与拖拽自动解析；「AI 问答」采用现代编辑风对话流与 KaTeX 数学公式渲染。
+### 3. 全格式文档导入（Word / PDF / Excel / OCR）与流式 AI 问答
+「题目导入」完整支持 **Word（`.docx` 含 OMML 公式与表格 / `.doc`）**、**PDF（`.pdf`，扫描件自动抽图转 OCR）**、**Excel（`.xlsx` / `.xls` / `.xlsb` / `.ods`）**、截图（`Ctrl+V` 贴图 / 上传图片）、Markdown、JSON、TOML 与 CSV，以紧凑桌面文件图标卡片展示，并基于 Vercel AI SDK（`streamText` + `Output.array` / `elementStream`）实现**边解析边逐题上屏与随时停止解析**；「AI 问答」支持**逐字流式输出、推理思考过程折叠、停止生成**，原生感知本地题库与错题学情，支持左下角 `+` 号菜单及拖拽上传图片与 Word / PDF / Excel 文档。
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/question-import.png" alt="多格式题目导入" />
-      <br /><sub><strong>题目导入</strong> — AI / JSON / TOML 三模式统一文件选择器与右侧实时解析卡片</sub>
+      <br /><sub><strong>题目导入</strong> — Word / PDF / Excel / 图片 OCR 流式逐题解析、桌面文件卡片与右侧即时编辑</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/ai-chat-dark.png" alt="AI 问答与 LaTeX 公式渲染" />
-      <br /><sub><strong>AI 问答</strong> — 柔和用户气泡、无边框 Markdown / KaTeX 推导、自定义 Prompt 与历史记录</sub>
+      <br /><sub><strong>流式 AI 问答</strong> — 实时打字机输出、思考过程折叠、停止生成、KaTeX 公式与多格式附件上传</sub>
     </td>
   </tr>
 </table>
 
-### 4. 分栏悬浮系统设置与外观定制
-左下角一键呼出居中悬浮设置弹窗，内置独立「外观」模块（浅色/深色/跟随系统、4 档全局字号、无衬线/衬线/等宽字体、减弱动态效果及实时排版预览），同时集中管理主流 AI API、错题移除阈值、Prompt 与旧库迁移。
+### 4. 分栏悬浮系统设置、多套 API 方案、本地 MCP 与应用内自动更新
+左下角一键呼出平滑居中浮现的设置弹窗，支持外观与实时双语定制、**多套 AI API 配置保存与一键切换**（按配置槽位隔离 OS 密钥库）、**本地 MCP 服务启停与 Token 轮换**、**FSRS 参数一键优化**、数据库体检与 WAL 快照；检测到 GitHub Releases 新版本时，左侧菜单栏上方自动显示**向上绿色箭头更新按钮**直接下载安装。
 
 <p align="center">
   <img src="docs/images/settings-appearance.png" alt="系统设置外观悬浮窗" width="840" />
@@ -121,71 +122,77 @@
 
 | 功能模块 | 核心能力 |
 | :--- | :--- |
-| **题库管理** | 题库增删改查；分页浏览、关键字检索、按题型筛选、精确/AI 查重去重、带 UTF-8 BOM 的 Excel 兼容 CSV 导出 |
-| **五大题型** | 单选题、多选题、判断题、填空题（自动识别 `___` / `＿＿` / `（ ）` 空栏）、简答题（支持对照参考答案自评） |
-| **题目导入** | 手动录入（自动草稿恢复）、CSV 标准模板导入、AI 自然语言解析导入、JSON 与 TOML 批量导入（支持中英文字段名、文件拖拽与文件选择器） |
-| **专注刷题** | 随机抽题、快捷键作答（`A–D` / `1–4`、`Enter`）、支持提前交卷、即时判分解析与正确率趋势追踪 |
-| **错题本闭环** | 练习答错自动归集；可自定义「连续答对次数」自动移出阈值；支持按题库筛选与随机练错题 |
-| **AI 问答工作台** | 本地持久化多轮对话、Markdown + GFM + KaTeX 公式渲染、自定义系统 Prompt 角色、主流大模型协议适配 |
-| **快捷命令与外观** | `Ctrl/Cmd + K` 全局命令面板；悬浮设置弹窗支持主题、全局字号、界面字体与减弱动效即时生效 |
-| **旧版数据迁移** | 首次启动自动探测旧版 Electron 数据库并平滑迁移，存在冲突时提供「先备份再替换」安全引导 |
+| **学习分析看板与日志** | Apache ECharts 6 多维图表：FSRS 14 天复习预测、学习热力图（活跃期/近 90 天）、各题库题量与正确率联动对比、每日正误结构/BKT 掌握度切换、单题库趋势曲线、题型环图，以及独立「操作日志」页 |
+| **题库管理与生态导出** | 题库增删改查、分页与关键词/语义检索、BLAKE3 精确去重与语义相似题去重、软删除回收站与修订历史；支持离线组卷排版（A4 标准卷 / B4 双栏 / 错题本导出 HTML / Typst / PDF）、Anki `.apkg` 与 CSV 导出 |
+| **全格式文档与流式导入** | 纯 Rust 原生解析 **Word**（`.docx` 含 OMML→LaTeX 与表格、`.doc` OLE2/RTF）、**PDF**（`pdf_oxide` 中英文分页提取 + 扫描件自动抽图 OCR）、**Excel**（`calamine` 多工作表 `.xlsx`/`.xls`/`.xlsb`/`.ods`）、**图片 OCR**（`Ctrl+V` / 上传 / 拖拽）、JSON、TOML、CSV 与手动草稿；AI 解析基于 `Output.array` + `elementStream` 逐题流式上屏且支持中途停止保留结果 |
+| **专注刷题与 AI 判卷** | 全键盘快捷键（`A–D` / `1–4` / `Enter`）、CortexJS 数学等价判分、填空题本地标点/空格容错，以及填空题与简答题 **AI 语义判卷**（评分、逐空判定、要点命中/缺失反馈与人工改判） |
+| **错题本与 FSRS-5 复习** | 练习答错自动归集、自定义移出阈值；内置 **FSRS-5 间隔记忆队列**（重来 / 困难 / 良好 / 简单四档评分）与一键 FSRS 参数优化 |
+| **流式 AI 问答工作台** | **Rust 密钥安全流式代理 + Vercel AI SDK** 实时打字机输出、深度思考过程折叠、即时**停止生成**（`AbortSignal` 真实断流）；原生默认注入本地题库/错题/学情上下文；支持 `+` 号菜单、`Ctrl+V` 贴图与拖拽上传图片及 Word / PDF / Excel / 文本代码文件 |
+| **多套 API、MCP 与自动更新** | 支持保存多套 AI API 配置并一键切换（每套独立密钥链槽位）；内置本地 HTTP **MCP Server** 供 Claude / Cursor / Antigravity 调用；左侧菜单栏上方绿色向上箭头提供 **GitHub Releases 应用内一键更新** |
+| **快捷命令与数据安全** | `Ctrl/Cmd + K` 全局命令面板；首次启动自动探测旧版 Electron 数据库并支持先备份再替换无损迁移；数据库完整性体检与 `VACUUM INTO` 在线快照 |
 
 ---
 
 ## 设计语言与交互打磨
 
 - **纯无色相中性灰阶（`R = G = B`）**：全站壳层、侧边栏、卡片与边框全面去除冷灰蓝偏，亮色模式温润通透、暗色模式沉静锐利。
-- **克制统一的语义与图表色板**：非图表文字严守黑白灰；全局红、绿、琥珀与静谧蓝统一标定在同等柔和饱和度，正确率曲线与渐变填充严格以红（低）与绿（高）两色直观表达波动。
-- **无障碍桌面交互组件**：基于 Radix UI（`Dialog`、`AlertDialog`、`DropdownMenu`、`Tooltip`、`ScrollArea`）、`cmdk` 与 Phosphor Duotone 轻双色单色图标构建，兼具原生居中缩放动效与完整键盘可达性。
+- **克制统一的语义与图表色板**：非图表文字严守黑白灰；全局红、绿、琥珀与静谧蓝统一标定在同等柔和饱和度，暗色图表网格线、渐变填充与环图描边均单独精细调校。
+- **无障碍桌面交互组件**：基于 Radix UI（`Dialog`、`AlertDialog`、`DropdownMenu`、`Tooltip`、`ScrollArea`）、`cmdk` 与 Windows 原生 Shell 文件图标（`SHGetFileInfoW` + `PDF`/`DOCX`/`XLSX`/`JSON`/`TOML`/`MD` 折角徽标降级）构建，弹窗平滑居中浮现且无滞留 Tooltip。
 
 ---
 
 ## 系统架构与工程亮点
 
-QuestPilot 采用响应式 TypeScript 渲染层与严格分层的 Rust 桌面内核协同架构：
+QuestPilot 坚持**单一桌面程序交付、零外挂子进程**，由 TypeScript 体验/AI 流式编排层与模块化 Rust 桌面内核协同驱动（详见唯一生效架构基线 [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md)）：
 
 ```mermaid
 flowchart LR
-    subgraph Renderer["前端渲染层 (React 19 + React Compiler + Vite 8 + Tailwind v4)"]
-        UI["页面与领域模块\n(TanStack Router · Virtual · Form · XState v5 · Paraglide 双语)"]
-        TQ["TanStack Query 5 + 实时变更同步\n(消费 DbChangedEvent 50ms 合批刷新)"]
-        API["强类型契约层\n(@questpilot/bindings via tauri-specta + Zod 4)"]
-        UI --> TQ --> API
+    subgraph Renderer["前端渲染与 AI 编排层 (React 19 + Vite 8 + Tailwind v4)"]
+        UI["页面与领域模块\n(TanStack Router · Virtual · Form · XState v5 · ECharts 6 · Paraglide)"]
+        AISDK["Vercel AI SDK 流式编排\n(streamText · Output.array / elementStream · Zod 4 · AbortSignal)"]
+        API["强类型契约层\n(@questpilot/bindings via tauri-specta + TanStack Query 5)"]
+        UI --> AISDK
+        UI --> API
     end
 
-    subgraph Core["桌面后端内核 (Tauri 2 + Rust 2024 六边形工作区)"]
-        CMD["Tauri 适配壳\napps/desktop/src-tauri/\n(全异步命令 · AuthorizedPathRegistry · 严格 CSP)"]
-        APP["用例编排层\ncrates/qp-app/\n(异步 Ports · AppServices · 密钥明文清洗)"]
-        DOM["零 IO 领域核心\ncrates/qp-domain/\n(QuestionKind · AppError · BLAKE3 查重 · 纯函数判分)"]
-        STORE["SQLite 仓储层\ncrates/qp-store/\n(sqlx 0.8 WAL 连接池 · 嵌入式迁移 · 变更广播流)"]
+    subgraph Core["桌面后端内核 (Tauri 2 + Rust 2024 工作区)"]
+        CMD["Tauri 适配壳与安全代理\napps/desktop/src-tauri/\n(ai_proxy 流式通道 · 同源校验 · 自动更新 · Win Shell 图标)"]
+        APP["用例编排层\ncrates/qp-app/\n(异步 Ports · 学情上下文 RAG · 多配置密钥管理)"]
+        DOM["零 IO 领域核心\ncrates/qp-domain/\n(QuestionKind · FSRS-5 · BKT · BLAKE3 去重 · 判分)"]
+        STORE["SQLite 仓储层\ncrates/qp-store/\n(sqlx 0.8 WAL · 嵌入式迁移 · 变更流 · OS 密钥库)"]
+        ENG["专项原生引擎\nqp-ingest (Word/PDF/Excel/Anki)\nqp-embed · qp-typeset · qp-mcp"]
         CMD --> APP --> DOM
         APP --> STORE
+        CMD --> ENG
     end
 
     subgraph External["本地持久化与外部服务"]
-        DB[("本地 SQLite\n(WAL + VACUUM INTO 快照)")]
-        KEY["系统密钥管理器\n(Windows Credential Manager)"]
+        DB[("本地 SQLite\n(WAL + VACUUM INTO)")]
+        KEY["操作系统密钥管理器\n(按配置槽位隔离)"]
         AI["主流 AI 服务商\n(OpenAI · Claude · Gemini · DeepSeek · 千问 · 智谱 · Kimi · 自定义)"]
+        EXT["外部 AI Agent\n(Claude / Cursor / Antigravity)"]
     end
 
-    API -- "tauri-specta IPC 与实时事件" --> CMD
+    API -- "tauri-specta IPC 与 DbChangedEvent" --> CMD
+    AISDK -- "经 Tauri Channel 自定义 fetch" --> CMD
     STORE --> DB
     APP --> KEY
-    CMD -- "reqwest (rustls)" --> AI
+    CMD -- "密钥注入 reqwest (rustls)" --> AI
+    EXT -- "本地 HTTP MCP" --> ENG
 ```
 
 ### 核心工程实践
 
-1. **六边形 Rust 工作区（`qp-domain` / `qp-app` / `qp-store` / `questpilot-tauri`）**
-   - 领域层零 IO 依赖（判别联合 `QuestionKind`、结构化 `AppError`/`ErrorCode`、BLAKE3 内容哈希去重、含 `proptest` 属性测试的判分引擎）；`qp-store` 应用启动时初始化唯一 `sqlx 0.8` 异步 WAL 连接池并注入 `AppState`。详见 [apps/desktop/src-tauri/ARCHITECTURE.md](apps/desktop/src-tauri/ARCHITECTURE.md)。
-2. **实时变更广播流与 v1.9→v2 无损升级**
-   - 每次写事务同步落库 `change_log` 并广播 `DbChangedBatch`，前端自动合批失效缓存；检测到旧库先执行 `VACUUM INTO` 强制备份再单事务无损迁移。
+1. **Rust 密钥安全流式代理 + Vercel AI SDK 编排**
+   - 前端通过自定义 `fetch` 桥接 Tauri `Channel<AiProxyStreamEvent>` 驱动 AI 对话流式输出（含推理过程）与逐题流式导题（`streamText` + `Output.array` / `elementStream`）；Rust 侧强制校验目标 Origin 同源防 SSRF、去重 `Content-Type`、独占注入 OS 密钥库真实 Key、Base64 无损转发多字节中文分片，并将 `AbortSignal` 实时映射为连接断流。
+2. **模块化纯 Rust 工作区（`qp-domain` / `qp-app` / `qp-store` / `qp-embed` / `qp-ingest` / `qp-typeset` / `qp-mcp`）**
+   - 领域层零 IO 依赖（`QuestionKind`、`AppError`、FSRS-5、BKT、BLAKE3 去重与 `proptest`）；文档解析由纯 Rust `pdf_oxide`、`calamine`、`cfb` 与自研 OMML→LaTeX 承接，无需 Python 或外部运行时。
 3. **`tauri-specta` 单一类型契约与零漂移门禁**
-   - 全量 65 条命令与事件确定性导出至 `@questpilot/bindings`（`packages/bindings/src/index.ts`），CI 强卡 `git diff --exit-code` 防止前后端类型漂移。
-4. **纵深安全加固**
-   - API Key 写入系统密钥库并回读校验成功后立刻清除 SQLite 历史明文；`AuthorizedPathRegistry` 封堵任意路径读写与目录穿越；`tauri.conf.json` 启用严格 CSP，窗口控制走官方 `@tauri-apps/api/window` 最小权限集。
-5. **现代前端底座与实时双语**
-   - React 19 + React Compiler 自动记忆化、Vite 8 Rolldown（构建 ~8s，首屏 `< 250 KB gzip` 门禁）、Tailwind CSS v4、`@tanstack/react-router` / `query` / `form` / `virtual`、XState v5 刷题状态机与 Paraglide JS 2 实时无刷新中英双语切换。
+   - 全量命令、流式通道与实时事件确定性导出至 `@questpilot/bindings`（`packages/bindings/src/index.ts`），CI 强卡 `git diff --exit-code`。
+4. **纵深桌面安全加固**
+   - 多套 API Key 按配置 ID 隔离存于 OS 密钥库且 SQLite 零明文；`AuthorizedPathRegistry` 封堵任意路径读写；自动更新器仅放行官方 GitHub Releases 域名并拦截路径穿越。
+5. **现代前端底座与首屏体积预算**
+   - React 19 + React Compiler、Vite 8 Rolldown、Tailwind CSS v4、AI SDK Provider 路由级按需懒加载（严守首屏 `< 250 KB gzip` CI 预算）与零刷新 `zh-CN` / `en` 双语切换。
 
 ---
 
@@ -193,11 +200,12 @@ flowchart LR
 
 | 层级 | 技术选型 |
 | :--- | :--- |
-| **桌面壳层** | Tauri 2、`@tauri-apps/api/window` 能力权限、`tauri-plugin-dialog`、`tauri-specta`、严格 CSP |
+| **桌面壳层** | Tauri 2、`@tauri-apps/api/window`、`tauri-plugin-dialog`、`tauri-specta`、Tauri Channel、严格 CSP |
 | **前端框架** | React 19 + React Compiler、TypeScript 5.9、Vite 8（Rolldown）、Tailwind CSS v4 |
-| **路由与状态** | TanStack Router、TanStack Query 5、TanStack Form、TanStack Virtual、XState v5、Zod 4 |
-| **双语、UI 与内容** | Paraglide JS 2（`zh-CN` / `en`）、Radix UI、Framer Motion 12、Sonner、`cmdk`、Recharts、KaTeX |
-| **后端与存储** | Rust（edition 2024 Workspace）、`sqlx 0.8` SQLite（WAL）、`blake3`、`reqwest`（`rustls`）、`keyring` 3、`tracing` |
+| **AI 流式编排** | Vercel AI SDK（`ai`、`@ai-sdk/openai-compatible`、`@ai-sdk/anthropic`、`@ai-sdk/google`）、Zod 4 |
+| **路由、状态与公式** | TanStack Router、TanStack Query 5、TanStack Form、TanStack Virtual、XState v5、CortexJS Compute Engine、KaTeX |
+| **双语、UI 与图表** | Paraglide JS 2（`zh-CN` / `en`）、Radix UI、Framer Motion 12、Sonner、`cmdk`、Apache ECharts 6 |
+| **后端与文档引擎** | Rust 2024 Workspace、`sqlx 0.8` SQLite（WAL）、`reqwest`（`rustls`）、`keyring` 3、`pdf_oxide`、`calamine`、`cfb`、`blake3`、`windows` crate |
 | **质量保障** | `oxlint`（零告警）、`oxfmt`、Vitest 4、`proptest`、Playwright E2E、`cargo clippy -D warnings`、GitHub Actions CI |
 
 ---
@@ -207,7 +215,7 @@ flowchart LR
 ### 环境要求
 
 - **Node.js** `>= 22` 与 **pnpm** `>= 10`（可通过 Corepack 启用）
-- **Rust** stable 工具链（通过 [rustup](https://rustup.rs/) 安装）与 Windows MSVC C++ Build Tools
+- **Rust** stable 工具链（通过 [rustup](https://rustup.rs/) 安装）与 Windows Visual Studio C++ 生成工具（MSVC）
 - **Windows WebView2 Runtime**（Windows 10 21H2+ / Windows 11 已预装）
 
 ### 安装与本地运行
@@ -236,15 +244,16 @@ pnpm run tauri:build
 # 产物位置：target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
 ```
 
-也可以直接前往 [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) 下载预构建好的 Windows 安装包。
+也可以直接前往 [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) 下载预构建的 Windows 安装包，已安装客户端会在检测到新版本时通过左侧栏上方绿色向上箭头支持应用内一键更新。
 
 ---
 
 ## 配置与数据存储
 
-- **AI API 配置**（`系统设置 → AI API`）：内置 **OpenAI**、**Claude (Anthropic)**、**Google Gemini**、**DeepSeek**、**通义千问**、**智谱 GLM**、**Kimi** 与 **自定义（OpenAI 兼容）**。
-- **外观与双语**（`系统设置 → 外观`）：支持实时无刷新切换 **简体中文 / English**、浅色/深色/跟随系统、字号/字体预设与减弱动态效果。
-- **数据安全与回收站**：题库删除默认软删除并保留修订历史，可在「回收站」一键恢复；「数据迁移」支持数据库健康体检与在线 WAL 快照备份。
+- **多套 AI API 配置**（`系统设置 → AI API`）：内置 **OpenAI**、**Claude (Anthropic)**、**Google Gemini**、**DeepSeek**、**通义千问**、**智谱 GLM**、**Kimi** 与 **自定义（OpenAI 兼容）**，支持保存多套方案、一键切换、另存为新配置与连通性测试。
+- **外观、双语与更新**（`系统设置 → 外观`）：支持实时无刷新切换 **简体中文 / English**、浅色/深色/跟随系统、字号/字体预设、减弱动态效果及手动检查更新。
+- **本地 MCP 与 FSRS 优化**（`系统设置 → MCP 与学习引擎`）：管理本地 HTTP MCP 服务端口与 Bearer Token 轮换，以及一键 FSRS 参数优化。
+- **数据安全与回收站**：题库删除默认软删除并保留修订历史，可在「回收站」一键恢复；「数据迁移」支持数据库健康体检、在线 WAL 快照备份与旧版 Electron 库安全替换。
 - **本地数据库路径**：`%APPDATA%\com.questpilot.desktop\questpilot.db`，所有学习记录完全由你掌控。
 
 ---
@@ -271,17 +280,21 @@ pnpm run test:rust                          # Rust 全工作区单元、属性�
 QuestPilot/
 ├── apps/desktop/
 │   ├── messages/                # Paraglide JS 2 双语词条（zh-CN.json / en.json）
-│   ├── src/                     # React 19 前端（app / entities / features / shared / components / pages）
-│   ├── src-tauri/               # 薄层异步 Tauri 2 适配壳、路径安全白名单与 AI/CSV/TOML 适配器
+│   ├── src/                     # React 19 前端（app / entities / features/{ai-sdk,...} / components / pages）
+│   ├── src-tauri/               # 异步 Tauri 2 适配壳、ai_proxy 安全流式代理、自动更新、Win Shell 图标与路径白名单
 │   └── tests/unit/              # Vitest 单元与契约测试
 ├── crates/
-│   ├── qp-domain/               # 零 IO 领域模型、错误码、BLAKE3 查重、判分与 FSRS 状态
-│   ├── qp-app/                  # 异步 Ports Trait 与 AppServices 用例编排
-│   └── qp-store/                # sqlx 0.8 WAL 连接池、迁移、旧库升级器、变更流与密钥库
+│   ├── qp-domain/               # 零 IO 领域模型、错误码、BLAKE3 查重、判分、FSRS-5 与 BKT
+│   ├── qp-app/                  # 异步 Ports Trait、AppServices 与 AI 学情上下文构建
+│   ├── qp-store/                # sqlx 0.8 WAL 连接池、迁移、旧库升级器、变更流与分配置密钥库
+│   ├── qp-embed/                # EmbeddingProvider Trait 与本地 n-gram 向量检索
+│   ├── qp-ingest/               # Word（.docx/.doc）、PDF（pdf_oxide）、Excel（calamine）与 Anki（.apkg）
+│   ├── qp-typeset/              # 离线试卷 Typst / HTML / PDF 生成器
+│   └── qp-mcp/                  # 本地 HTTP MCP Server
 ├── packages/bindings/           # tauri-specta 自动生成的 TypeScript 契约（@questpilot/bindings）
 ├── docs/
 │   ├── adr/                     # 架构决策记录（0001–0004）
-│   ├── architecture/            # 目标架构设计文档（target-architecture-v3.md）
+│   ├── architecture/            # 唯一生效架构基线文档（target-architecture-v3.md）
 │   └── images/                  # README 高清展示截图
 ├── scripts/                     # 双语一致性门禁、首屏体积预算脚本与资源优化
 ├── tests/e2e/                   # Playwright 端到端与 Tauri 发布冒烟测试
@@ -290,12 +303,14 @@ QuestPilot/
 
 ---
 
-## 路线图
+## 演进路线（验证驱动）
 
-- 接入间隔重复算法（SM-2 / FSRS），与错题本复习队列联动
-- 支持加密本地备份导出与一键快照恢复
-- 增强跨题库知识点标签体系与掌握度热力图
-- 拓展 macOS 与 Linux 原生发行包构建
+详见唯一生效架构基线 [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md)：
+
+- **AI 对话 Tool Calling**：基于现有 Vercel AI SDK 流式层，支持模型按需调用本地题库/错题检索工具
+- **本地语义模型评测（`qp-embed`）**：基于真实中文/公式/中英混合题库建立查重基准，对比现有 n-gram、按需下载本地 ONNX（`fastembed-rs`）与可选远端 Embedding
+- **嵌入式 Typst 纵向验证（`qp-typeset`）**：以真实含公式试卷样张对比系统字体加载、LaTeX→Typst 数学转换与包体/编译成本
+- **有条件 Windows 原生扩展**：仅当全局框选截题 HUD / `UIAutomation` 取词等需求确认超出 Rust `windows` crate 能力边界时再以窄接口评估引入
 
 ---
 

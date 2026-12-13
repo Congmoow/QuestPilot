@@ -966,4 +966,253 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     expect(sentMessages[0].files?.[0]?.name).toBe('study-plan.xlsx');
     expect(sentMessages[0].files?.[0]?.content).toContain('TCP 拥塞控制');
   });
+
+  test('AI 对话通过 Rust 密钥流式代理 + Vercel AI SDK 逐字流式输出（含思考过程与停止按钮）', async ({
+    page,
+  }) => {
+    await injectTauriSmokeHarness(page, {
+      settings_get_api_config: {
+        apiKey: '',
+        apiKeyPreview: 'sk-s••••am',
+        hasApiKey: true,
+        apiUrl: 'https://api.deepseek.com',
+        modelId: 'deepseek-reasoner',
+        provider: 'deepseek',
+      },
+      ai_prepare_chat_context: {
+        provider: 'openai',
+        apiUrl: 'https://api.deepseek.com',
+        modelId: 'deepseek-reasoner',
+        systemPrompt: '你是 QuestPilot 学习助手',
+        contextSummary: {
+          enabled: true,
+          bankCount: 1,
+          totalQuestions: 20,
+          wrongCount: 3,
+          dueReviewCount: 2,
+          matchedQuestionCount: 1,
+          focusedBankName: null,
+        },
+      },
+      chat_history_save: {
+        id: 31,
+        title: '流式讲解 TCP 三次握手',
+        messages: [],
+        promptId: null,
+        createdAt: '2026-12-13 21:20:00',
+        updatedAt: '2026-12-13 21:20:00',
+      },
+    });
+
+    await page.goto('/#/ai-chat');
+    await expect(page.getByPlaceholder(/可直接问学情/)).toBeVisible({ timeout: 8000 });
+
+    // 拦截 ai_proxy_stream，经真实 Tauri Channel 分片回传 OpenAI SSE 流
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+        };
+        __TAURI_RELEASE_SMOKE__: {
+          emitChannel: (token: unknown, message: unknown) => void;
+        };
+      };
+      const origInvoke = w.__TAURI_INTERNALS__.invoke;
+      const toB64 = (text: string) => {
+        const bytes = new TextEncoder().encode(text);
+        let bin = '';
+        for (const b of bytes) bin += String.fromCharCode(b);
+        return btoa(bin);
+      };
+
+      w.__TAURI_INTERNALS__.invoke = (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'ai_proxy_stream') {
+          void origInvoke(cmd, args);
+          const token = args?.onEvent;
+          const emit = (msg: unknown) => w.__TAURI_RELEASE_SMOKE__.emitChannel(token, msg);
+          return new Promise<null>((resolve) => {
+            emit({
+              type: 'response',
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            });
+            setTimeout(() => {
+              emit({
+                type: 'chunk',
+                data: toB64(
+                  `data: ${JSON.stringify({
+                    id: 'stream-chat-1',
+                    object: 'chat.completion.chunk',
+                    choices: [
+                      { index: 0, delta: { reasoning_content: '梳理 SYN / ACK 序列号同步' } },
+                    ],
+                  })}\n\n`,
+                ),
+              });
+            }, 30);
+            setTimeout(() => {
+              emit({
+                type: 'chunk',
+                data: toB64(
+                  `data: ${JSON.stringify({
+                    id: 'stream-chat-1',
+                    object: 'chat.completion.chunk',
+                    choices: [{ index: 0, delta: { content: 'TCP 三次握手确保' } }],
+                  })}\n\n`,
+                ),
+              });
+            }, 90);
+            setTimeout(() => {
+              emit({
+                type: 'chunk',
+                data: toB64(
+                  `data: ${JSON.stringify({
+                    id: 'stream-chat-1',
+                    object: 'chat.completion.chunk',
+                    choices: [
+                      {
+                        index: 0,
+                        delta: { content: '双方收发能力均正常。' },
+                        finish_reason: 'stop',
+                      },
+                    ],
+                  })}\n\n`,
+                ),
+              });
+              emit({ type: 'chunk', data: toB64('data: [DONE]\n\n') });
+              emit({ type: 'end' });
+              resolve(null);
+            }, 180);
+          });
+        }
+        return origInvoke(cmd, args);
+      };
+    });
+
+    await page.getByPlaceholder(/可直接问学情/).fill('流式讲解 TCP 三次握手');
+    await page.getByRole('button', { name: '发送问题' }).click();
+
+    await expect(page.getByText('TCP 三次握手确保双方收发能力均正常。')).toBeVisible({
+      timeout: 8000,
+    });
+
+    const proxyCalls = await readTauriInvocations(page, 'ai_proxy_stream');
+    expect(proxyCalls.length).toBe(1);
+    const req = (
+      proxyCalls[0].args as { request: { url: string; headers: Record<string, string> } }
+    ).request;
+    expect(req.url).toBe('https://api.deepseek.com/v1/chat/completions');
+    expect(JSON.stringify(req.headers)).toContain('qp-proxy-managed');
+  });
+
+  test('题目导入通过 Vercel AI SDK Output.array + elementStream 逐题流式上屏', async ({ page }) => {
+    await injectTauriSmokeHarness(page, {
+      settings_get_api_config: {
+        apiKey: '',
+        apiKeyPreview: 'sk-s••••am',
+        hasApiKey: true,
+        apiUrl: 'https://api.openai.com/v1',
+        modelId: 'gpt-4o-mini',
+        provider: 'openai',
+      },
+      question_bank_get_all: [
+        {
+          id: 1,
+          name: '流式导题库',
+          description: '',
+          questionCount: 0,
+          createdAt: '2026-12-13',
+          updatedAt: '2026-12-13',
+        },
+      ],
+      ai_get_runtime_target: {
+        provider: 'openai',
+        apiUrl: 'https://api.openai.com/v1',
+        modelId: 'gpt-4o-mini',
+      },
+    });
+
+    await page.goto('/#/ai-import');
+    await expect(page.getByRole('button', { name: 'AI 智能解析' }).last()).toBeVisible({
+      timeout: 8000,
+    });
+
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+        };
+        __TAURI_RELEASE_SMOKE__: {
+          emitChannel: (token: unknown, message: unknown) => void;
+        };
+      };
+      const origInvoke = w.__TAURI_INTERNALS__.invoke;
+      const toB64 = (text: string) => {
+        const bytes = new TextEncoder().encode(text);
+        let bin = '';
+        for (const b of bytes) bin += String.fromCharCode(b);
+        return btoa(bin);
+      };
+
+      w.__TAURI_INTERNALS__.invoke = (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'ai_proxy_stream') {
+          void origInvoke(cmd, args);
+          const token = args?.onEvent;
+          const emit = (msg: unknown) => w.__TAURI_RELEASE_SMOKE__.emitChannel(token, msg);
+          const q1 =
+            '{"elements":[{"type":"single","content":"流式第1题：HTTPS 默认端口是？","options":[{"id":"A","text":"80"},{"id":"B","text":"443"}],"answer":"B","analysis":"HTTPS 默认 443"},';
+          const q2 =
+            '{"type":"boolean","content":"流式第2题：UDP 是无连接协议。","answer":"正确","analysis":"UDP 无需握手"}]}';
+          return new Promise<null>((resolve) => {
+            emit({
+              type: 'response',
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            });
+            setTimeout(() => {
+              emit({
+                type: 'chunk',
+                data: toB64(
+                  `data: ${JSON.stringify({
+                    id: 'stream-imp-1',
+                    object: 'chat.completion.chunk',
+                    choices: [{ index: 0, delta: { content: q1 } }],
+                  })}\n\n`,
+                ),
+              });
+            }, 30);
+            setTimeout(() => {
+              emit({
+                type: 'chunk',
+                data: toB64(
+                  `data: ${JSON.stringify({
+                    id: 'stream-imp-1',
+                    object: 'chat.completion.chunk',
+                    choices: [{ index: 0, delta: { content: q2 }, finish_reason: 'stop' }],
+                  })}\n\n`,
+                ),
+              });
+              emit({ type: 'chunk', data: toB64('data: [DONE]\n\n') });
+              emit({ type: 'end' });
+              resolve(null);
+            }, 120);
+          });
+        }
+        return origInvoke(cmd, args);
+      };
+    });
+
+    await page
+      .locator('textarea')
+      .first()
+      .fill('1. HTTPS 默认端口是？A.80 B.443 答案：B\n2. UDP 是无连接协议。答案：正确');
+    await page.getByRole('button', { name: 'AI 智能解析' }).last().click();
+
+    await expect(page.getByText('流式第1题：HTTPS 默认端口是？')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('流式第2题：UDP 是无连接协议。')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole('button', { name: '导入到题库 (2 道)' })).toBeVisible();
+
+    const proxyCalls = await readTauriInvocations(page, 'ai_proxy_stream');
+    expect(proxyCalls.length).toBe(1);
+  });
 });

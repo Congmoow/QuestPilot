@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -21,6 +21,11 @@ import {
 } from '../../../lib/documentUpload';
 import { countFillBlanks } from '../../../lib/fillBlank';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
+import {
+  streamParseQuestions,
+  streamParseQuestionsFromImages,
+  type StreamParseProgress,
+} from '../../ai-sdk/importStream';
 import type { ParseChunkError } from '../utils/normalize';
 import { normalizeBooleanAnswer, normalizeChoiceAnswer } from '../utils/normalize';
 import {
@@ -131,11 +136,12 @@ const JSON_TYPE_MAP: Record<string, QuestionType> = {
 };
 
 let uidCounter = 0;
+const attachDraftUid = (item: CreateQuestionInput): ParsedQuestionDraft => ({
+  ...item,
+  _uid: `draft-${Date.now()}-${++uidCounter}`,
+});
 const attachDraftUids = (items: CreateQuestionInput[]): ParsedQuestionDraft[] =>
-  items.map((item) => ({
-    ...item,
-    _uid: `draft-${Date.now()}-${++uidCounter}`,
-  }));
+  items.map(attachDraftUid);
 
 export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const qc = useQueryClient();
@@ -161,6 +167,8 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const [fileIconState, setFileIconState] = useState<{ path: string; url: string } | null>(null);
   const [extractingFile, setExtractingFile] = useState(false);
   const [parsing, setParsing] = useState(false);
+  const [streamProgress, setStreamProgress] = useState<StreamParseProgress | null>(null);
+  const parseAbortRef = useRef<AbortController | null>(null);
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestionDraft[]>([]);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -173,6 +181,19 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const showError = useCallback((title: string, message: string) => {
     setError({ title, message });
   }, []);
+
+  const handleStopParsing = useCallback(() => {
+    if (parseAbortRef.current) {
+      parseAbortRef.current.abort();
+      parseAbortRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      handleStopParsing();
+    };
+  }, [handleStopParsing]);
 
   useEffect(() => {
     const checkApiConfig = async () => {
@@ -207,19 +228,38 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
         showError('缺少内容', '请输入要解析的题目内容');
         return;
       }
+      handleStopParsing();
+      const controller = new AbortController();
+      parseAbortRef.current = controller;
+
       setParsing(true);
+      setStreamProgress(null);
       setError(null);
       setParsedQuestions([]);
       setImportResult(null);
       setParseWarnings(null);
       setShowParseWarnings(false);
       try {
-        const result = await api.ai.parseQuestions(text);
-        const chunkErrors: ParseChunkError[] = Array.isArray(result.chunkErrors)
-          ? (result.chunkErrors as ParseChunkError[])
-          : [];
-        if (result.questions && result.questions.length > 0) {
-          setParsedQuestions(attachDraftUids(result.questions));
+        const result = await streamParseQuestions({
+          content: text,
+          abortSignal: controller.signal,
+          onQuestion: (question) => {
+            setParsedQuestions((prev) => [...prev, attachDraftUid(question)]);
+          },
+          onProgress: (progress) => {
+            setStreamProgress(progress);
+          },
+        });
+        const chunkErrors = result.chunkErrors;
+        if (result.aborted) {
+          if (result.questions.length > 0) {
+            toast.info(`已停止解析，保留已识别的 ${result.questions.length} 道题目`);
+          } else {
+            toast.info('已停止解析');
+          }
+          return;
+        }
+        if (result.questions.length > 0) {
           if (chunkErrors.length > 0) {
             setParseWarnings({
               source: 'ai',
@@ -241,10 +281,14 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
       } catch (err) {
         showError('AI 解析失败', err instanceof Error ? err.message : 'AI 解析失败，请稍后重试');
       } finally {
+        if (parseAbortRef.current === controller) {
+          parseAbortRef.current = null;
+        }
         setParsing(false);
+        setStreamProgress(null);
       }
     },
-    [hasApiKey, showError],
+    [handleStopParsing, hasApiKey, showError],
   );
 
   const parseAiImages = useCallback(
@@ -257,7 +301,12 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
         showError('缺少图片', '请先上传至少一张题目图片');
         return;
       }
+      handleStopParsing();
+      const controller = new AbortController();
+      parseAbortRef.current = controller;
+
       setParsing(true);
+      setStreamProgress(null);
       setError(null);
       setParsedQuestions([]);
       setImportResult(null);
@@ -269,15 +318,27 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           data: img.dataUrl,
           name: img.name,
         }));
-        const result = await api.ai.parseQuestionsFromImages(
-          payload,
-          extraText?.trim() ? extraText.trim() : null,
-        );
-        const chunkErrors: ParseChunkError[] = Array.isArray(result.chunkErrors)
-          ? (result.chunkErrors as ParseChunkError[])
-          : [];
-        if (result.questions && result.questions.length > 0) {
-          setParsedQuestions(attachDraftUids(result.questions));
+        const result = await streamParseQuestionsFromImages({
+          images: payload,
+          extraText: extraText?.trim() ? extraText.trim() : null,
+          abortSignal: controller.signal,
+          onQuestion: (question) => {
+            setParsedQuestions((prev) => [...prev, attachDraftUid(question)]);
+          },
+          onProgress: (progress) => {
+            setStreamProgress(progress);
+          },
+        });
+        const chunkErrors = result.chunkErrors;
+        if (result.aborted) {
+          if (result.questions.length > 0) {
+            toast.info(`已停止 OCR 解析，保留已识别的 ${result.questions.length} 道题目`);
+          } else {
+            toast.info('已停止 OCR 解析');
+          }
+          return;
+        }
+        if (result.questions.length > 0) {
           if (chunkErrors.length > 0) {
             setParseWarnings({
               source: 'ai',
@@ -302,10 +363,14 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
           err instanceof Error ? err.message : '图片 OCR 解析失败，请稍后重试',
         );
       } finally {
+        if (parseAbortRef.current === controller) {
+          parseAbortRef.current = null;
+        }
         setParsing(false);
+        setStreamProgress(null);
       }
     },
-    [hasApiKey, showError],
+    [handleStopParsing, hasApiKey, showError],
   );
 
   const handleParse = () => {
@@ -1095,6 +1160,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     fileIconUrl,
     extractingFile,
     parsing,
+    streamProgress,
     parsedQuestions,
     error,
     importing,
@@ -1105,6 +1171,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     showParseWarnings,
     setShowParseWarnings,
     handleParse,
+    handleStopParsing,
     handleRemoveQuestion,
     handleUpdateQuestion,
     handleImport,

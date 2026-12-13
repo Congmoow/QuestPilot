@@ -3,7 +3,7 @@
 <h1>QuestPilot</h1>
 
 <p>
-  <strong>A Local-First, AI-Powered Desktop Workbench for Question Banks, Focused Practice &amp; Learning Analytics</strong>
+  <strong>A Local-First, AI-Powered Desktop Workbench for Question Banks, FSRS Mastery &amp; Streaming Study Workflows</strong>
 </p>
 
 <p>
@@ -19,6 +19,7 @@
   <img src="https://img.shields.io/badge/Rust-2024-171717?style=flat&logo=rust&logoColor=white" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/SQLite-WAL%20%2B%20sqlx-171717?style=flat&logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/TypeScript-5.9-171717?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Vercel%20AI%20SDK-Streaming-171717?style=flat" alt="Vercel AI SDK" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2D7356?style=flat" alt="MIT License" />
   </a>
@@ -41,7 +42,7 @@
   <img src="docs/images/dashboard-light.png" alt="QuestPilot Dashboard Preview" width="920" />
 </picture>
 
-<p><em>Local-first desktop experience built with Tauri 2 + React 19 + Rust 2024 + SQLite (sqlx WAL) — zero accounts, zero cloud lock-in, live zh-CN/EN switching, full keyboard flow.</em></p>
+<p><em>Local-first Windows desktop workbench built with Tauri 2 + React 19 + Rust 2024 + SQLite (sqlx WAL) + Vercel AI SDK — zero accounts, zero sidecar runtimes, live zh-CN/EN switching, full keyboard flow.</em></p>
 
 </div>
 
@@ -49,19 +50,19 @@
 
 ## Why QuestPilot?
 
-Most study and question-bank tools either trap your notes behind subscriptions or clutter the screen with noisy gamification. **QuestPilot** is designed as a calm, publication-grade desktop studio for serious learners and exam prep:
+Most study and question-bank tools either trap your notes behind cloud subscriptions or clutter the screen with noisy gamification. **QuestPilot** is designed as a calm, publication-grade desktop studio for serious learners and exam prep:
 
-- **100% Local-First & Private** — All banks, practice histories, wrong-question records, and AI conversations live in a local SQLite database; API keys are stored in the OS keychain.
-- **Calm Editorial Monochrome Interface** — Inspired by modern minimalist desktop tools: pure achromatic neutrals (`R = G = B`), floating workspace canvas, and restrained data-driven accents reserved strictly for charts and semantic status.
-- **Full-Loop Study Workflow** — Multi-format ingestion (`AI / JSON / TOML / CSV / Manual`) → deduplication & search → keyboard-driven practice → automatic wrong-question review → LaTeX-capable AI tutoring.
-- **Production-Grade Rust & TypeScript Engineering** — Hexagonal Rust workspace (`qp-domain` / `qp-app` / `qp-store`), `sqlx 0.8` async WAL pool with lossless v1.9→v2 upgrades, `tauri-specta` end-to-end typed bindings, path allowlist security, and automated Windows/Linux CI quality gates.
+- **100% Local-First & Private** — All banks, practice histories, FSRS review states, wrong-question records, and AI conversations live in a local SQLite database; multi-profile API keys are isolated in the OS keychain and injected exclusively inside Rust's secure streaming proxy.
+- **Calm Editorial Monochrome Interface** — Pure achromatic neutrals (`R = G = B`), floating workspace canvas, Apache ECharts 6 analytics, and restrained data-driven accents reserved strictly for charts and semantic status.
+- **Full-Loop Study Workflow** — Native Word / PDF / Excel / Image OCR / JSON / TOML / CSV ingestion with **live question-by-question streaming** → semantic & exact deduplication → keyboard-driven practice with **local math + AI semantic grading** → **FSRS-5 spaced-repetition review** → **streaming AI tutor** with native bank/wrong-book awareness, multimodal attachments, and local MCP interoperability.
+- **Production-Grade Rust & TypeScript Engineering** — Single-binary dual-language workspace (`qp-domain`, `qp-app`, `qp-store`, `qp-embed`, `qp-ingest`, `qp-typeset`, `qp-mcp`), `sqlx 0.8` async WAL pool, `tauri-specta` end-to-end typed IPC bindings, Tauri Channel key-injected streaming proxy, in-app GitHub Releases updater, and automated CI quality gates.
 
 ---
 
 ## Visual Showcase
 
-### 1. Adaptive Light & Dark Dashboard
-Single-row KPI strip, red-to-green reactive accuracy trend curve with matching area gradient, restrained type-distribution donut, quick bank overview, and activity timeline.
+### 1. Multi-Dimensional ECharts 6 Analytics Dashboard & Standalone Activity Logs
+Compact KPI strip, **FSRS 14-day review forecast**, **learning activity heatmap** (active-period / 90-day toggle), **cross-bank volume & accuracy comparison with click-to-drill-down**, daily correct/wrong breakdown & **BKT mastery toggle**, single-bank accuracy curve, question-type donut, and a dedicated **Activity Logs** page.
 
 <table>
   <tr>
@@ -71,45 +72,45 @@ Single-row KPI strip, red-to-green reactive accuracy trend curve with matching a
     </td>
     <td width="50%" align="center">
       <img src="docs/images/dashboard-dark.png" alt="Dashboard Dark Mode" />
-      <br /><sub><strong>Dark Mode</strong> — Pure neutral obsidian (<code>#0D0D0D</code> / <code>#161616</code>) with balanced contrast</sub>
+      <br /><sub><strong>Dark Mode</strong> — Pure neutral obsidian (<code>#0D0D0D</code> / <code>#161616</code>) with balanced dark-mode ECharts styling</sub>
     </td>
   </tr>
 </table>
 
-### 2. Question Bank Management & Focused Practice
-Manage 5 question types with keyword search, type filters, duplicate cleanup, and CSV export — then jump straight into distraction-free quiz sessions with `A–D` / `1–4` and `Enter` keyboard shortcuts.
+### 2. Question Bank Management, Offline Exam Typesetting & Focused Practice
+Manage 5 question types with keyword/semantic search, exact & semantic duplicate cleanup, **offline exam paper preview & PDF/Typst/HTML export**, Anki `.apkg` export, and Recycle Bin restore — then practice with `A–D` / `1–4` / `Enter` shortcuts, **CortexJS math equivalence**, and **AI semantic grading** for fill-in-the-blank & short-answer questions.
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/question-bank.png" alt="Question Bank Detail" />
-      <br /><sub><strong>Question Bank</strong> — Dusty-sage answer highlights, explanations, search &amp; dedup</sub>
+      <br /><sub><strong>Question Bank</strong> — Dusty-sage highlights, semantic dedup, offline typesetting &amp; Anki export</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/practice-quiz.png" alt="Focused Practice Quiz" />
-      <br /><sub><strong>Focused Practice</strong> — Progress tracking, keyboard navigation &amp; instant grading</sub>
+      <br /><sub><strong>Focused Practice</strong> — Keyboard shortcuts, local punctuation/math tolerance &amp; AI semantic grading with manual override</sub>
     </td>
   </tr>
 </table>
 
-### 3. Multi-Format Question Import & AI Tutor with KaTeX Math
-Import questions from natural-language text (AI parsing), JSON, TOML, or CSV via drag-and-drop or the unified file picker, and discuss complex derivations in an editorial Markdown + LaTeX AI chat.
+### 3. Unified Multi-Format Ingestion (Word / PDF / Excel / OCR) & Streaming AI Tutor
+Upload or drag-and-drop **Word (`.docx` with OMML math & tables / `.doc`)**, **PDF (`.pdf`, including automatic scanned-PDF page extraction for OCR)**, **Excel (`.xlsx` / `.xls` / `.xlsb` / `.ods`)**, screenshots (`Ctrl+V`), Markdown, JSON, TOML, or CSV — with desktop file icon tiles and **live question-by-question streaming** via Vercel AI SDK (`streamText` + `Output.array` / `elementStream`). Chat in a minimalist streaming AI workspace with collapsible reasoning display, stop-generation control, native bank/wrong-book awareness, and `+` menu image/document uploads.
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/question-import.png" alt="Multi-Format Question Import" />
-      <br /><sub><strong>Unified Import</strong> — AI / JSON / TOML tabs, file picker, live preview &amp; inline editing</sub>
+      <br /><sub><strong>Unified Import</strong> — Word / PDF / Excel / Image OCR streaming parser, desktop file cards &amp; inline editing</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/ai-chat-dark.png" alt="AI Q&A with LaTeX Math" />
-      <br /><sub><strong>AI Q&amp;A</strong> — Clean editorial prose, KaTeX formulas, custom prompts &amp; session history</sub>
+      <br /><sub><strong>Streaming AI Q&amp;A</strong> — Live token streaming, reasoning disclosure, stop button, KaTeX math &amp; Word/PDF/Excel/image uploads</sub>
     </td>
   </tr>
 </table>
 
-### 4. Floating Split-Pane Appearance & System Settings
-Configure theme, global font scale, typography family (`Sans / Serif / Mono`), reduced motion, mainstream AI providers, wrong-book mastery threshold, and legacy Electron database migration without leaving your active workspace.
+### 4. Floating Split-Pane Settings, Multi-Profile AI APIs, Local MCP & In-App Updater
+Centered split-pane settings modal with live appearance controls (`Light / Dark / System`, font scale, font family, reduced motion, live `zh-CN` / `en` switching), **multi-profile saved AI API configurations** (isolated OS keyring secrets & 1-click switching), **Local MCP Server** controls with token rotation, **FSRS parameter optimizer**, database health/snapshots, and a **green upward-arrow sidebar update button** for direct in-app updates from GitHub Releases.
 
 <p align="center">
   <img src="docs/images/settings-appearance.png" alt="Floating Settings Modal" width="840" />
@@ -121,14 +122,14 @@ Configure theme, global font scale, typography family (`Sans / Serif / Mono`), r
 
 | Module | Capabilities |
 | :--- | :--- |
-| **Question Banks** | Create / edit / delete banks; paginated browsing, keyword search, type filtering, exact & AI duplicate detection, UTF-8 BOM CSV export |
-| **5 Question Types** | Single-choice, multiple-choice, true/false, fill-in-the-blank (`___` / `＿＿` / `（ ）` auto-detection), and short answer with self-grading |
-| **Unified Ingestion** | Manual form with draft persistence; CSV template import; AI natural-language parsing; JSON & TOML batch import (Chinese & English keys, drag-and-drop + file picker) |
-| **Focused Practice** | Random question draws, keyboard shortcuts (`A–D` / `1–4`, `Enter`), early submission, instant explanations, accuracy trend analytics |
-| **Wrong-Book Mastery** | Automatically captures wrong answers; configurable consecutive correct-answer threshold for auto-removal; targeted wrong-question review |
-| **AI Q&A Studio** | Multi-turn local-persisted chat, Markdown + GFM + KaTeX LaTeX rendering, customizable system prompt presets, mainstream provider adapters |
-| **Command Palette & Appearance** | `Ctrl/Cmd + K` quick navigation; floating Settings dialog with live theme (`Light / Dark / System`), 4-step font scaling, font families, and reduced-motion mode |
-| **Legacy DB Migration** | Auto-detects legacy Electron SQLite databases on launch with safe backup-and-replace conflict resolution |
+| **Analytics Dashboard & Logs** | Apache ECharts 6 multi-chart dashboard: FSRS 14-day review forecast, learning heatmap (`Active / 90d`), cross-bank comparison with drill-down linkage, daily accuracy / BKT mastery toggle, single-bank trend curve, type donut, plus a standalone Activity Logs page |
+| **Question Banks & Export** | Create / edit / delete banks; paginated browsing, keyword & semantic search, exact (BLAKE3) & semantic deduplication, Recycle Bin restore & revision history, offline exam typesetting (`A4 / B4 Two-Column / Wrong-Book` to HTML / Typst / PDF), Anki `.apkg` & UTF-8 BOM CSV export |
+| **Multi-Format & Streaming Ingestion** | Pure-Rust native parsing for **Word** (`.docx` with OMML→LaTeX & tables, `.doc` OLE2/RTF), **PDF** (`pdf_oxide` CJK text + scanned-PDF image extraction), **Excel** (`calamine` multi-sheet `.xlsx`/`.xls`/`.xlsb`/`.ods`), **Image OCR** (`Ctrl+V` / upload / drag-drop), JSON, TOML, CSV & Manual drafts; live question-by-question streaming (`Output.array` / `elementStream`) with stop-parsing preservation |
+| **Practice & AI Grading** | Keyboard-first quiz sessions (`A–D` / `1–4` / `Enter`), CortexJS mathematical equivalence, local punctuation/space tolerance, and **AI semantic grading** with score, feedback, matched/missing points & manual override for fill-in-the-blank and short-answer questions |
+| **Wrong-Book & FSRS-5 Review** | Automatic wrong-answer collection, configurable mastery threshold, **FSRS-5 spaced-repetition review queue** (`Again / Hard / Good / Easy`), and one-click FSRS parameter optimization |
+| **Streaming AI Q&A Studio** | Token-by-token streaming via **Rust key-injected proxy + Vercel AI SDK**, collapsible reasoning display, instant **Stop Generation** (`AbortSignal` → Rust stream cancel), native local bank/wrong-book/RAG context, `+` menu & drag-drop uploads for images + Word/PDF/Excel/text files, KaTeX math & persistent chat history |
+| **Multi-Profile API, MCP & Updater** | Save & 1-click switch multiple AI API profiles with per-profile OS keyring isolation; built-in **Local MCP Server** (`http://127.0.0.1:<port>/mcp`) with token rotation; automatic **GitHub Releases in-app updater** with a green upward-arrow indicator above the sidebar menu |
+| **Command Palette & Data Safety** | `Ctrl/Cmd + K` quick navigation; auto-detection & lossless backup-and-replace migration for legacy v1.9 Electron databases; SQLite integrity health checks & `VACUUM INTO` snapshots |
 
 ---
 
@@ -136,56 +137,62 @@ Configure theme, global font scale, typography family (`Sans / Serif / Mono`), r
 
 - **Pure Achromatic Neutrals (`R = G = B`)**: Every shell surface, sidebar rail, border, and floating sheet eliminates blue/zinc cast for crisp paper-like clarity in light mode and calm obsidian contrast in dark mode.
 - **Restrained Semantic & Data Palette**: UI chrome stays monochrome; unified muted crimson (`#C54E4E` / `#D66B6B`), forest sage (`#3A8E6B` / `#58A885`), warm ochre, and steel slate are reserved exclusively for charts and status feedback.
-- **Accessible Primitives**: Built with Radix UI (`Dialog`, `AlertDialog`, `DropdownMenu`, `Tooltip`, `ScrollArea`), `cmdk` command palette, Phosphor Duotone monochrome icons, and native-feeling center-origin modal transitions.
+- **Accessible Desktop Primitives**: Built with Radix UI (`Dialog`, `AlertDialog`, `DropdownMenu`, `Tooltip`, `ScrollArea`), `cmdk` command palette, native Windows shell file icons (`SHGetFileInfoW` with color-coded SVG fallbacks for `PDF` / `DOCX` / `XLSX` / `JSON` / `TOML` / `MD`), and smooth center-origin modal transitions.
 
 ---
 
 ## Architecture
 
-QuestPilot pairs a reactive TypeScript renderer with a strictly layered Rust desktop core:
+QuestPilot pairs a reactive TypeScript renderer & AI orchestration layer with a strictly layered Rust desktop core — compiled into a single binary with zero sidecar runtimes (see [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md)):
 
 ```mermaid
 flowchart LR
-    subgraph Renderer["Frontend Renderer (React 19 + React Compiler + Vite 8 + Tailwind v4)"]
-        UI["Pages & Feature Modules\n(TanStack Router · Virtual · Form · XState v5 · Paraglide i18n)"]
-        TQ["TanStack Query 5 + Live Change Sync\n(50ms Coalesced Invalidation via DbChangedEvent)"]
-        API["Typed Contract Layer\n(@questpilot/bindings via tauri-specta + Zod 4)"]
-        UI --> TQ --> API
+    subgraph Renderer["Frontend Renderer & AI Orchestration (React 19 + Vite 8 + Tailwind v4)"]
+        UI["Pages & Features\n(TanStack Router · Virtual · Form · XState v5 · ECharts 6 · Paraglide)"]
+        AISDK["Vercel AI SDK Orchestration\n(streamText · Output.array / elementStream · Zod 4 · AbortSignal)"]
+        API["Typed Contract Layer\n(@questpilot/bindings via tauri-specta + TanStack Query 5)"]
+        UI --> AISDK
+        UI --> API
     end
 
-    subgraph Core["Desktop Core (Tauri 2 + Rust 2024 Hexagonal Workspace)"]
-        CMD["Tauri Adapter Shell\napps/desktop/src-tauri/\n(Async Commands · AuthorizedPathRegistry · Strict CSP)"]
-        APP["Use-Case Layer\ncrates/qp-app/\n(Async Ports · AppServices · Secret Scrubbing)"]
-        DOM["Domain Core (Zero IO)\ncrates/qp-domain/\n(QuestionKind · AppError · BLAKE3 Dedup · Grading)"]
-        STORE["SQLite Store\ncrates/qp-store/\n(sqlx 0.8 WAL Pool · Migrations · Broadcast Change Feed)"]
+    subgraph Core["Desktop Core (Tauri 2 + Rust 2024 Workspace)"]
+        CMD["Tauri Shell & Secure Proxy\napps/desktop/src-tauri/\n(ai_proxy Channel Stream · Origin Guard · Updater · Win Shell Icons)"]
+        APP["Application Services\ncrates/qp-app/\n(Async Ports · Study Context RAG · Profile Secrets)"]
+        DOM["Domain Core (Zero IO)\ncrates/qp-domain/\n(QuestionKind · FSRS-5 · BKT · BLAKE3 Dedup · Grading)"]
+        STORE["SQLite Store\ncrates/qp-store/\n(sqlx 0.8 WAL · Migrations · Change Feed · OS Keyring)"]
+        ENG["Domain Engines\nqp-ingest (Word/PDF/Excel/Anki)\nqp-embed · qp-typeset · qp-mcp"]
         CMD --> APP --> DOM
         APP --> STORE
+        CMD --> ENG
     end
 
     subgraph External["Local Storage & External Services"]
-        DB[("Local SQLite\n(WAL + VACUUM INTO snapshots)")]
-        KEY["OS Keychain\n(Windows Credential Manager)"]
+        DB[("Local SQLite\n(WAL + VACUUM INTO)")]
+        KEY["OS Keychain\n(Per-Profile Secret Slots)"]
         AI["AI Providers\n(OpenAI · Claude · Gemini · DeepSeek · Qwen · GLM · Kimi · Custom)"]
+        EXT["External Agents\n(Claude / Cursor / Antigravity)"]
     end
 
-    API -- "tauri-specta IPC & Events" --> CMD
+    API -- "tauri-specta IPC & DbChangedEvent" --> CMD
+    AISDK -- "Custom fetch via Tauri Channel" --> CMD
     STORE --> DB
     APP --> KEY
-    CMD -- "reqwest (rustls)" --> AI
+    CMD -- "Key-Injected reqwest (rustls)" --> AI
+    EXT -- "Local HTTP MCP" --> ENG
 ```
 
 ### Engineering Highlights
 
-1. **Hexagonal Rust Workspace (`qp-domain` / `qp-app` / `qp-store` / `questpilot-tauri`)**
-   - Domain logic (discriminated-union `QuestionKind`, structured `AppError`/`ErrorCode`, BLAKE3 dedup, pure grading with `proptest`) has zero IO dependencies; `qp-store` opens a single persistent `sqlx 0.8` WAL `SqlitePool` once at startup. See [apps/desktop/src-tauri/ARCHITECTURE.md](apps/desktop/src-tauri/ARCHITECTURE.md).
-2. **Realtime SQLite Change Feed & Lossless v1.9→v2 Upgrades**
-   - Every write transaction records `change_log` via `INSERT ... RETURNING` and broadcasts `DbChangedBatch` over Tokio channels so views stay automatically synchronized; legacy databases trigger an automatic `VACUUM INTO` backup before single-transaction migration.
+1. **Key-Injected Rust Streaming Proxy + Vercel AI SDK**
+   - Frontend orchestrates streaming chat (`fullStream` text + reasoning deltas) and structured streaming question import (`streamText` + `Output.array` + `elementStream`) via a custom `fetch` over Tauri `Channel<AiProxyStreamEvent>`. Rust enforces strict same-origin SSRF validation, deduplicates `Content-Type`, injects real OS keyring API keys, streams lossless Base64 byte chunks, and cancels live HTTP connections immediately on `AbortSignal`.
+2. **Modular Rust Workspace (`qp-domain` / `qp-app` / `qp-store` / `qp-embed` / `qp-ingest` / `qp-typeset` / `qp-mcp`)**
+   - Pure zero-IO domain core (`QuestionKind`, `AppError`, FSRS-5, BKT, BLAKE3 dedup, `proptest` grading) paired with pure-Rust document ingestion (`pdf_oxide`, `calamine`, `cfb`, OMML→LaTeX), `sqlx 0.8` WAL storage, and a local MCP server.
 3. **End-to-End `tauri-specta` Contract & Zero-Drift CI**
-   - All 65 Tauri commands and realtime events export deterministically into `@questpilot/bindings` (`packages/bindings/src/index.ts`), verified in CI via `git diff --exit-code`.
+   - All Tauri commands, channels, and realtime events export deterministically into `@questpilot/bindings` (`packages/bindings/src/index.ts`), verified in CI via `git diff --exit-code`.
 4. **Defense-in-Depth Desktop Security**
-   - API keys are written exclusively to the OS credential manager with readback verification and immediate SQLite plaintext scrubbing; `AuthorizedPathRegistry` blocks arbitrary path reads/writes and directory traversal; `tauri.conf.json` enforces a strict CSP and official `@tauri-apps/api/window` capabilities.
-5. **Modern React 19 + TanStack + XState v5 + Paraglide JS 2 Frontend**
-   - React Compiler automatic memoization, Vite 8 Rolldown (~8s production builds, `< 250 KB gzip` initial JS budget), Tailwind CSS v4 `@theme` tokens, TanStack Router/Query/Form/Virtual, XState v5 keyboard-first quiz state machine, and zero-reload `zh-CN` / `en` switching.
+   - Per-profile API keys stay exclusively in the OS credential manager with zero SQLite plaintext; `AuthorizedPathRegistry` enforces strict file read/write allowlists; the in-app updater restricts downloads to official GitHub release hosts and rejects path traversal.
+5. **Modern Frontend with Strict Performance Budget**
+   - React 19 + React Compiler, Vite 8 Rolldown, Tailwind CSS v4, lazy-loaded AI SDK providers (`< 250 KB gzip` initial JS CI budget), and zero-reload `zh-CN` / `en` switching.
 
 ---
 
@@ -193,11 +200,12 @@ flowchart LR
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Desktop Shell** | Tauri 2, `@tauri-apps/api/window` capabilities, `tauri-plugin-dialog`, `tauri-specta`, strict CSP |
+| **Desktop Shell** | Tauri 2, `@tauri-apps/api/window`, `tauri-plugin-dialog`, `tauri-specta`, Tauri Channels, strict CSP |
 | **Frontend** | React 19 + React Compiler, TypeScript 5.9, Vite 8 (Rolldown), Tailwind CSS v4 |
-| **Routing, State & Forms** | TanStack Router, TanStack Query 5, TanStack Form, TanStack Virtual, XState v5, Zod 4 |
-| **i18n, UI & Content** | Paraglide JS 2 (`zh-CN` / `en`), Radix UI, Framer Motion 12, Sonner, `cmdk`, Recharts, KaTeX |
-| **Backend & Storage** | Rust (edition 2024 Workspace), `sqlx 0.8` SQLite (WAL), `blake3`, `reqwest` (`rustls`), `keyring` 3, `tracing` |
+| **AI Orchestration** | Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`, `@ai-sdk/anthropic`, `@ai-sdk/google`), Zod 4 |
+| **Routing, State & Math** | TanStack Router, TanStack Query 5, TanStack Form, TanStack Virtual, XState v5, CortexJS Compute Engine, KaTeX |
+| **i18n, UI & Charts** | Paraglide JS 2 (`zh-CN` / `en`), Radix UI, Framer Motion 12, Sonner, `cmdk`, Apache ECharts 6 |
+| **Backend & Document Engines** | Rust 2024 Workspace, `sqlx 0.8` SQLite (WAL), `reqwest` (`rustls`), `keyring` 3, `pdf_oxide`, `calamine`, `cfb`, `blake3`, `windows` crate |
 | **Quality & Testing** | `oxlint` (0 warnings), `oxfmt`, Vitest 4, `proptest`, Playwright E2E, `cargo clippy -D warnings`, GitHub Actions CI |
 
 ---
@@ -207,7 +215,7 @@ flowchart LR
 ### Prerequisites
 
 - **Node.js** `>= 22` and **pnpm** `>= 10` (via Corepack)
-- **Rust** stable toolchain (via [rustup](https://rustup.rs/)) + MSVC C++ Build Tools on Windows
+- **Rust** stable toolchain (via [rustup](https://rustup.rs/)) + Visual Studio C++ Build Tools (MSVC) on Windows
 - **Windows WebView2 Runtime** (pre-installed on Windows 10 21H2+ / Windows 11)
 
 ### Installation & Development
@@ -236,15 +244,16 @@ pnpm run tauri:build
 # Output: target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
 ```
 
-Pre-built Windows installers are also published on [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases).
+Pre-built Windows installers are published on [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases), and existing installations automatically notify & update in-app via the sidebar green upward-arrow button.
 
 ---
 
 ## Configuration & Local Data
 
-- **AI API Settings** (`System Settings → AI API`): Supports **OpenAI**, **Claude (Anthropic)**, **Google Gemini**, **DeepSeek**, **Qwen**, **Zhipu GLM**, **Kimi (Moonshot)**, and **Custom (OpenAI-compatible)** endpoints.
-- **Appearance & Language** (`System Settings → Appearance`): Live `简体中文` / `English` switching, Light/Dark/System themes, font scale & family presets, and reduced motion.
-- **Data Safety & Trash**: Soft-deleted questions can be restored anytime from the Question Bank Recycle Bin; WAL-safe snapshots (`VACUUM INTO`) and legacy migrations are managed in `System Settings → Migration`.
+- **Multi-Profile AI API Settings** (`System Settings → AI API`): Save, switch, clone, and test multiple provider presets (**OpenAI**, **Claude**, **Google Gemini**, **DeepSeek**, **Qwen**, **Zhipu GLM**, **Kimi**, and **Custom OpenAI-compatible** gateways) with OS-keyring-isolated API keys.
+- **Appearance, Language & Updates** (`System Settings → Appearance`): Live `简体中文` / `English` switching, Light/Dark/System themes, font scale & family presets, reduced motion, and manual update checks.
+- **Local MCP & FSRS Optimizer** (`System Settings → MCP / Learning`): Start/stop the local HTTP MCP server, rotate bearer tokens, and run one-click FSRS parameter optimization.
+- **Data Safety & Trash**: Soft-deleted questions can be restored anytime from the Question Bank Recycle Bin; WAL-safe snapshots (`VACUUM INTO`), integrity checks, and legacy Electron migrations live in `System Settings → Migration`.
 - **Local Storage Path**: `%APPDATA%\com.questpilot.desktop\questpilot.db` — stays strictly on your machine.
 
 ---
@@ -271,17 +280,21 @@ pnpm run test:rust                          # Rust workspace unit, property & in
 QuestPilot/
 ├── apps/desktop/
 │   ├── messages/                # Paraglide JS 2 bilingual catalogs (zh-CN.json, en.json)
-│   ├── src/                     # React 19 frontend (app, entities, features, shared, components, pages)
-│   ├── src-tauri/               # Thin async Tauri 2 shell, security allowlist, AI/CSV/TOML adapters
+│   ├── src/                     # React 19 frontend (app, entities, features/{ai-sdk,...}, components, pages)
+│   ├── src-tauri/               # Async Tauri 2 shell, ai_proxy streaming proxy, updater, Win shell icons, security allowlist
 │   └── tests/unit/              # Vitest unit & contract tests
 ├── crates/
-│   ├── qp-domain/               # Zero-IO domain models, errors, BLAKE3 dedup, grading, FSRS review state
-│   ├── qp-app/                  # Async Ports traits & AppServices orchestration
-│   └── qp-store/                # sqlx 0.8 WAL pool, migrations, v1.9 upgrader, change feed, keyring secrets
+│   ├── qp-domain/               # Zero-IO domain models, errors, BLAKE3 dedup, grading, FSRS-5 & BKT
+│   ├── qp-app/                  # Async Ports traits, AppServices & AI study-context builder
+│   ├── qp-store/                # sqlx 0.8 WAL pool, migrations, v1.9 upgrader, change feed & per-profile keyring
+│   ├── qp-embed/                # EmbeddingProvider trait & local n-gram vector search
+│   ├── qp-ingest/               # Word (.docx/.doc), PDF (pdf_oxide), Excel (calamine) & Anki (.apkg)
+│   ├── qp-typeset/              # Offline exam paper Typst/HTML/PDF generator
+│   └── qp-mcp/                  # Local HTTP MCP Server
 ├── packages/bindings/           # Generated tauri-specta TypeScript IPC & Event contract (@questpilot/bindings)
 ├── docs/
 │   ├── adr/                     # Architecture Decision Records (0001–0004)
-│   ├── architecture/            # Target architecture design (target-architecture-v3.md)
+│   ├── architecture/            # Canonical architecture baseline (target-architecture-v3.md)
 │   └── images/                  # High-DPI README showcase screenshots
 ├── scripts/                     # i18n parity gate, bundle size budget gate, asset optimization
 ├── tests/e2e/                   # Playwright browser & Tauri smoke E2E suite
@@ -290,12 +303,14 @@ QuestPilot/
 
 ---
 
-## Roadmap
+## Roadmap (Evidence-Driven Spikes)
 
-- Spaced-repetition scheduling (SM-2 / FSRS) integrated with wrong-book review queues
-- Encrypted local backup export & one-click restore snapshots
-- Richer cross-bank mastery heatmaps and tagging taxonomy
-- Native macOS & Linux release packaging alongside Windows NSIS
+See [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md) for the canonical roadmap:
+
+- **AI Chat Tool Calling**: On-demand local bank/wrong-book tool calls built on top of the Vercel AI SDK streaming layer
+- **Local Semantic Model Benchmark (`qp-embed`)**: Evaluate real Chinese/math/bilingual question benchmarks comparing n-gram hashing vs. opt-in local ONNX (`fastembed-rs`) and optional remote embeddings
+- **Embedded Typst Spike (`qp-typeset`)**: Proof-of-concept print comparison for math-heavy exam PDFs using system CJK fonts & LaTeX→Typst math conversion before committing binary/build cost
+- **Conditional Windows Native Extensions**: Only introduce narrow native bindings if future capabilities (e.g., global screen-capture HUD or UIAutomation) exceed Rust's `windows` crate
 
 ---
 

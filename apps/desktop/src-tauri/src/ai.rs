@@ -102,13 +102,12 @@ pub fn build_chat_request(
     build_chat_request_with_context(config, messages, custom_prompt, None)
 }
 
-pub fn build_chat_request_with_context(
-    config: &AiConfig,
-    messages: Vec<AiMessage>,
+pub fn compose_chat_system_prompt(
+    model_id: &str,
     custom_prompt: Option<String>,
     study_context: Option<&str>,
-) -> Result<AiRequest, String> {
-    let model_name = default_model(config.model_id.as_str());
+) -> String {
+    let model_name = default_model(model_id);
     let base_prompt = custom_prompt
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| {
@@ -116,10 +115,21 @@ pub fn build_chat_request_with_context(
                 "你是 {model_name} 大语言模型，是 QuestPilot 内置的智能学习助手，专门帮助用户结合本地题库与做题情况解答学习问题。\n\n请用简洁清晰的语言回答，必要时结合示例与错题规律给出具体建议。"
             )
         });
-    let system_prompt = match study_context.map(str::trim).filter(|s| !s.is_empty()) {
+    match study_context.map(str::trim).filter(|s| !s.is_empty()) {
         Some(ctx) => format!("{base_prompt}\n\n{ctx}"),
         None => base_prompt,
-    };
+    }
+}
+
+pub fn build_chat_request_with_context(
+    config: &AiConfig,
+    messages: Vec<AiMessage>,
+    custom_prompt: Option<String>,
+    study_context: Option<&str>,
+) -> Result<AiRequest, String> {
+    let model_name = default_model(config.model_id.as_str());
+    let system_prompt =
+        compose_chat_system_prompt(config.model_id.as_str(), custom_prompt, study_context);
 
     let mut final_messages = vec![json!({
         "role": "system",
@@ -1631,7 +1641,7 @@ fn is_question_line(line: &str) -> bool {
         || trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit())
 }
 
-fn default_model(value: &str) -> String {
+pub fn default_model(value: &str) -> String {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         "minimax-m2".to_string()

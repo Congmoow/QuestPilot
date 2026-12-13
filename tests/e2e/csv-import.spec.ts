@@ -28,12 +28,7 @@ test.describe('CSV 导入', () => {
 
   test('页面包含使用说明或格式提示', async ({ page }) => {
     await page.goto('/#/csv-import');
-    await page.waitForTimeout(500);
     // 页面应有 CSV 格式相关文字
-    const body = page.locator('body');
-    const hasCsvHint = await body.evaluate(
-      (el) => el.textContent?.includes('CSV') || el.textContent?.includes('格式'),
-    );
-    expect(hasCsvHint).toBeTruthy();
+    await expect(page.locator('body')).toContainText(/CSV|格式/, { timeout: 5000 });
   });
 });

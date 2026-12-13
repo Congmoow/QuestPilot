@@ -10,7 +10,7 @@ import React, {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, Edit3, Sparkles } from 'lucide-react';
+import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, Edit3, Sparkles, Square } from 'lucide-react';
 import { AiProviderMonochromeIcon, ParseEmptySvg } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { EmptyState, SurfaceCard } from './base';
@@ -450,6 +450,7 @@ export function ChatComposer({
   onKeyDown,
   onPaste,
   onSend,
+  onStop,
   loading,
   disabled,
   inputRef,
@@ -462,6 +463,7 @@ export function ChatComposer({
   onKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
   onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
   onSend: () => void;
+  onStop?: () => void;
   loading?: boolean;
   disabled?: boolean;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -503,20 +505,33 @@ export function ChatComposer({
             按 Enter 发送，Shift + Enter 换行
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onSend}
-          disabled={disabled || loading}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
-          aria-label="发送问题"
-          title="发送问题"
-        >
-          {loading ? (
-            <Sparkles size={15} className="animate-pulse" />
-          ) : (
-            <ArrowUp size={16} strokeWidth={2} />
-          )}
-        </button>
+        {loading && onStop ? (
+          <button
+            type="button"
+            onClick={onStop}
+            data-testid="chat-stop-button"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white transition-colors hover:bg-red-600 active:scale-95 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-red-500 dark:hover:text-white"
+            aria-label="停止生成"
+            title="停止生成"
+          >
+            <Square size={12} fill="currentColor" strokeWidth={2} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onSend}
+            disabled={disabled || loading}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+            aria-label="发送问题"
+            title="发送问题"
+          >
+            {loading ? (
+              <Sparkles size={15} className="animate-pulse" />
+            ) : (
+              <ArrowUp size={16} strokeWidth={2} />
+            )}
+          </button>
+        )}
       </div>
     </div>
   );
