@@ -113,7 +113,8 @@ pub struct AiToolStudyDiagnosis {
 }
 
 fn truncate_chars(input: &str, max_chars: usize) -> String {
-    let trimmed = input.trim();
+    let cleaned = qp_domain::strip_media_tokens(input);
+    let trimmed = cleaned.trim();
     if trimmed.chars().count() <= max_chars {
         return trimmed.to_string();
     }
@@ -122,7 +123,8 @@ fn truncate_chars(input: &str, max_chars: usize) -> String {
 }
 
 fn compact_chars(input: &str, max_chars: usize) -> String {
-    let collapsed = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = qp_domain::strip_media_tokens(input);
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&collapsed, max_chars)
 }
 

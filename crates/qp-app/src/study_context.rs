@@ -543,7 +543,8 @@ fn question_type_label(raw: &str) -> &'static str {
 }
 
 fn compact_text(input: &str, max_chars: usize) -> String {
-    let collapsed = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = qp_domain::strip_media_tokens(input);
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&collapsed, max_chars)
 }
 
