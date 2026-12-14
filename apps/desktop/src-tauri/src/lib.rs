@@ -28,6 +28,7 @@ use commands::{
     },
     legacy_candidates,
     mcp::{mcp_get_status, mcp_rotate_token, mcp_start, mcp_stop},
+    media::media_save_image_base64,
     practice::{practice_get_all_stats, practice_get_records, practice_save_record},
     prompt_chat::{
         chat_history_delete, chat_history_get_all, chat_history_get_by_id, chat_history_save,
@@ -68,6 +69,10 @@ use commands::{
     toml::{read_image_data_url, read_text_file, toml_parse_file, toml_select_file},
     typeset::{typeset_export_bank, typeset_preview_bank},
     updater::{app_check_update, app_download_and_install_update, app_open_release_page},
+    web_collector::{
+        WebCollectorEvent, web_collector_clear_session, web_collector_close, web_collector_extract,
+        web_collector_nav_action, web_collector_navigate, web_collector_open,
+    },
     wrong_book::{
         wrong_book_clear, wrong_book_get_counts_by_bank, wrong_book_get_items,
         wrong_book_get_random_questions, wrong_book_remove_item, wrong_book_update_from_practice,
@@ -200,11 +205,18 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             mcp_start,
             mcp_stop,
             mcp_rotate_token,
+            media_save_image_base64,
             app_check_update,
             app_download_and_install_update,
             app_open_release_page,
+            web_collector_open,
+            web_collector_navigate,
+            web_collector_nav_action,
+            web_collector_extract,
+            web_collector_clear_session,
+            web_collector_close,
         ])
-        .events(collect_events![DbChangedEvent])
+        .events(collect_events![DbChangedEvent, WebCollectorEvent])
         .typ::<AppError>()
         .typ::<QuestionRecord>()
         .typ::<ReviewState>()
@@ -224,6 +236,9 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol("qp-media", |ctx, request| {
+            commands::media::serve_qp_media_request(ctx.app_handle(), request)
+        })
         .invoke_handler(specta.invoke_handler())
         .setup(move |app| {
             specta.mount_events(app);
