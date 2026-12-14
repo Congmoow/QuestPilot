@@ -4899,7 +4899,7 @@ checksum = "5688da11ccf90d77535f99e6ea6db13c1c8930cfd0f48a28e00127750724006d"
 
 [[package]]
 name = "qp-app"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "async-trait",
  "qp-domain",
@@ -4912,7 +4912,7 @@ dependencies = [
 
 [[package]]
 name = "qp-domain"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "blake3",
  "proptest",
@@ -4924,7 +4924,7 @@ dependencies = [
 
 [[package]]
 name = "qp-embed"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "blake3",
  "candle-core",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "qp-ingest"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4960,7 +4960,7 @@ dependencies = [
 
 [[package]]
 name = "qp-mcp"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "qp-app",
  "qp-domain",
@@ -4975,7 +4975,7 @@ dependencies = [
 
 [[package]]
 name = "qp-store"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "async-trait",
  "keyring",
@@ -4993,7 +4993,7 @@ dependencies = [
 
 [[package]]
 name = "qp-typeset"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "chrono",
  "pdf_oxide",
@@ -5009,7 +5009,7 @@ dependencies = [
 
 [[package]]
 name = "questpilot-tauri"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "csv",
