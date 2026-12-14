@@ -5060,12 +5060,14 @@ dependencies = [
 name = "qp-typeset"
 version = "2.0.0-beta.3"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "pdf_oxide",
  "qp-domain",
  "serde",
  "serde_json",
  "specta",
+ "tempfile",
  "typst",
  "typst-kit",
  "typst-layout",

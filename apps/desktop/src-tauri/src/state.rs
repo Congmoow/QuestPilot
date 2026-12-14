@@ -135,6 +135,14 @@ impl AppState {
             .join(qp_embed::BGE_SMALL_ZH_BACKEND_KEY)
     }
 
+    /// 题目本地内容寻址图片存放目录（与 `questpilot.db` 同级的 `media/`）。
+    pub fn media_dir(&self) -> PathBuf {
+        self.db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("media")
+    }
+
     pub fn register_semantic_download_abort(&self) -> oneshot::Receiver<()> {
         let (tx, rx) = oneshot::channel();
         if let Ok(mut slot) = self.semantic_download_abort.lock()

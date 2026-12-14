@@ -59,6 +59,7 @@ async fn build_typeset_request(
         answer_mode: options.answer_mode,
         show_sealing_line: options.show_sealing_line,
         questions,
+        media_dir: Some(state.media_dir()),
     };
     Ok((title, req))
 }

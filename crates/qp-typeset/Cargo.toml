@@ -17,6 +17,7 @@ embedded-typst = [
 ]
 
 [dependencies]
+base64.workspace = true
 chrono = { workspace = true, optional = true }
 qp-domain = { path = "../qp-domain" }
 serde.workspace = true
@@ -32,3 +33,4 @@ typst-pdf = { version = "0.15", optional = true }
 
 [dev-dependencies]
 pdf_oxide.workspace = true
+tempfile.workspace = true

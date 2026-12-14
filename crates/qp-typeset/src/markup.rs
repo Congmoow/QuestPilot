@@ -7,7 +7,10 @@
 //!   希腊字母、集合/逻辑符号、上下标分组与常见算子，全部映射为 Typst 原生标准库语法（离线可编译）；
 //! - 支持行内加粗 `**...**`、行内代码 `` `...` `` 以及简单 Markdown 管道表格转 Typst `#table(...)`。
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
+
+use qp_domain::parse_media_token_at;
 
 /// 转义纯文本片段中的 Typst 标记字符。
 pub fn escape_typst_plain(input: &str) -> String {
@@ -26,6 +29,14 @@ pub fn escape_typst_plain(input: &str) -> String {
 
 /// 将包含 Markdown 表格、行内加粗/代码与 LaTeX 数学公式的题干或解析转换为原生 Typst 源码。
 pub fn render_rich_typst(input: &str) -> String {
+    render_rich_typst_with_media(input, None)
+}
+
+/// 同 [`render_rich_typst`]，额外支持将预加载的 `![alt](qp-media://<sha256>.<ext>)` 渲染为沙箱 `#image("media/<file>")`。
+pub fn render_rich_typst_with_media(
+    input: &str,
+    available_media: Option<&HashSet<String>>,
+) -> String {
     let normalized = input.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut out = String::with_capacity(input.len() + 32);
@@ -44,7 +55,7 @@ pub fn render_rich_typst(input: &str) -> String {
             if !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
             }
-            emit_typst_table(&mut out, &headers, &body_rows);
+            emit_typst_table(&mut out, &headers, &body_rows, available_media);
             if i < lines.len() {
                 out.push('\n');
             }
@@ -93,7 +104,7 @@ pub fn render_rich_typst(input: &str) -> String {
         if i > 0 && !out.ends_with('\n') {
             out.push_str(" \\\n");
         }
-        out.push_str(&render_inline_typst(lines[i]));
+        out.push_str(&render_inline_typst_with_media(lines[i], available_media));
         i += 1;
     }
 
@@ -127,7 +138,12 @@ fn split_pipe_row(line: &str) -> Vec<String> {
     inner.split('|').map(|s| s.trim().to_string()).collect()
 }
 
-fn emit_typst_table(out: &mut String, headers: &[String], rows: &[Vec<String>]) {
+fn emit_typst_table(
+    out: &mut String,
+    headers: &[String],
+    rows: &[Vec<String>],
+    available_media: Option<&HashSet<String>>,
+) {
     let cols = headers.len().max(1);
     let _ = writeln!(
         out,
@@ -138,14 +154,22 @@ fn emit_typst_table(out: &mut String, headers: &[String], rows: &[Vec<String>]) 
         if idx > 0 {
             out.push_str(", ");
         }
-        let _ = write!(out, "[*{}*]", render_inline_typst(h));
+        let _ = write!(
+            out,
+            "[*{}*]",
+            render_inline_typst_with_media(h, available_media)
+        );
     }
     out.push_str("),\n");
     for row in rows {
         out.push_str("  ");
         for col_idx in 0..cols {
             let cell = row.get(col_idx).map(String::as_str).unwrap_or("");
-            let _ = write!(out, "[{}], ", render_inline_typst(cell));
+            let _ = write!(
+                out,
+                "[{}], ",
+                render_inline_typst_with_media(cell, available_media)
+            );
         }
         out.push('\n');
     }
@@ -154,12 +178,41 @@ fn emit_typst_table(out: &mut String, headers: &[String], rows: &[Vec<String>]) 
 
 /// 渲染单行中的行内公式 (`$...$` / `$$...$$`)、行内代码 (`` `...` ``) 与粗体 (`**...**`)。
 pub fn render_inline_typst(line: &str) -> String {
-    let chars: Vec<char> = line.chars().collect();
+    render_inline_typst_with_media(line, None)
+}
+
+fn render_inline_typst_with_media(line: &str, available_media: Option<&HashSet<String>>) -> String {
+    let char_indices: Vec<(usize, char)> = line.char_indices().collect();
+    let chars: Vec<char> = char_indices.iter().map(|&(_, c)| c).collect();
     let n = chars.len();
     let mut out = String::with_capacity(line.len() + 16);
     let mut i = 0;
 
     while i < n {
+        // 0. 题目本地图片 ![alt](qp-media://<sha256>.<ext>)
+        if chars[i] == '!' {
+            let byte_pos = char_indices[i].0;
+            if let Some((alt, filename, end_byte)) = parse_media_token_at(line, byte_pos) {
+                if available_media.is_some_and(|set| set.contains(filename)) {
+                    let _ = write!(
+                        out,
+                        "\n#align(center)[#image(\"media/{filename}\", width: 72%)]\n"
+                    );
+                } else {
+                    let label = if alt.trim().is_empty() {
+                        "配图"
+                    } else {
+                        alt.trim()
+                    };
+                    let _ = write!(out, "\\[{}\\]", escape_typst_plain(label));
+                }
+                while i < n && char_indices[i].0 < end_byte {
+                    i += 1;
+                }
+                continue;
+            }
+        }
+
         // 1. 行内块级公式 $$...$$
         if i + 1 < n
             && chars[i] == '$'
@@ -207,7 +260,11 @@ pub fn render_inline_typst(line: &str) -> String {
             && let Some(end) = find_double_star(&chars, i + 2)
         {
             let inner: String = chars[i + 2..end].iter().collect();
-            let _ = write!(out, "#strong[{}]", render_inline_typst(&inner));
+            let _ = write!(
+                out,
+                "#strong[{}]",
+                render_inline_typst_with_media(&inner, available_media)
+            );
             i = end + 2;
             continue;
         }
