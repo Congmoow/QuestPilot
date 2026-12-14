@@ -78,7 +78,6 @@ const Practice = () => {
         isCorrect={state.isCorrect}
         hasApiKey={state.hasApiKey}
         aiGradingEnabled={state.aiGradingEnabled}
-        setAiGradingEnabled={state.setAiGradingEnabled}
         aiGradings={state.aiGradings}
         hasPendingAiGrading={state.hasPendingAiGrading}
         triggerAiGrade={state.triggerAiGrade}
@@ -94,6 +93,9 @@ const Practice = () => {
       setPracticeLimit={state.setPracticeLimit}
       practiceType={state.practiceType}
       setPracticeType={state.setPracticeType}
+      hasApiKey={state.hasApiKey}
+      aiGradingEnabled={state.aiGradingEnabled}
+      setAiGradingEnabled={state.setAiGradingEnabled}
       loading={state.loading}
       onSelect={state.setSelectedBankId}
       onStart={(bankId) => {

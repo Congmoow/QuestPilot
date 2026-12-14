@@ -78,7 +78,6 @@ const WrongBook = () => {
         isCorrect={state.isCorrect}
         hasApiKey={state.hasApiKey}
         aiGradingEnabled={state.aiGradingEnabled}
-        setAiGradingEnabled={state.setAiGradingEnabled}
         aiGradings={state.aiGradings}
         hasPendingAiGrading={state.hasPendingAiGrading}
         triggerAiGrade={state.triggerAiGrade}

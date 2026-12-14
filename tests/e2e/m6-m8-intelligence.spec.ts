@@ -495,12 +495,21 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     });
 
     await page.goto('/#/practice');
+
+    // 确认练习配置栏出现 AI 判卷滑动开关（默认开启），并支持切换开关状态
+    const aiToggle = page.getByTestId('ai-grading-toggle');
+    await expect(aiToggle).toBeVisible({ timeout: 8000 });
+    await expect(aiToggle).toHaveAttribute('role', 'switch');
+    await expect(aiToggle).toHaveAttribute('aria-checked', 'true');
+    await aiToggle.click();
+    await expect(aiToggle).toHaveAttribute('aria-checked', 'false');
+    await aiToggle.click();
+    await expect(aiToggle).toHaveAttribute('aria-checked', 'true');
+
     await page.getByRole('button', { name: '开始练习' }).first().click();
 
-    // 确认顶部出现 AI 判卷开关且默认开启
-    await expect(page.getByTestId('ai-grading-toggle')).toContainText('AI 判卷：开', {
-      timeout: 8000,
-    });
+    // 进入答题页后顶部栏保持简洁，不再重复渲染 AI 判卷开关
+    await expect(page.getByTestId('ai-grading-toggle')).toHaveCount(0);
 
     // 第 1 题（填空）：故意多打空格和中文句号 -> 本地容错直接判对，不触发 AI 调用
     await page.getByPlaceholder('请输入第 1 空答案...').fill('  80。 ');

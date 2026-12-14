@@ -5,11 +5,11 @@ import {
   CheckCircle,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Flag,
   Loader2,
   LogOut,
   RefreshCw,
-  Sparkles,
   ThumbsDown,
   ThumbsUp,
   XCircle,
@@ -57,7 +57,6 @@ export type SharedQuizProps = {
   exitLabel?: string;
   hasApiKey?: boolean;
   aiGradingEnabled?: boolean;
-  setAiGradingEnabled?: (enabled: boolean) => void;
   aiGradings?: Record<number, QuestionAiGradeState>;
   hasPendingAiGrading?: boolean;
   triggerAiGrade?: (question: PracticeQuestion) => void;
@@ -88,7 +87,6 @@ const PracticeQuiz = ({
   exitLabel = '退出练习',
   hasApiKey = false,
   aiGradingEnabled = true,
-  setAiGradingEnabled,
   aiGradings,
   hasPendingAiGrading = false,
   triggerAiGrade,
@@ -233,7 +231,6 @@ const PracticeQuiz = ({
   const isShort = currentQuestion.type === 'short';
   const shortUserText = isShort ? String(userAnswers[currentQuestion.id] || '').trim() : '';
   const shortEval = selfEvaluations[currentQuestion.id];
-  const hasSubjectiveQuestions = questions.some((q) => q.type === 'fill' || q.type === 'short');
   const localFillCorrect = isFill
     ? isFillAnswerCorrect(currentQuestion, userAnswers[currentQuestion.id])
     : false;
@@ -308,7 +305,7 @@ const PracticeQuiz = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-gray-100">
-                <Sparkles size={14} />
+                <ClipboardCheck size={14} />
                 AI 语义判卷
               </span>
               <span
@@ -395,28 +392,6 @@ const PracticeQuiz = ({
         answeredCount={answeredCount}
         headerActions={
           <>
-            {hasApiKey && hasSubjectiveQuestions && setAiGradingEnabled && (
-              <button
-                type="button"
-                data-testid="ai-grading-toggle"
-                onClick={() => setAiGradingEnabled(!aiGradingEnabled)}
-                aria-pressed={aiGradingEnabled}
-                title={
-                  aiGradingEnabled
-                    ? '已开启填空/简答题 AI 语义判卷（点击关闭自动判卷）'
-                    : '已关闭自动 AI 判卷，仍可单题手动触发（点击开启）'
-                }
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-control border px-2.5 text-xs font-medium transition-colors',
-                  aiGradingEnabled
-                    ? 'border-gray-900 bg-gray-900 text-white hover:bg-gray-800 dark:border-gray-200 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white'
-                    : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:text-gray-800 dark:border-[#2e2e2e] dark:bg-[#161616] dark:text-gray-400 dark:hover:border-[#404040] dark:hover:text-gray-200',
-                )}
-              >
-                <Sparkles size={13} />
-                <span>AI 判卷：{aiGradingEnabled ? '开' : '关'}</span>
-              </button>
-            )}
             {answeredCount > 0 && currentIndex < questions.length - 1 && (
               <ActionButton
                 variant="secondary"
@@ -463,7 +438,9 @@ const PracticeQuiz = ({
           !submitted ? (
             <ActionButton
               icon={
-                isShort && shortUserText && hasApiKey && aiGradingEnabled ? Sparkles : undefined
+                isShort && shortUserText && hasApiKey && aiGradingEnabled
+                  ? ClipboardCheck
+                  : undefined
               }
               onClick={submitAnswer}
               disabled={!canSubmit}
@@ -681,7 +658,7 @@ const PracticeQuiz = ({
                             <ActionButton
                               size="sm"
                               variant="secondary"
-                              icon={Sparkles}
+                              icon={ClipboardCheck}
                               onClick={() => triggerAiGrade(currentQuestion)}
                             >
                               AI 语义判卷
@@ -754,7 +731,7 @@ const PracticeQuiz = ({
                           <ActionButton
                             size="sm"
                             variant="secondary"
-                            icon={Sparkles}
+                            icon={ClipboardCheck}
                             onClick={() => triggerAiGrade(currentQuestion)}
                           >
                             AI 智能判卷
