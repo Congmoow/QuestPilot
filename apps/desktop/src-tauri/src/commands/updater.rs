@@ -79,6 +79,8 @@ struct GithubRelease {
     #[serde(default)]
     draft: bool,
     #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
     html_url: String,
     #[serde(default)]
     published_at: Option<String>,
@@ -166,6 +168,36 @@ pub fn is_newer_version(current: &str, candidate: &str) -> bool {
             !cand.is_empty() && cand != cur
         }
     }
+}
+
+fn is_prerelease_version(raw: &str) -> bool {
+    parse_semver(raw).is_some_and(|v| !v.pre.is_empty())
+}
+
+fn select_best_release(
+    releases: Vec<GithubRelease>,
+    include_prerelease: bool,
+) -> Option<GithubRelease> {
+    let mut best: Option<(Option<SemVer>, GithubRelease)> = None;
+    for release in releases {
+        if release.draft {
+            continue;
+        }
+        if !include_prerelease && (release.prerelease || is_prerelease_version(&release.tag_name)) {
+            continue;
+        }
+        let parsed = parse_semver(&release.tag_name);
+        let is_better = match (&best, &parsed) {
+            (None, _) => true,
+            (Some((Some(best_ver), _)), Some(cand_ver)) => cand_ver > best_ver,
+            (Some((None, _)), Some(_)) => true,
+            _ => false,
+        };
+        if is_better {
+            best = Some((parsed, release));
+        }
+    }
+    best.map(|(_, release)| release)
 }
 
 fn format_version_tag(raw: &str) -> String {
@@ -355,33 +387,20 @@ pub async fn check_update_with_base(
         .map_err(|e| AppError::config(format!("初始化更新检测客户端失败: {e}")))?;
 
     let base = api_base.trim_end_matches('/');
-    let latest_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases/latest");
-    let latest_resp = client
-        .get(&latest_url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| AppError::config(format!("检查更新失败（网络连接异常）: {e}")))?;
-
-    let release: Option<GithubRelease> = if latest_resp.status().is_success() {
-        Some(
-            latest_resp
-                .json::<GithubRelease>()
-                .await
-                .map_err(|e| AppError::config(format!("解析 GitHub 发布信息失败: {e}")))?,
-        )
-    } else if latest_resp.status().as_u16() == 404 {
-        // 尚无正式 Release（例如仅有 prerelease）时回退查询 releases 列表
-        let list_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases?per_page=10");
+    // 预发布版本客户端（如 2.0.0-beta.1）处于预览通道，直接拉取 releases 列表以发现更新的预发布或正式版；
+    // 正式版客户端（如 2.0.0）仅跟踪 /releases/latest，避免被测试版打扰。
+    let include_prerelease = is_prerelease_version(&current);
+    let release: Option<GithubRelease> = if include_prerelease {
+        let list_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases?per_page=20");
         let list_resp = client
             .get(&list_url)
             .header("Accept", "application/vnd.github+json")
             .send()
             .await
-            .map_err(|e| AppError::config(format!("获取发布列表失败: {e}")))?;
+            .map_err(|e| AppError::config(format!("获取发布列表失败（网络连接异常）: {e}")))?;
         if !list_resp.status().is_success() {
             return Err(AppError::config(format!(
-                "检查更新失败，状态码：{}",
+                "检查更新失败，GitHub API 返回状态码：{}",
                 list_resp.status()
             )));
         }
@@ -389,12 +408,49 @@ pub async fn check_update_with_base(
             .json::<Vec<GithubRelease>>()
             .await
             .map_err(|e| AppError::config(format!("解析发布列表失败: {e}")))?;
-        releases.into_iter().find(|r| !r.draft)
+        select_best_release(releases, true)
     } else {
-        return Err(AppError::config(format!(
-            "检查更新失败，GitHub API 返回状态码：{}",
-            latest_resp.status()
-        )));
+        let latest_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases/latest");
+        let latest_resp = client
+            .get(&latest_url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(|e| AppError::config(format!("检查更新失败（网络连接异常）: {e}")))?;
+
+        if latest_resp.status().is_success() {
+            Some(
+                latest_resp
+                    .json::<GithubRelease>()
+                    .await
+                    .map_err(|e| AppError::config(format!("解析 GitHub 发布信息失败: {e}")))?,
+            )
+        } else if latest_resp.status().as_u16() == 404 {
+            // 尚无正式 Release（例如仅有 prerelease）时回退查询 releases 列表
+            let list_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases?per_page=20");
+            let list_resp = client
+                .get(&list_url)
+                .header("Accept", "application/vnd.github+json")
+                .send()
+                .await
+                .map_err(|e| AppError::config(format!("获取发布列表失败: {e}")))?;
+            if !list_resp.status().is_success() {
+                return Err(AppError::config(format!(
+                    "检查更新失败，状态码：{}",
+                    list_resp.status()
+                )));
+            }
+            let releases = list_resp
+                .json::<Vec<GithubRelease>>()
+                .await
+                .map_err(|e| AppError::config(format!("解析发布列表失败: {e}")))?;
+            select_best_release(releases, true)
+        } else {
+            return Err(AppError::config(format!(
+                "检查更新失败，GitHub API 返回状态码：{}",
+                latest_resp.status()
+            )));
+        }
     };
 
     let Some(release) = release else {
@@ -806,14 +862,9 @@ mod tests {
             sock2.write_all(payload).await.unwrap();
         });
 
-        let check = check_update_with_base(
-            "2.0.0-alpha.1",
-            &format!("http://{addr}"),
-            "windows",
-            "x86_64",
-        )
-        .await
-        .expect("更新检查应成功");
+        let check = check_update_with_base("2.0.0", &format!("http://{addr}"), "windows", "x86_64")
+            .await
+            .expect("更新检查应成功");
         assert!(check.has_update);
         assert_eq!(check.latest_version, "2.0.1");
         assert!(check.can_direct_install);
@@ -839,6 +890,88 @@ mod tests {
         assert_eq!(fs::read(&saved).unwrap(), b"FAKE_EXE_PAYLOAD");
         assert!(stages.iter().any(|s| s == "downloading"));
         assert!(stages.iter().any(|s| s == "launching"));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn prerelease_client_discovers_newer_prerelease_and_stable_graduation() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let releases_json = serde_json::json!([
+                {
+                    "tag_name": "v2.0.0-beta.2",
+                    "name": "v2.0.0-beta.2",
+                    "body": "新增 AI Tool Calling 与后台语义模型下载",
+                    "draft": false,
+                    "prerelease": true,
+                    "html_url": "https://github.com/Congmoow/QuestPilot/releases/tag/v2.0.0-beta.2",
+                    "published_at": "2026-12-14T07:43:00Z",
+                    "assets": [
+                        {
+                            "name": "QuestPilot_2.0.0-beta.2_x64-setup.exe",
+                            "browser_download_url": "https://github.com/Congmoow/QuestPilot/releases/download/v2.0.0-beta.2/QuestPilot_2.0.0-beta.2_x64-setup.exe",
+                            "size": 21923533
+                        }
+                    ]
+                },
+                {
+                    "tag_name": "v2.0.0-beta.1",
+                    "name": "v2.0.0-beta.1",
+                    "body": "beta.1",
+                    "draft": false,
+                    "prerelease": true,
+                    "html_url": "https://github.com/Congmoow/QuestPilot/releases/tag/v2.0.0-beta.1",
+                    "published_at": "2026-12-14T01:43:00Z",
+                    "assets": []
+                },
+                {
+                    "tag_name": "v1.9.1",
+                    "name": "v1.9.1",
+                    "body": "legacy stable",
+                    "draft": false,
+                    "prerelease": false,
+                    "html_url": "https://github.com/Congmoow/QuestPilot/releases/tag/v1.9.1",
+                    "published_at": "2026-12-08T05:58:00Z",
+                    "assets": []
+                }
+            ])
+            .to_string();
+
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(
+                req.contains("/releases?per_page=20"),
+                "预发布客户端应查询 releases 列表，实际请求: {req}"
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                releases_json.len(),
+                releases_json
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+
+        let check = check_update_with_base(
+            "2.0.0-beta.1",
+            &format!("http://{addr}"),
+            "windows",
+            "x86_64",
+        )
+        .await
+        .expect("预发布通道检查更新应成功");
+
+        assert!(check.has_update);
+        assert_eq!(check.current_version, "2.0.0-beta.1");
+        assert_eq!(check.latest_version, "2.0.0-beta.2");
+        assert!(check.can_direct_install);
+        assert_eq!(
+            check.asset_name.as_deref(),
+            Some("QuestPilot_2.0.0-beta.2_x64-setup.exe")
+        );
         server.await.unwrap();
     }
 }
