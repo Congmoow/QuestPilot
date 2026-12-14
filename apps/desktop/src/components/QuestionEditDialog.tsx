@@ -2,6 +2,11 @@ import { useState, useMemo, useRef, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import Dialog from './Dialog';
+import {
+  QuestionMediaInsertButton,
+  QuestionMediaStrip,
+  handleTextareaImagePaste,
+} from './QuestionMediaStrip';
 import { ActionButton, AlertBanner, SelectInput, TextareaInput, TextInput } from './ui';
 import { countFillBlanks } from '../lib/fillBlank';
 import type { CreateQuestionInput, Question, QuestionOption, QuestionType } from '../api';
@@ -65,6 +70,7 @@ const QuestionEditForm = ({
   const [errors, setErrors] = useState<QuestionEditDialogErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const contentRef = useRef<HTMLTextAreaElement>(null);
+  const analysisRef = useRef<HTMLTextAreaElement>(null);
 
   const blankCount = useMemo(() => {
     if (type !== 'fill') return 0;
@@ -289,33 +295,45 @@ const QuestionEditForm = ({
       </div>
 
       <div>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between gap-3">
           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-200">
             题干 <span className="text-danger">*</span>
           </label>
-          {type === 'fill' && (
-            <button
-              type="button"
-              onClick={insertBlank}
-              className="text-xs font-medium text-gray-700 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white"
-            >
-              + 光标处插入空栏
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            <QuestionMediaInsertButton
+              value={content}
+              onChange={setContent}
+              textareaRef={contentRef}
+              disabled={submitting || loading}
+            />
+            {type === 'fill' && (
+              <button
+                type="button"
+                onClick={insertBlank}
+                className="text-xs font-medium text-gray-700 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white"
+              >
+                + 光标处插入空栏
+              </button>
+            )}
+          </div>
         </div>
         <textarea
           ref={contentRef}
           value={content}
           onChange={(e) => setContent(e.target.value)}
+          onPaste={(e) => void handleTextareaImagePaste(e, content, setContent, contentRef)}
           rows={4}
           placeholder={
-            type === 'fill' ? '请输入题干，使用 ___、＿＿、（ ）或 ( ) 表示空栏' : '请输入题干内容'
+            type === 'fill'
+              ? '请输入题干，使用 ___、＿＿、（ ）或 ( ) 表示空栏，支持 Ctrl+V 粘贴截图'
+              : '请输入题干内容，支持 Ctrl+V 粘贴截图'
           }
           className={cn(
             'ui-control w-full resize-y px-4 py-3 text-sm leading-6',
             errors.content && 'border-danger',
           )}
         />
+        <QuestionMediaStrip value={content} onChange={setContent} />
         {errors.content && <p className="mt-1 text-xs text-danger">{errors.content}</p>}
       </div>
 
@@ -451,15 +469,27 @@ const QuestionEditForm = ({
       )}
 
       <div>
-        <label className="mb-2 block text-sm font-semibold text-gray-700 dark:text-gray-200">
-          解析（可选）
-        </label>
-        <TextareaInput
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <label className="block text-sm font-semibold text-gray-700 dark:text-gray-200">
+            解析（可选）
+          </label>
+          <QuestionMediaInsertButton
+            value={analysis}
+            onChange={setAnalysis}
+            textareaRef={analysisRef}
+            disabled={submitting || loading}
+          />
+        </div>
+        <textarea
+          ref={analysisRef}
           value={analysis}
           onChange={(e) => setAnalysis(e.target.value)}
+          onPaste={(e) => void handleTextareaImagePaste(e, analysis, setAnalysis, analysisRef)}
           rows={3}
-          placeholder="请输入题目解析"
+          placeholder="请输入题目解析（支持 Ctrl+V 粘贴截图）"
+          className="ui-control w-full resize-y px-4 py-3 text-sm leading-6"
         />
+        <QuestionMediaStrip value={analysis} onChange={setAnalysis} />
       </div>
 
       <div className="flex justify-end gap-3 border-t border-gray-100 pt-4 dark:border-gray-700">

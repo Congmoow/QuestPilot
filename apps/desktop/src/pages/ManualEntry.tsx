@@ -5,6 +5,11 @@ import { useNavigate } from '@tanstack/react-router';
 import { cn } from '../lib/utils';
 import ConfirmDialog from '../components/ConfirmDialog';
 import {
+  QuestionMediaInsertButton,
+  QuestionMediaStrip,
+  handleTextareaImagePaste,
+} from '../components/QuestionMediaStrip';
+import {
   ActionButton,
   AlertBanner,
   Field,
@@ -23,6 +28,7 @@ import { questionTypes, useManualEntryForm } from '../features/questions/hooks/u
 const ManualEntry = () => {
   const navigate = useNavigate();
   const contentInputRef = useRef<HTMLTextAreaElement>(null);
+  const analysisInputRef = useRef<HTMLTextAreaElement>(null);
 
   const {
     banks,
@@ -172,18 +178,38 @@ const ManualEntry = () => {
               hint={
                 activeTab === 'fill'
                   ? blankCount > 0
-                    ? `已识别 ${blankCount} 个空栏`
-                    : '可使用 ___、＿＿、（ ）或点击上方「光标处插入空栏」标记空位'
-                  : undefined
+                    ? `已识别 ${blankCount} 个空栏（支持 Ctrl+V 粘贴截图）`
+                    : '可使用 ___、＿＿、（ ）或点击上方「光标处插入空栏」标记空位，支持 Ctrl+V 粘贴截图'
+                  : '支持直接 Ctrl+V 粘贴截图或点击右侧「插入图片」'
               }
             >
+              <div className="mb-1.5 flex justify-end">
+                <QuestionMediaInsertButton
+                  value={formData.content}
+                  onChange={(next) => setFormData((prev) => ({ ...prev, content: next }))}
+                  textareaRef={contentInputRef}
+                  disabled={submitting}
+                />
+              </div>
               <textarea
                 ref={contentInputRef}
                 rows={5}
                 value={formData.content}
                 onChange={(e) => setFormData((prev) => ({ ...prev, content: e.target.value }))}
+                onPaste={(e) =>
+                  void handleTextareaImagePaste(
+                    e,
+                    formData.content,
+                    (next) => setFormData((prev) => ({ ...prev, content: next })),
+                    contentInputRef,
+                  )
+                }
                 className="ui-control min-h-[140px] w-full resize-y px-4 py-3 text-sm leading-6 placeholder:text-gray-400"
-                placeholder="在此输入题干内容..."
+                placeholder="在此输入题干内容（支持 Ctrl+V 粘贴截图）..."
+              />
+              <QuestionMediaStrip
+                value={formData.content}
+                onChange={(next) => setFormData((prev) => ({ ...prev, content: next }))}
               />
             </Field>
 
@@ -260,13 +286,34 @@ const ManualEntry = () => {
               </Field>
             )}
 
-            <Field label="解析说明" hint="可补充解题思路、易错点或知识点说明">
-              <TextareaInput
+            <Field label="解析说明" hint="可补充解题思路、易错点或知识点说明，支持插入图片">
+              <div className="mb-1.5 flex justify-end">
+                <QuestionMediaInsertButton
+                  value={formData.analysis}
+                  onChange={(next) => setFormData((prev) => ({ ...prev, analysis: next }))}
+                  textareaRef={analysisInputRef}
+                  disabled={submitting}
+                />
+              </div>
+              <textarea
+                ref={analysisInputRef}
                 rows={4}
                 value={formData.analysis}
                 onChange={(e) => setFormData((prev) => ({ ...prev, analysis: e.target.value }))}
-                className="min-h-[110px]"
-                placeholder="输入答案解析..."
+                onPaste={(e) =>
+                  void handleTextareaImagePaste(
+                    e,
+                    formData.analysis,
+                    (next) => setFormData((prev) => ({ ...prev, analysis: next })),
+                    analysisInputRef,
+                  )
+                }
+                className="ui-control min-h-[110px] w-full resize-y px-4 py-3 text-sm leading-6"
+                placeholder="输入答案解析（支持 Ctrl+V 粘贴截图）..."
+              />
+              <QuestionMediaStrip
+                value={formData.analysis}
+                onChange={(next) => setFormData((prev) => ({ ...prev, analysis: next }))}
               />
             </Field>
           </div>
