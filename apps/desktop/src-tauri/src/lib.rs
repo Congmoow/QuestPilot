@@ -13,8 +13,8 @@ use commands::{
     },
     ai_proxy::{ai_get_runtime_target, ai_prepare_chat_context, ai_proxy_abort, ai_proxy_stream},
     ai_tools::{
-        ai_tool_get_questions_by_ids, ai_tool_get_wrong_book_and_weakness,
-        ai_tool_list_bank_questions, ai_tool_search_questions,
+        ai_tool_get_bank_outline, ai_tool_get_questions_by_ids,
+        ai_tool_get_wrong_book_and_weakness, ai_tool_list_bank_questions, ai_tool_search_questions,
     },
     csv::{csv_download_template, csv_export, csv_import, csv_parse_file, csv_select_file},
     database_path,
@@ -133,6 +133,7 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             ai_tool_get_questions_by_ids,
             ai_tool_search_questions,
             ai_tool_list_bank_questions,
+            ai_tool_get_bank_outline,
             ai_tool_get_wrong_book_and_weakness,
             settings_get_wrong_book_threshold,
             settings_set_wrong_book_threshold,

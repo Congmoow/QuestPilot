@@ -13,8 +13,20 @@ import {
 import { createProxyLanguageModel } from './providerFactory';
 import type { ProxyFetchTransport } from './proxyFetch';
 
-const MAX_CHAT_FILE_CHARS = 32_000;
-const MAX_TOOL_STEPS = 5;
+const MAX_CHAT_FILE_CHARS = 120_000;
+const MAX_TOOL_STEPS = 12;
+const MAX_OUTPUT_TOKENS = 8192;
+const MAX_SYNTHESIS_CONTEXT_CHARS = 180_000;
+const FINAL_SYNTHESIS_INSTRUCTION =
+  '【最终整理指令】本轮本地题库查询步数已达上限，当前已关闭工具调用。请立即基于对话中已查得的全部题库数据直接整理并输出完整、清晰的最终回答（切勿再输出「继续往下翻」等过程性过渡语；若大题库尚未全量读完，请如实注明当前覆盖的题数与范围）。';
+const LENGTH_TRUNCATION_NOTICE =
+  '\n\n---\n> 提示：本次回答已达到单次最大输出长度上限，可回复「继续」让 AI 接着补充剩余内容。';
+
+interface CollectedToolOutput {
+  label: string;
+  toolName: string;
+  output: unknown;
+}
 
 export type { AiChatToolTrace };
 
@@ -23,6 +35,8 @@ export interface StreamAiChatOptions {
   promptId?: number | null;
   contextOptions?: AiChatContextOptions | null;
   enableTools?: boolean;
+  /** 最大工具编排步数（默认 12 步，最后 1 步固定保留为无工具最终整理步）。 */
+  maxToolSteps?: number;
   abortSignal?: AbortSignal;
   transport?: ProxyFetchTransport;
   onTextDelta?: (delta: string, accumulated: string) => void;
@@ -158,9 +172,45 @@ function enrichStreamError(error: unknown, hasImages: boolean): Error {
   return error instanceof Error ? error : new Error(raw);
 }
 
+function buildFallbackSynthesisMessage(outputs: CollectedToolOutput[]): string {
+  const perItemBudget = Math.max(
+    1_500,
+    Math.floor(MAX_SYNTHESIS_CONTEXT_CHARS / Math.max(outputs.length, 1)),
+  );
+  const blocks: string[] = [];
+  let usedChars = 0;
+
+  for (let i = 0; i < outputs.length; i += 1) {
+    const item = outputs[i];
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(item.output);
+    } catch {
+      serialized = String(item.output);
+    }
+    const remaining = MAX_SYNTHESIS_CONTEXT_CHARS - usedChars;
+    if (remaining <= 200) {
+      blocks.push(`（其余 ${outputs.length - i} 次查询结果因长度预算已省略）`);
+      break;
+    }
+    const limit = Math.min(perItemBudget, remaining);
+    const snippet =
+      serialized.length > limit ? `${serialized.slice(0, limit)}…（已截断）` : serialized;
+    blocks.push(`### 查询 ${i + 1}：${item.label}（${item.toolName}）\n${snippet}`);
+    usedChars += snippet.length;
+  }
+
+  return [
+    '以下是你在本轮中已通过本地题库工具实际查询到的真实数据，目前工具查询阶段已结束，请不要再调用工具。',
+    '请直接基于这些真实数据，为用户整理并输出完整、清晰、结构化的最终回答（若大题库仅获取了部分页，请如实注明已覆盖范围与题数，严禁编造未查到的题号或内容）：',
+    '',
+    ...blocks,
+  ].join('\n');
+}
+
 /**
  * 通过 Rust 密钥安全流式代理 + Vercel AI SDK `streamText` 执行流式 AI 对话。
- * 默认挂载 4 个本地只读题库工具（`stopWhen: stepCountIs(5)`）；
+ * 默认挂载 5 个本地只读题库工具（按 >= 256K 模型上下文基线配置预算，默认最多 12 步，最后 1 步自动锁定为无工具最终整理步，并具备兜底合成通道）；
  * 若遇不支持 Tool Calling 的旧接口或中转站，自动降级为混合预检索纯文本流式模式。
  */
 export async function streamAiChat(options: StreamAiChatOptions): Promise<StreamAiChatResult> {
@@ -169,12 +219,15 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
     promptId,
     contextOptions,
     enableTools = true,
+    maxToolSteps = MAX_TOOL_STEPS,
     abortSignal,
     transport,
     onTextDelta,
     onReasoningDelta,
     onToolTracesChange,
   } = options;
+
+  const effectiveMaxToolSteps = Math.max(2, Math.floor(maxToolSteps));
 
   const baseContextEnabled = contextOptions?.enabled ?? true;
   const toolsRequested = enableTools && baseContextEnabled;
@@ -211,7 +264,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
         apiUrl: prepared.apiUrl,
         modelId: prepared.modelId,
       },
-      { timeoutSecs: hasImages ? 180 : 120, transport },
+      { timeoutSecs: hasImages ? 240 : 180, transport },
     ),
   ]);
 
@@ -220,17 +273,45 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
   const runStream = async (
     systemPrompt: string,
     withTools: boolean,
+    overrideMessages?: ModelMessage[],
+    initialState?: {
+      content: string;
+      reasoning: string;
+      traces: AiChatToolTrace[];
+    },
   ): Promise<{
     content: string;
     reasoning: string;
     aborted: boolean;
     toolTraces: AiChatToolTrace[];
+    collectedToolOutputs: CollectedToolOutput[];
+    lastStepFinishReason: string | null;
+    lastStepHadText: boolean;
     streamError: unknown;
   }> => {
-    let content = '';
-    let reasoning = '';
+    let content = initialState?.content ?? '';
+    let reasoning = initialState?.reasoning ?? '';
     let streamError: unknown = null;
-    const traces: AiChatToolTrace[] = [];
+    let currentStepText = '';
+    let lastStepFinishReason: string | null = null;
+    let lastStepHadText = false;
+    let needParagraphBreak = content.trim().length > 0;
+    const traces: AiChatToolTrace[] = initialState ? [...initialState.traces] : [];
+    const collectedToolOutputs: CollectedToolOutput[] = [];
+
+    const emitText = (chunk: string) => {
+      if (!chunk) return;
+      if (needParagraphBreak) {
+        if (content.length > 0 && !content.endsWith('\n') && !chunk.startsWith('\n')) {
+          content += '\n\n';
+          onTextDelta?.('\n\n', content);
+        }
+        needParagraphBreak = false;
+      }
+      content += chunk;
+      currentStepText += chunk;
+      onTextDelta?.(chunk, content);
+    };
 
     const upsertTrace = (next: AiChatToolTrace) => {
       const idx = traces.findIndex((t) => t.toolCallId === next.toolCallId);
@@ -242,16 +323,27 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
       onToolTracesChange?.([...traces]);
     };
 
+    const targetMessages = overrideMessages ?? modelMessages;
+
     try {
       const result = withTools
         ? streamText({
             model,
             system: systemPrompt,
-            messages: modelMessages,
+            messages: targetMessages,
             tools: createAiStudyTools(),
-            stopWhen: stepCountIs(MAX_TOOL_STEPS),
+            stopWhen: stepCountIs(effectiveMaxToolSteps),
+            prepareStep: ({ stepNumber }) => {
+              if (stepNumber >= effectiveMaxToolSteps - 1) {
+                return {
+                  toolChoice: 'none',
+                  instructions: `${systemPrompt}\n\n${FINAL_SYNTHESIS_INSTRUCTION}`,
+                };
+              }
+              return undefined;
+            },
             temperature: 0.7,
-            maxOutputTokens: 4096,
+            maxOutputTokens: MAX_OUTPUT_TOKENS,
             abortSignal,
             onError: ({ error }) => {
               streamError = error;
@@ -260,9 +352,9 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
         : streamText({
             model,
             system: systemPrompt,
-            messages: modelMessages,
+            messages: targetMessages,
             temperature: 0.7,
-            maxOutputTokens: 4096,
+            maxOutputTokens: MAX_OUTPUT_TOKENS,
             abortSignal,
             onError: ({ error }) => {
               streamError = error;
@@ -271,11 +363,24 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
 
       for await (const part of result.fullStream) {
         if (abortSignal?.aborted) {
-          return { content, reasoning, aborted: true, toolTraces: traces, streamError };
+          return {
+            content,
+            reasoning,
+            aborted: true,
+            toolTraces: traces,
+            collectedToolOutputs,
+            lastStepFinishReason,
+            lastStepHadText,
+            streamError,
+          };
         }
-        if (part.type === 'text-delta' && part.text) {
-          content += part.text;
-          onTextDelta?.(part.text, content);
+        if (part.type === 'start-step') {
+          if (content.trim().length > 0) {
+            needParagraphBreak = true;
+          }
+          currentStepText = '';
+        } else if (part.type === 'text-delta' && part.text) {
+          emitText(part.text);
         } else if (part.type === 'reasoning-delta' && part.text) {
           reasoning += part.text;
           onReasoningDelta?.(part.text, reasoning);
@@ -288,12 +393,18 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
           });
         } else if (part.type === 'tool-result') {
           const existing = traces.find((t) => t.toolCallId === part.toolCallId);
+          const label = existing?.label ?? describeToolCall(part.toolName, part.input);
           upsertTrace({
             toolCallId: part.toolCallId,
             toolName: part.toolName,
-            label: existing?.label ?? describeToolCall(part.toolName, part.input),
+            label,
             status: 'done',
             resultSummary: summarizeToolResult(part.toolName, part.output),
+          });
+          collectedToolOutputs.push({
+            label,
+            toolName: part.toolName,
+            output: part.output,
           });
         } else if (part.type === 'tool-error') {
           const existing = traces.find((t) => t.toolCallId === part.toolCallId);
@@ -304,13 +415,29 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
             status: 'error',
             resultSummary: '检索异常',
           });
+        } else if (part.type === 'finish-step') {
+          lastStepFinishReason = part.finishReason;
+          lastStepHadText = currentStepText.trim().length > 0;
+        } else if (part.type === 'finish') {
+          if (!lastStepFinishReason) {
+            lastStepFinishReason = part.finishReason;
+          }
         } else if (part.type === 'error') {
           streamError = part.error;
         }
       }
     } catch (err) {
       if (abortSignal?.aborted || isAbortError(err)) {
-        return { content, reasoning, aborted: true, toolTraces: traces, streamError: null };
+        return {
+          content,
+          reasoning,
+          aborted: true,
+          toolTraces: traces,
+          collectedToolOutputs,
+          lastStepFinishReason,
+          lastStepHadText,
+          streamError: null,
+        };
       }
       streamError = err;
     }
@@ -320,6 +447,9 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
       reasoning,
       aborted: Boolean(abortSignal?.aborted),
       toolTraces: traces,
+      collectedToolOutputs,
+      lastStepFinishReason,
+      lastStepHadText,
       streamError,
     };
   };
@@ -347,6 +477,46 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
     outcome = await runStream(activePrepared.systemPrompt, false);
   }
 
+  // 兜底合成通道：若工具循环因中转站忽略/拒绝 `tool_choice: 'none'`、达到步数上限仍停在 `tool-calls`
+  // 或最后一步未产出正文，自动将已取回的本地题库数据转为无工具最终整理请求，避免半途截断或空回复
+  if (
+    toolsRequested &&
+    !outcome.aborted &&
+    outcome.collectedToolOutputs.length > 0 &&
+    (outcome.lastStepFinishReason === 'tool-calls' ||
+      !outcome.lastStepHadText ||
+      !outcome.content.trim())
+  ) {
+    const synthesisMessages: ModelMessage[] = [
+      ...modelMessages,
+      {
+        role: 'user',
+        content: buildFallbackSynthesisMessage(outcome.collectedToolOutputs),
+      },
+    ];
+    const synthesisOutcome = await runStream(
+      activePrepared.systemPrompt,
+      false,
+      synthesisMessages,
+      {
+        content: outcome.content,
+        reasoning: outcome.reasoning,
+        traces: outcome.toolTraces,
+      },
+    );
+    if (synthesisOutcome.aborted || synthesisOutcome.lastStepHadText) {
+      outcome = {
+        ...synthesisOutcome,
+        collectedToolOutputs: outcome.collectedToolOutputs,
+      };
+    } else if (synthesisOutcome.streamError && !outcome.streamError) {
+      outcome = {
+        ...outcome,
+        streamError: synthesisOutcome.streamError,
+      };
+    }
+  }
+
   if (outcome.aborted) {
     return {
       content: outcome.content,
@@ -365,6 +535,9 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
   if (!finalContent.trim()) {
     finalContent = '抱歉，模型本次未返回有效文本内容，请稍后重试。';
     onTextDelta?.(finalContent, finalContent);
+  } else if (outcome.lastStepFinishReason === 'length') {
+    finalContent += LENGTH_TRUNCATION_NOTICE;
+    onTextDelta?.(LENGTH_TRUNCATION_NOTICE, finalContent);
   }
 
   return {

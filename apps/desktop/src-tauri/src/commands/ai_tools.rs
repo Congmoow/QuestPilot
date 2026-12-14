@@ -1,24 +1,28 @@
 //! AI 问答只读本地题库与学情查询工具命令（供前端 Vercel AI SDK `streamText` Tool Calling 调用）。
 //!
-//! 安全与性能边界：
+//! 安全与性能边界（按现代模型 >= 256K 上下文窗口基线设计）：
 //! - 100% 只读，不提供任何写/删/改题库权限；
-//! - 严格限制单次返回题数（最多 20 题）与单题文本长度，防止超长上下文撑爆模型窗口；
+//! - 完整原题工具单次最多 100 题（检索/错题诊断最多 50 题），高密度大纲工具单页最多 300 题（精简题干 <= 160 字），兼顾大题库一步全览与响应延迟；
 //! - 所有结构由 `tauri-specta` 自动导出为强类型 TypeScript 契约。
 
 use std::collections::HashMap;
 
-use qp_domain::{AppError, Question};
+use qp_domain::{AppError, ErrorCode, Question};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
 use crate::state::AppState;
 
-const MAX_TOOL_IDS: usize = 20;
-const MAX_TOOL_PAGE_SIZE: u32 = 20;
-const MAX_TOOL_STEM_CHARS: usize = 800;
-const MAX_TOOL_ANALYSIS_CHARS: usize = 600;
-const MAX_TOOL_OPTION_CHARS: usize = 160;
+const MAX_TOOL_IDS: usize = 100;
+const MAX_TOOL_PAGE_SIZE: u32 = 100;
+const MAX_TOOL_SEARCH_LIMIT: u32 = 50;
+const MAX_OUTLINE_PAGE_SIZE: u32 = 300;
+const MAX_OUTLINE_STEM_CHARS: usize = 160;
+const MAX_TOOL_STEM_CHARS: usize = 2000;
+const MAX_TOOL_ANALYSIS_CHARS: usize = 1500;
+const MAX_TOOL_OPTION_CHARS: usize = 400;
+const MAX_TOOL_ANSWER_CHARS: usize = 800;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +63,29 @@ pub struct AiToolQuestionPage {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct AiToolQuestionOutlineItem {
+    pub id: i64,
+    #[serde(rename = "type")]
+    pub question_type: String,
+    pub stem: String,
+    pub has_analysis: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiToolBankOutlinePage {
+    pub bank_id: i64,
+    pub bank_name: String,
+    pub page: u32,
+    pub page_size: u32,
+    pub total: i64,
+    pub total_pages: u32,
+    pub has_more: bool,
+    pub items: Vec<AiToolQuestionOutlineItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct AiToolWrongItem {
     pub question: AiToolQuestionItem,
     pub wrong_count: i64,
@@ -92,6 +119,11 @@ fn truncate_chars(input: &str, max_chars: usize) -> String {
     }
     let prefix: String = trimmed.chars().take(max_chars).collect();
     format!("{prefix}…")
+}
+
+fn compact_chars(input: &str, max_chars: usize) -> String {
+    let collapsed = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate_chars(&collapsed, max_chars)
 }
 
 fn format_options(options: Option<&Value>) -> Vec<String> {
@@ -137,14 +169,14 @@ fn to_tool_item(
         question_type: question.r#type,
         content: truncate_chars(&question.content, MAX_TOOL_STEM_CHARS),
         options: format_options(question.options.as_ref()),
-        answer: truncate_chars(&question.answer, 240),
+        answer: truncate_chars(&question.answer, MAX_TOOL_ANSWER_CHARS),
         analysis,
         has_analysis,
         similarity,
     }
 }
 
-/// 按题目 ID 列表精确读取本地题库原题（最多 20 题）。
+/// 按题目 ID 列表精确读取本地题库原题（最多 100 题）。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
@@ -181,7 +213,7 @@ pub async fn ai_tool_search_questions(
     limit: Option<u32>,
 ) -> Result<AiToolSearchResult, AppError> {
     let services = state.services().await;
-    let safe_limit = limit.unwrap_or(10).clamp(1, MAX_TOOL_PAGE_SIZE);
+    let safe_limit = limit.unwrap_or(20).clamp(1, MAX_TOOL_SEARCH_LIMIT);
     let clean_bank_id = bank_id.filter(|v| *v > 0);
     let banks = services.list_banks().await?;
     let bank_map: HashMap<i64, String> = banks.into_iter().map(|b| (b.id, b.name)).collect();
@@ -214,7 +246,7 @@ pub async fn ai_tool_list_bank_questions(
 ) -> Result<AiToolQuestionPage, AppError> {
     let services = state.services().await;
     let safe_page = page.unwrap_or(1).max(1);
-    let safe_size = page_size.unwrap_or(15).clamp(1, MAX_TOOL_PAGE_SIZE);
+    let safe_size = page_size.unwrap_or(50).clamp(1, MAX_TOOL_PAGE_SIZE);
     let offset = (safe_page - 1).saturating_mul(safe_size);
     let clean_bank_id = bank_id.filter(|v| *v > 0);
 
@@ -244,6 +276,90 @@ pub async fn ai_tool_list_bank_questions(
     })
 }
 
+/// 按题库高密度分页总览精简题干大纲（每页最多 300 题，不含选项与解析全文）。
+/// 专为大题库（数十至上千题）的知识点划分、章节聚类、高频考点盘点与整体统计设计，
+/// 300 题以内单次即可全量拉取，避免反复翻页浪费步数。
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn ai_tool_get_bank_outline(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    only_without_analysis: Option<bool>,
+    question_type: Option<String>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> Result<AiToolBankOutlinePage, AppError> {
+    if bank_id <= 0 {
+        return Err(AppError::new(
+            ErrorCode::ValidationFailed,
+            "Validation",
+            "bankId 必须为正整数",
+        ));
+    }
+
+    let services = state.services().await;
+    let safe_page = page.unwrap_or(1).max(1);
+    let safe_size = page_size
+        .unwrap_or(MAX_OUTLINE_PAGE_SIZE)
+        .clamp(1, MAX_OUTLINE_PAGE_SIZE);
+    let offset = (safe_page - 1).saturating_mul(safe_size);
+
+    let banks = services.list_banks().await?;
+    let bank_name = banks
+        .into_iter()
+        .find(|b| b.id == bank_id)
+        .map(|b| b.name)
+        .unwrap_or_else(|| format!("题库#{bank_id}"));
+
+    let (questions, total) = services
+        .list_questions_filtered(
+            Some(bank_id),
+            only_without_analysis.unwrap_or(false),
+            question_type,
+            offset,
+            safe_size,
+        )
+        .await?;
+
+    let items: Vec<AiToolQuestionOutlineItem> = questions
+        .into_iter()
+        .map(|q| {
+            let has_analysis = q
+                .analysis
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            AiToolQuestionOutlineItem {
+                id: q.id,
+                question_type: q.r#type,
+                stem: compact_chars(&q.content, MAX_OUTLINE_STEM_CHARS),
+                has_analysis,
+            }
+        })
+        .collect();
+
+    let total_pages = if total <= 0 {
+        0
+    } else {
+        (total as u64)
+            .div_ceil(u64::from(safe_size))
+            .min(u64::from(u32::MAX)) as u32
+    };
+    let has_more = i64::from(offset) + (items.len() as i64) < total;
+
+    Ok(AiToolBankOutlinePage {
+        bank_id,
+        bank_name,
+        page: safe_page,
+        page_size: safe_size,
+        total,
+        total_pages,
+        has_more,
+        items,
+    })
+}
+
 /// 查询错题本、FSRS 到期待复习数量与 BKT 薄弱知识点。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -254,7 +370,7 @@ pub async fn ai_tool_get_wrong_book_and_weakness(
     limit: Option<u32>,
 ) -> Result<AiToolStudyDiagnosis, AppError> {
     let services = state.services().await;
-    let safe_limit = limit.unwrap_or(10).clamp(1, MAX_TOOL_PAGE_SIZE);
+    let safe_limit = limit.unwrap_or(20).clamp(1, MAX_TOOL_SEARCH_LIMIT);
     let clean_bank_id = bank_id.filter(|v| *v > 0);
 
     let banks = services.list_banks().await?;

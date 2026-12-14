@@ -6,15 +6,15 @@ use serde_json::Value;
 
 use crate::services::AppServices;
 
-const MAX_BANKS_IN_CONTEXT: usize = 12;
-const MAX_RECENT_PRACTICE_SESSIONS: usize = 6;
-const MAX_KNOWLEDGE_MASTERY_ITEMS: usize = 10;
-const MAX_DUE_REVIEW_ITEMS: usize = 5;
-const MAX_WRONG_BOOK_SAMPLES: usize = 6;
-const MAX_MATCHED_QUESTIONS: usize = 6;
-const MAX_STEM_CHARS: usize = 220;
-const MAX_ANALYSIS_CHARS: usize = 160;
-const MAX_OPTION_CHARS: usize = 70;
+const MAX_BANKS_IN_CONTEXT: usize = 30;
+const MAX_RECENT_PRACTICE_SESSIONS: usize = 12;
+const MAX_KNOWLEDGE_MASTERY_ITEMS: usize = 25;
+const MAX_DUE_REVIEW_ITEMS: usize = 15;
+const MAX_WRONG_BOOK_SAMPLES: usize = 15;
+const MAX_MATCHED_QUESTIONS: usize = 15;
+const MAX_STEM_CHARS: usize = 400;
+const MAX_ANALYSIS_CHARS: usize = 320;
+const MAX_OPTION_CHARS: usize = 120;
 
 fn default_true() -> bool {
     true
@@ -444,10 +444,11 @@ impl AppServices {
         if tools_active {
             lines.push(
                 "使用要求（工具调用模式）：\n\
-                1. 你已配备 4 个本地只读题库工具：`get_question_by_id`（按题号精确查题）、`search_questions`（题干/选项/答案/解析混合检索）、`list_bank_questions`（按题库分页浏览，可设 `onlyWithoutAnalysis: true` 专门筛查无解析题目）、`get_wrong_book_and_weakness`（查错题本与薄弱点）。\n\
-                2. 当用户询问具体题号（如 `#388`）、查找特定知识点原题（如「双边滤波」）、梳理某个题库的全部题目（如先查 `[题库#ID]` 再调 `list_bank_questions`）、或审计哪些题缺少/解析质量不佳时，请**主动调用对应工具获取真实原题后再作答**，切勿直接说「我看不到完整题库」。\n\
-                3. 严禁编造工具未返回的题目编号或题干；多轮对话中，早期轮次你已查到并引用过的题目属于真实历史记录，若后续需要复核某道题，请直接调用 `get_question_by_id` 查证，切勿因为当前系统概况未展示该题就误以为自己之前编造了它。\n\
-                4. 若用户只是普通问候或纯通用概念问答，直接回答即可，不必强行调用工具或生硬复述统计表。"
+                1. 你已配备 5 个本地只读题库工具：`get_bank_outline`（按题库高密度总览精简题干大纲，每页最多 300 题，大题库知识点划分/章节聚类/考点盘点首选，300 题以内一次全量取完）、`list_bank_questions`（分页查看完整原题、选项、答案与解析，每页最多 100 题，可设 `onlyWithoutAnalysis: true` 筛查无解析题目）、`get_question_by_id`（按题号批量精确查题，单次最多 100 题）、`search_questions`（题干/选项/答案/解析混合检索，最多 50 题）、`get_wrong_book_and_weakness`（查错题本与薄弱点，最多 50 条）。\n\
+                2. 对大题库做知识点划分、章节梳理、高频考点归纳或全库盘点时，**优先调用 `get_bank_outline`（默认 `pageSize: 300` 即可一次覆盖 300 题，超过 300 题可同一步并行拉取后续页）**；需要逐题审阅完整选项/解析或批量补写解析时调用 `list_bank_questions`（可设 `pageSize: 50~100`）或 `get_question_by_id`。\n\
+                3. 当用户询问具体题号（如 `#388`）、查找特定知识点原题（如「双边滤波」）或梳理题库内容时，请**主动调用对应工具获取真实原题后再作答**，切勿直接说「我看不到完整题库」。调用工具期间不必输出「我先翻几页」「继续往下翻」等过程性过渡语，待取数完成后一次性输出完整、结构化的回答。\n\
+                4. 严禁编造工具未返回的题目编号或题干；多轮对话中，早期轮次你已查到并引用过的题目属于真实历史记录，若后续需要复核某道题，请直接调用 `get_question_by_id` 查证，切勿因为当前系统概况未展示该题就误以为自己之前编造了它。\n\
+                5. 若用户只是普通问候或纯通用概念问答，直接回答即可，不必强行调用工具或生硬复述统计表。"
                     .to_string(),
             );
         } else {

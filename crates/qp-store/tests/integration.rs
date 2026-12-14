@@ -1438,6 +1438,7 @@ async fn ai_hybrid_retrieval_fixes_id_lookup_option_indexing_generic_bank_hijack
     assert_eq!(tool_ctx.summary.matched_question_count, 0);
     assert!(tool_ctx.prompt_block.contains("有解析 1 / 无解析 2"));
     assert!(tool_ctx.prompt_block.contains("get_question_by_id"));
+    assert!(tool_ctx.prompt_block.contains("get_bank_outline"));
     assert!(tool_ctx.prompt_block.contains("QuestPilot 桌面端能力边界"));
     assert!(
         !tool_ctx

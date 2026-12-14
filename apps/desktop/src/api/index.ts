@@ -31,6 +31,7 @@ import type {
   AiProxyStreamEvent,
   AiProxyStreamRequest,
   AiRuntimeTarget,
+  AiToolBankOutlinePage,
   AiToolQuestionItem,
   AiToolQuestionPage,
   AiToolSearchResult,
@@ -585,6 +586,22 @@ export const listAiToolBankQuestions = async (params?: {
   );
 };
 
+export const getAiToolBankOutline = async (params: {
+  bankId: number;
+  onlyWithoutAnalysis?: boolean | null;
+  questionType?: string | null;
+  page?: number | null;
+  pageSize?: number | null;
+}): Promise<AiToolBankOutlinePage> => {
+  return await commands.aiToolGetBankOutline(
+    params.bankId,
+    params.onlyWithoutAnalysis ?? null,
+    params.questionType ?? null,
+    params.page ?? null,
+    params.pageSize ?? null,
+  );
+};
+
 export const getAiToolWrongBookAndWeakness = async (
   bankId?: number | null,
   limit?: number | null,
@@ -983,6 +1000,7 @@ export default {
     getQuestionsByIds: getAiToolQuestionsByIds,
     searchQuestions: searchAiToolQuestions,
     listBankQuestions: listAiToolBankQuestions,
+    getBankOutline: getAiToolBankOutline,
     getWrongBookAndWeakness: getAiToolWrongBookAndWeakness,
   },
   prompt: {

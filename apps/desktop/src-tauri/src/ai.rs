@@ -9,7 +9,7 @@ const MAX_OUTPUT_TOKENS: u64 = 8192;
 const JSON_ERROR_PREVIEW_LENGTH: usize = 500;
 const DEFAULT_MAX_CHARS_PER_CHUNK: usize = 3000;
 const MAX_IMAGES_PER_OCR_CHUNK: usize = 3;
-const MAX_CHAT_FILE_CHARS: usize = 32_000;
+const MAX_CHAT_FILE_CHARS: usize = 120_000;
 const OCR_TIMEOUT_SECS: u64 = 120;
 
 #[derive(Debug, Clone)]
@@ -147,7 +147,7 @@ pub fn build_chat_request_with_context(
         "model": model_name,
         "messages": final_messages,
         "temperature": 0.7,
-        "max_tokens": 4096,
+        "max_tokens": MAX_OUTPUT_TOKENS,
     });
 
     build_provider_request(config, body, false)

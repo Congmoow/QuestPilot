@@ -60,12 +60,18 @@ export const commands = {
 	aiProxyStream: (request: AiProxyStreamRequest, onEvent: Channel<AiProxyStreamEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("ai_proxy_stream", { request, onEvent }, options),
 	/**  取消指定 `request_id` 对应的流式代理连接。 */
 	aiProxyAbort: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ai_proxy_abort", { requestId }, options),
-	/**  按题目 ID 列表精确读取本地题库原题（最多 20 题）。 */
+	/**  按题目 ID 列表精确读取本地题库原题（最多 100 题）。 */
 	aiToolGetQuestionsByIds: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<AiToolQuestionItem[]>("ai_tool_get_questions_by_ids", { ids }, options),
 	/**  混合检索题库原题（显式题号 + 题干/选项/答案/解析关键词 + 本地语义向量）。 */
 	aiToolSearchQuestions: (query: string, bankId: number | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolSearchResult>("ai_tool_search_questions", { query, bankId, limit }, options),
 	/**  按题库、解析缺失状态与题型分页浏览真实原题（支持全量审查小规模题库或筛查无解析题）。 */
 	aiToolListBankQuestions: (bankId: number | null, onlyWithoutAnalysis: boolean | null, questionType: string | null, page: number | null, pageSize: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolQuestionPage>("ai_tool_list_bank_questions", { bankId, onlyWithoutAnalysis, questionType, page, pageSize }, options),
+	/**
+	 *  按题库高密度分页总览精简题干大纲（每页最多 300 题，不含选项与解析全文）。
+	 *  专为大题库（数十至上千题）的知识点划分、章节聚类、高频考点盘点与整体统计设计，
+	 *  300 题以内单次即可全量拉取，避免反复翻页浪费步数。
+	 */
+	aiToolGetBankOutline: (bankId: number, onlyWithoutAnalysis: boolean | null, questionType: string | null, page: number | null, pageSize: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolBankOutlinePage>("ai_tool_get_bank_outline", { bankId, onlyWithoutAnalysis, questionType, page, pageSize }, options),
 	/**  查询错题本、FSRS 到期待复习数量与 BKT 薄弱知识点。 */
 	aiToolGetWrongBookAndWeakness: (bankId: number | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolStudyDiagnosis>("ai_tool_get_wrong_book_and_weakness", { bankId, limit }, options),
 	settingsGetWrongBookThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("settings_get_wrong_book_threshold", undefined, options),
@@ -227,6 +233,17 @@ export type AiStudyContextSummary = {
 	focusedBankName: string | null,
 };
 
+export type AiToolBankOutlinePage = {
+	bankId: number,
+	bankName: string,
+	page: number,
+	pageSize: number,
+	total: number,
+	totalPages: number,
+	hasMore: boolean,
+	items: AiToolQuestionOutlineItem[],
+};
+
 export type AiToolQuestionItem = {
 	id: number,
 	bankId: number,
@@ -238,6 +255,13 @@ export type AiToolQuestionItem = {
 	analysis: string | null,
 	hasAnalysis: boolean,
 	similarity?: number | null,
+};
+
+export type AiToolQuestionOutlineItem = {
+	id: number,
+	type: string,
+	stem: string,
+	hasAnalysis: boolean,
 };
 
 export type AiToolQuestionPage = {

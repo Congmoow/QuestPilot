@@ -25,8 +25,8 @@ export function createAiStudyTools() {
         ids: z
           .array(z.number().int().positive())
           .min(1)
-          .max(20)
-          .describe('要查询的题目数字 ID 列表，例如 [388, 325]'),
+          .max(100)
+          .describe('要查询的题目数字 ID 列表（最多 100 题），例如 [388, 325]'),
       }),
       execute: async ({ ids }) => {
         const items = await api.aiTools.getQuestionsByIds(ids);
@@ -59,18 +59,54 @@ export function createAiStudyTools() {
           .number()
           .int()
           .min(1)
-          .max(20)
+          .max(50)
           .optional()
-          .describe('返回条数上限（默认 10，最大 20）'),
+          .describe('返回条数上限（默认 20，最大 50）'),
       }),
       execute: async ({ query, bankId, limit }) => {
-        return await api.aiTools.searchQuestions(query, bankId ?? null, limit ?? 10);
+        return await api.aiTools.searchQuestions(query, bankId ?? null, limit ?? 20);
+      },
+    }),
+
+    get_bank_outline: tool({
+      description:
+        '按题库高密度分页获取精简题干大纲（每页最多 300 题，仅含 id、题型、精简题干、是否有解析）。对大题库进行知识点划分、章节归类、考点盘点或整体统计时优先调用此工具（300 题以内单次即可全量获取，更大题库可同一步并行拉取后续页）。',
+      inputSchema: z.object({
+        bankId: z
+          .number()
+          .int()
+          .positive()
+          .describe('要总览的题库数字 ID（参考系统概况中的 [题库#ID]）'),
+        onlyWithoutAnalysis: z
+          .boolean()
+          .optional()
+          .describe('是否仅返回暂无解析的题目大纲（默认 false）'),
+        questionType: QUESTION_TYPE_ENUM.nullable()
+          .optional()
+          .describe('可选：按题型筛选（single/multiple/boolean/fill/short）'),
+        page: z.number().int().min(1).optional().describe('页码，从 1 开始（默认 1）'),
+        pageSize: z
+          .number()
+          .int()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe('每页题数（默认 300，最大 300）'),
+      }),
+      execute: async ({ bankId, onlyWithoutAnalysis, questionType, page, pageSize }) => {
+        return await api.aiTools.getBankOutline({
+          bankId,
+          onlyWithoutAnalysis: onlyWithoutAnalysis ?? false,
+          questionType: questionType ?? null,
+          page: page ?? 1,
+          pageSize: pageSize ?? 300,
+        });
       },
     }),
 
     list_bank_questions: tool({
       description:
-        '按题库、解析缺失状态与题型分页浏览真实原题。适合：1）完整梳理某个题库的所有题目（如 14 道期末题可一次 pageSize=20 全览）；2）筛选没有解析的题目（设 onlyWithoutAnalysis=true）进行批量审阅或补写解析。',
+        '按题库、解析缺失状态与题型分页浏览完整原题（含选项、答案与解析，每页最多 100 题）。适合完整审阅题库详情，或设 onlyWithoutAnalysis=true 批量补写解析；若仅需对大题库做知识点划分或考点统计，优先调用 get_bank_outline。',
       inputSchema: z.object({
         bankId: z
           .number()
@@ -91,9 +127,9 @@ export function createAiStudyTools() {
           .number()
           .int()
           .min(1)
-          .max(20)
+          .max(100)
           .optional()
-          .describe('每页题数（默认 15，最大 20）'),
+          .describe('每页题数（默认 50，最大 100）'),
       }),
       execute: async ({ bankId, onlyWithoutAnalysis, questionType, page, pageSize }) => {
         return await api.aiTools.listBankQuestions({
@@ -101,7 +137,7 @@ export function createAiStudyTools() {
           onlyWithoutAnalysis: onlyWithoutAnalysis ?? false,
           questionType: questionType ?? null,
           page: page ?? 1,
-          pageSize: pageSize ?? 15,
+          pageSize: pageSize ?? 50,
         });
       },
     }),
@@ -121,12 +157,12 @@ export function createAiStudyTools() {
           .number()
           .int()
           .min(1)
-          .max(20)
+          .max(50)
           .optional()
-          .describe('返回条数上限（默认 10，最大 20）'),
+          .describe('返回条数上限（默认 20，最大 50）'),
       }),
       execute: async ({ bankId, limit }) => {
-        return await api.aiTools.getWrongBookAndWeakness(bankId ?? null, limit ?? 10);
+        return await api.aiTools.getWrongBookAndWeakness(bankId ?? null, limit ?? 20);
       },
     }),
   };
@@ -151,6 +187,13 @@ export function describeToolCall(toolName: string, rawInput: unknown): string {
       const snippet = q.length > 18 ? `${q.slice(0, 18)}…` : q;
       const bankScope = typeof input.bankId === 'number' ? `（题库#${input.bankId}）` : '';
       return snippet ? `检索题库「${snippet}」${bankScope}` : `检索本地题库${bankScope}`;
+    }
+    case 'get_bank_outline': {
+      const bankScope = typeof input.bankId === 'number' ? `题库#${input.bankId}` : '题库';
+      const filterText = input.onlyWithoutAnalysis ? '无解析大纲' : '题目大纲';
+      const page =
+        typeof input.page === 'number' && input.page > 1 ? `（第 ${input.page} 页）` : '';
+      return `总览${bankScope}${filterText}${page}`;
     }
     case 'list_bank_questions': {
       const bankScope = typeof input.bankId === 'number' ? `题库#${input.bankId}` : '全部题库';
@@ -190,6 +233,14 @@ export function summarizeToolResult(toolName: string, rawOutput: unknown): strin
             ? output.items.length
             : 0;
       return count > 0 ? `命中 ${count} 题` : '无高相关命中';
+    }
+    case 'get_bank_outline': {
+      const itemsLen = Array.isArray(output.items) ? output.items.length : 0;
+      const total = typeof output.total === 'number' ? output.total : itemsLen;
+      const page = typeof output.page === 'number' ? output.page : 1;
+      const totalPages = typeof output.totalPages === 'number' ? output.totalPages : 0;
+      const pagePart = totalPages > 1 ? `（第 ${page}/${totalPages} 页）` : '';
+      return `获取 ${itemsLen} / 共 ${total} 题${pagePart}`;
     }
     case 'list_bank_questions': {
       const itemsLen = Array.isArray(output.items) ? output.items.length : 0;

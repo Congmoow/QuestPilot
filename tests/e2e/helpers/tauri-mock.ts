@@ -225,6 +225,16 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
     hasMore: false,
     items: [],
   },
+  ai_tool_get_bank_outline: {
+    bankId: 1,
+    bankName: '示例题库',
+    page: 1,
+    pageSize: 100,
+    total: 0,
+    totalPages: 0,
+    hasMore: false,
+    items: [],
+  },
   ai_tool_get_wrong_book_and_weakness: {
     totalWrongCount: 0,
     dueReviewCount: 0,

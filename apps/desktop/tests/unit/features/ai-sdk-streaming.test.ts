@@ -370,7 +370,7 @@ describe('Vercel AI SDK + Rust 密钥安全流式代理', () => {
       });
 
       expect(stepIdx).toBe(2);
-      expect(searchToolSpy).toHaveBeenCalledWith('双边滤波', null, 10);
+      expect(searchToolSpy).toHaveBeenCalledWith('双边滤波', null, 20);
       expect(capturedBodies[0]).toContain('search_questions');
       expect(capturedBodies[1]).toContain('505');
       expect(result.content).toContain('[题目#505]');
@@ -487,5 +487,390 @@ describe('Vercel AI SDK + Rust 密钥安全流式代理', () => {
     expect(result.content).toBe('已自动降级完成回答。');
     expect(result.toolTraces).toEqual([]);
     prepareSpy.mockRestore();
+  });
+
+  it('streamAiChat 达到工具步数上限时自动在最后一步锁定 tool_choice=none 并分段输出完整总结', async () => {
+    const prepareSpy = vi.spyOn(api.ai, 'prepareChatContext').mockResolvedValueOnce({
+      provider: 'openai',
+      apiUrl: 'https://api.deepseek.com',
+      modelId: 'deepseek-chat',
+      systemPrompt: '你是 QuestPilot 学习助手',
+      contextSummary: {
+        enabled: true,
+        bankCount: 1,
+        totalQuestions: 272,
+        wrongCount: 0,
+        dueReviewCount: 0,
+        matchedQuestionCount: 0,
+        focusedBankName: null,
+      },
+    });
+    const outlineSpy = vi
+      .spyOn(api.aiTools, 'getBankOutline')
+      .mockResolvedValueOnce({
+        bankId: 14,
+        bankName: '计算机视觉',
+        page: 1,
+        pageSize: 100,
+        total: 272,
+        totalPages: 3,
+        hasMore: true,
+        items: [
+          { id: 505, type: 'single', stem: '双边滤波为什么能够保边去噪？', hasAnalysis: false },
+          { id: 543, type: 'single', stem: '相机标定的主要求解目标是什么？', hasAnalysis: false },
+        ],
+      })
+      .mockResolvedValueOnce({
+        bankId: 14,
+        bankName: '计算机视觉',
+        page: 2,
+        pageSize: 100,
+        total: 272,
+        totalPages: 3,
+        hasMore: true,
+        items: [
+          { id: 557, type: 'single', stem: '结构光三维测量常用光源类型？', hasAnalysis: false },
+          {
+            id: 559,
+            type: 'single',
+            stem: 'StereoBM 的 numDisparities 要求？',
+            hasAnalysis: false,
+          },
+        ],
+      });
+
+    let stepIdx = 0;
+    const capturedBodies: string[] = [];
+    const mockTransport: ProxyFetchTransport = {
+      streamProxy: async (req, onEvent) => {
+        stepIdx += 1;
+        capturedBodies.push(req.body ?? '');
+        onEvent({
+          type: 'response',
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+        if (stepIdx === 1) {
+          for (const chunk of [
+            sseDataLine({
+              id: 'outline-step-1',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    content: '我来总览「计算机视觉」题库大纲。',
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: 'call_outline_1',
+                        type: 'function',
+                        function: {
+                          name: 'get_bank_outline',
+                          arguments: '{"bankId":14,"page":1,"pageSize":100}',
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            sseDataLine({
+              id: 'outline-step-1',
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            }),
+            'data: [DONE]\n\n',
+          ]) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        } else if (stepIdx === 2) {
+          for (const chunk of [
+            sseDataLine({
+              id: 'outline-step-2',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    content: '继续拉取第 2 页。',
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: 'call_outline_2',
+                        type: 'function',
+                        function: {
+                          name: 'get_bank_outline',
+                          arguments: '{"bankId":14,"page":2,"pageSize":100}',
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            sseDataLine({
+              id: 'outline-step-2',
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            }),
+            'data: [DONE]\n\n',
+          ]) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        } else {
+          for (const chunk of [
+            sseDataLine({
+              id: 'outline-step-3',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    content:
+                      '### 计算机视觉知识点划分\n1. 图像滤波（#505）\n2. 立体视觉与标定（#543、#557、#559）',
+                  },
+                  finish_reason: 'stop',
+                },
+              ],
+            }),
+            'data: [DONE]\n\n',
+          ]) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        }
+        onEvent({ type: 'end' });
+      },
+      abortProxyStream: async () => true,
+    };
+
+    try {
+      const result = await streamAiChat({
+        messages: [{ role: 'user', content: '计算机视觉的题目按知识点划分' }],
+        maxToolSteps: 3,
+        transport: mockTransport,
+      });
+
+      expect(stepIdx).toBe(3);
+      expect(outlineSpy).toHaveBeenCalledTimes(2);
+      const finalStepReq = JSON.parse(capturedBodies[2] ?? '{}') as {
+        tool_choice?: string;
+        messages?: Array<{ role: string; content: string }>;
+      };
+      expect(finalStepReq.tool_choice).toBe('none');
+      expect(JSON.stringify(finalStepReq.messages)).toContain('最终整理指令');
+      expect(result.content).toBe(
+        '我来总览「计算机视觉」题库大纲。\n\n继续拉取第 2 页。\n\n### 计算机视觉知识点划分\n1. 图像滤波（#505）\n2. 立体视觉与标定（#543、#557、#559）',
+      );
+      expect(result.toolTraces).toHaveLength(2);
+      expect(result.toolTraces[0]).toMatchObject({
+        toolName: 'get_bank_outline',
+        label: '总览题库#14题目大纲',
+        status: 'done',
+        resultSummary: '获取 2 / 共 272 题（第 1/3 页）',
+      });
+      expect(result.toolTraces[1]).toMatchObject({
+        toolName: 'get_bank_outline',
+        label: '总览题库#14题目大纲（第 2 页）',
+        status: 'done',
+        resultSummary: '获取 2 / 共 272 题（第 2/3 页）',
+      });
+    } finally {
+      prepareSpy.mockRestore();
+      outlineSpy.mockRestore();
+    }
+  });
+
+  it('streamAiChat 遇中转站忽略 tool_choice=none 导致末尾无正文时，自动触发无工具兜底合成而非返回空内容错误', async () => {
+    const prepareSpy = vi.spyOn(api.ai, 'prepareChatContext').mockResolvedValueOnce({
+      provider: 'openai',
+      apiUrl: 'https://relay.example.com',
+      modelId: 'deepseek-v4-flash',
+      systemPrompt: '你是 QuestPilot 学习助手',
+      contextSummary: {
+        enabled: true,
+        bankCount: 1,
+        totalQuestions: 272,
+        wrongCount: 0,
+        dueReviewCount: 0,
+        matchedQuestionCount: 0,
+        focusedBankName: null,
+      },
+    });
+    const listSpy = vi.spyOn(api.aiTools, 'listBankQuestions').mockResolvedValue({
+      page: 1,
+      pageSize: 20,
+      total: 272,
+      hasMore: true,
+      items: [
+        {
+          id: 505,
+          bankId: 14,
+          bankName: '计算机视觉',
+          type: 'single',
+          content: '下列哪种滤波器能在去噪的同时较好保边？',
+          options: ['A. 均值滤波', 'B. 高斯滤波', 'C. 双边滤波'],
+          answer: 'C',
+          analysis: null,
+          hasAnalysis: false,
+        },
+      ],
+    });
+
+    let reqCount = 0;
+    const capturedBodies: string[] = [];
+    const mockTransport: ProxyFetchTransport = {
+      streamProxy: async (req, onEvent) => {
+        reqCount += 1;
+        capturedBodies.push(req.body ?? '');
+        onEvent({
+          type: 'response',
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+        if (reqCount <= 2) {
+          // 模拟极端情况：即使第 2 步传了 tool_choice='none'，某些中转模型仍继续发出 tool_calls 且无正文
+          for (const chunk of [
+            sseDataLine({
+              id: `stubborn-step-${reqCount}`,
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: `call_list_${reqCount}`,
+                        type: 'function',
+                        function: {
+                          name: 'list_bank_questions',
+                          arguments: `{"bankId":14,"page":${reqCount},"pageSize":20}`,
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            sseDataLine({
+              id: `stubborn-step-${reqCount}`,
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            }),
+            'data: [DONE]\n\n',
+          ]) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        } else {
+          // 第 3 次请求为无工具兜底合成
+          for (const chunk of [
+            sseDataLine({
+              id: 'fallback-synthesis-1',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    content: '基于已读取的题库数据，图像滤波模块包含 [题目#505] 双边滤波。',
+                  },
+                  finish_reason: 'stop',
+                },
+              ],
+            }),
+            'data: [DONE]\n\n',
+          ]) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        }
+        onEvent({ type: 'end' });
+      },
+      abortProxyStream: async () => true,
+    };
+
+    try {
+      const result = await streamAiChat({
+        messages: [{ role: 'user', content: '计算机视觉按知识点划分' }],
+        maxToolSteps: 2,
+        transport: mockTransport,
+      });
+
+      expect(reqCount).toBe(3);
+      const synthesisBody = JSON.parse(capturedBodies[2] ?? '{}') as {
+        tools?: unknown;
+        messages?: Array<{ role: string; content: string }>;
+      };
+      expect(synthesisBody.tools).toBeUndefined();
+      expect(JSON.stringify(synthesisBody.messages)).toContain('双边滤波');
+      expect(result.content).toContain('[题目#505]');
+      expect(result.content).not.toContain('未返回有效文本内容');
+      expect(result.toolTraces.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      prepareSpy.mockRestore();
+      listSpy.mockRestore();
+    }
+  });
+
+  it('streamAiChat 命中单次输出长度上限（finish_reason=length）时追加清晰续写提示', async () => {
+    const prepareSpy = vi.spyOn(api.ai, 'prepareChatContext').mockResolvedValueOnce({
+      provider: 'openai',
+      apiUrl: 'https://api.deepseek.com',
+      modelId: 'deepseek-chat',
+      systemPrompt: '你是学习助手',
+      contextSummary: {
+        enabled: true,
+        bankCount: 1,
+        totalQuestions: 10,
+        wrongCount: 0,
+        dueReviewCount: 0,
+        matchedQuestionCount: 0,
+        focusedBankName: null,
+      },
+    });
+
+    const mockTransport: ProxyFetchTransport = {
+      streamProxy: async (_req, onEvent) => {
+        onEvent({
+          type: 'response',
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+        onEvent({
+          type: 'chunk',
+          data: textToBase64(
+            sseDataLine({
+              id: 'length-limit-1',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: 'assistant', content: '模块 1-13 分类汇总如下……' },
+                  finish_reason: 'length',
+                },
+              ],
+            }),
+          ),
+        });
+        onEvent({ type: 'chunk', data: textToBase64('data: [DONE]\n\n') });
+        onEvent({ type: 'end' });
+      },
+      abortProxyStream: async () => true,
+    };
+
+    try {
+      const result = await streamAiChat({
+        messages: [{ role: 'user', content: '输出全库详细题解' }],
+        transport: mockTransport,
+      });
+      expect(result.content).toContain('模块 1-13 分类汇总如下……');
+      expect(result.content).toContain('回复「继续」');
+    } finally {
+      prepareSpy.mockRestore();
+    }
   });
 });
