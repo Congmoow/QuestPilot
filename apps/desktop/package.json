@@ -9,6 +9,7 @@
     "build": "pnpm run i18n:build && vite build",
     "preview": "vite preview",
     "tauri:dev": "tauri dev",
+    "tauri:dev:lite": "tauri dev -- --no-default-features",
     "tauri:build": "tauri build",
     "tauri:info": "tauri info",
     "i18n:build": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide",

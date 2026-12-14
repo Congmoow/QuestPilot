@@ -76,13 +76,7 @@ pub enum AiProxyStreamEvent {
     },
 }
 
-/// 返回当前激活 API 配置的非敏感运行目标（不含 API Key），供前端 AI SDK 构造 Provider。
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn ai_get_runtime_target(
-    state: State<'_, AppState>,
-) -> Result<AiRuntimeTarget, AppError> {
+pub async fn get_runtime_target_with_state(state: &AppState) -> Result<AiRuntimeTarget, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
     if config.api_key.trim().is_empty() {
         return Err(AppError::ai("请先在系统设置中配置 API Key"));
@@ -95,12 +89,18 @@ pub async fn ai_get_runtime_target(
     })
 }
 
-/// 在 Rust 侧组装 Prompt 与本地题库/错题/学情上下文，返回脱敏运行目标供前端 AI SDK 流式对话使用。
+/// 返回当前激活 API 配置的非敏感运行目标（不含 API Key），供前端 AI SDK 构造 Provider。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(state, messages), err)]
-pub async fn ai_prepare_chat_context(
+#[tracing::instrument(skip(state), err)]
+pub async fn ai_get_runtime_target(
     state: State<'_, AppState>,
+) -> Result<AiRuntimeTarget, AppError> {
+    get_runtime_target_with_state(state.inner()).await
+}
+
+pub async fn prepare_chat_context_with_state(
+    state: &AppState,
     messages: Vec<AiMessage>,
     prompt_id: Option<i64>,
     context_options: Option<AiChatContextOptions>,
@@ -154,6 +154,19 @@ pub async fn ai_prepare_chat_context(
     })
 }
 
+/// 在 Rust 侧组装 Prompt 与本地题库/错题/学情上下文，返回脱敏运行目标供前端 AI SDK 流式对话使用。
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, messages), err)]
+pub async fn ai_prepare_chat_context(
+    state: State<'_, AppState>,
+    messages: Vec<AiMessage>,
+    prompt_id: Option<i64>,
+    context_options: Option<AiChatContextOptions>,
+) -> Result<PreparedAiChatContext, AppError> {
+    prepare_chat_context_with_state(state.inner(), messages, prompt_id, context_options).await
+}
+
 /// 取消指定 `request_id` 对应的流式代理连接。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -165,15 +178,14 @@ pub async fn ai_proxy_abort(
     Ok(state.abort_ai_proxy_request(request_id.trim()))
 }
 
-/// 安全流式 HTTP 代理：校验目标 Origin、注入 OS 密钥链真实 API Key 并经 Tauri Channel 实时回传分片。
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state, request, on_event), err)]
-pub async fn ai_proxy_stream(
-    state: State<'_, AppState>,
+pub async fn stream_ai_proxy_with_state<F>(
+    state: &AppState,
     request: AiProxyStreamRequest,
-    on_event: Channel<AiProxyStreamEvent>,
-) -> Result<(), AppError> {
+    emit: F,
+) -> Result<(), AppError>
+where
+    F: FnMut(AiProxyStreamEvent),
+{
     let request_id = request.request_id.trim().to_string();
     if request_id.is_empty() {
         return Err(AppError::config("代理请求缺少 requestId"));
@@ -204,10 +216,7 @@ pub async fn ai_proxy_stream(
             self.state.unregister_ai_proxy_abort(&self.request_id);
         }
     }
-    let _cleanup = CleanupGuard {
-        state: state.inner(),
-        request_id,
-    };
+    let _cleanup = CleanupGuard { state, request_id };
 
     execute_proxy_stream(
         method,
@@ -216,10 +225,23 @@ pub async fn ai_proxy_stream(
         request.body,
         timeout_secs,
         abort_rx,
-        |event| {
-            let _ = on_event.send(event);
-        },
+        emit,
     )
+    .await
+}
+
+/// 安全流式 HTTP 代理：校验目标 Origin、注入 OS 密钥链真实 API Key 并经 Tauri Channel 实时回传分片。
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, request, on_event), err)]
+pub async fn ai_proxy_stream(
+    state: State<'_, AppState>,
+    request: AiProxyStreamRequest,
+    on_event: Channel<AiProxyStreamEvent>,
+) -> Result<(), AppError> {
+    stream_ai_proxy_with_state(state.inner(), request, |event| {
+        let _ = on_event.send(event);
+    })
     .await
 }
 

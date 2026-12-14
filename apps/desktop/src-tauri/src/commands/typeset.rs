@@ -63,6 +63,16 @@ async fn build_typeset_request(
     Ok((title, req))
 }
 
+pub async fn preview_bank_with_state(
+    state: &AppState,
+    options: TypesetExportOptions,
+) -> Result<TypesetPreview, AppError> {
+    let (_title, req) = build_typeset_request(state, &options).await?;
+    tokio::task::spawn_blocking(move || build_preview(&req))
+        .await
+        .map_err(|e| AppError::config(format!("生成排版预览失败: {e}")))
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
@@ -70,10 +80,7 @@ pub async fn typeset_preview_bank(
     state: State<'_, AppState>,
     options: TypesetExportOptions,
 ) -> Result<TypesetPreview, AppError> {
-    let (_title, req) = build_typeset_request(&state, &options).await?;
-    tokio::task::spawn_blocking(move || build_preview(&req))
-        .await
-        .map_err(|e| AppError::config(format!("生成排版预览失败: {e}")))
+    preview_bank_with_state(state.inner(), options).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

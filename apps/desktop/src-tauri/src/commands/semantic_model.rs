@@ -8,16 +8,18 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use qp_app::SettingsPort;
 use qp_domain::AppError;
+#[cfg(feature = "local-bert")]
 use qp_embed::local_bert::LocalBertEmbedder;
 use qp_embed::{
     BGE_SMALL_ZH_ARTIFACTS, BGE_SMALL_ZH_BACKEND_KEY, BGE_SMALL_ZH_HF_REPO, BGE_SMALL_ZH_HF_REV,
-    BGE_SMALL_ZH_MODEL_ID, BGE_SMALL_ZH_TOTAL_BYTES, LocalNgramEmbedder, ModelArtifactSpec,
+    BGE_SMALL_ZH_MODEL_ID, BGE_SMALL_ZH_TOTAL_BYTES, EmbeddingProvider, LocalNgramEmbedder,
+    ModelArtifactSpec,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -62,6 +64,28 @@ pub enum SemanticModelDownloadEvent {
     Error {
         message: String,
     },
+}
+
+#[cfg(feature = "local-bert")]
+async fn load_local_bert_embedder(
+    model_dir: PathBuf,
+) -> Result<Arc<dyn EmbeddingProvider>, AppError> {
+    let embedder = tokio::task::spawn_blocking(move || {
+        LocalBertEmbedder::from_dir(&model_dir, BGE_SMALL_ZH_MODEL_ID)
+    })
+    .await
+    .map_err(|e| AppError::config(format!("加载本地语义模型任务失败: {e}")))?
+    .map_err(AppError::config)?;
+    Ok(Arc::new(embedder))
+}
+
+#[cfg(not(feature = "local-bert"))]
+async fn load_local_bert_embedder(
+    _model_dir: PathBuf,
+) -> Result<Arc<dyn EmbeddingProvider>, AppError> {
+    Err(AppError::config(
+        "当前为轻量开发构建（dev-lite），未编译本地 BERT 引擎；如需本地语义模型请使用完整模式（pnpm run tauri:dev）",
+    ))
 }
 
 fn resolve_download_base(source: Option<&str>) -> &'static str {
@@ -109,7 +133,7 @@ fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<bool, String> {
     Ok(actual_hex.eq_ignore_ascii_case(expected_hex))
 }
 
-async fn build_status(state: &AppState) -> SemanticModelStatus {
+pub async fn build_status_with_state(state: &AppState) -> SemanticModelStatus {
     let store = state.current_store().await;
     let embedder = store.current_embedder();
     let model_id = embedder.model_id().to_string();
@@ -260,7 +284,7 @@ async fn download_artifact_with_verify(
 pub async fn semantic_model_get_status(
     state: State<'_, AppState>,
 ) -> Result<SemanticModelStatus, AppError> {
-    Ok(build_status(&state).await)
+    Ok(build_status_with_state(&state).await)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -271,6 +295,14 @@ pub async fn semantic_model_download(
     source: Option<String>,
     on_event: Channel<SemanticModelDownloadEvent>,
 ) -> Result<SemanticModelStatus, AppError> {
+    if !cfg!(feature = "local-bert") {
+        let msg = "当前为轻量开发构建（dev-lite），未编译本地 BERT 引擎；如需本地语义模型请使用完整模式（pnpm run tauri:dev）".to_string();
+        let _ = on_event.send(SemanticModelDownloadEvent::Error {
+            message: msg.clone(),
+        });
+        return Err(AppError::config(msg));
+    }
+
     let model_dir = state.semantic_model_dir();
     fs::create_dir_all(&model_dir)
         .map_err(|e| AppError::config(format!("创建本地模型目录失败: {e}")))?;
@@ -328,7 +360,7 @@ pub async fn semantic_model_download(
     match result {
         Ok(true) => {
             let _ = on_event.send(SemanticModelDownloadEvent::Cancelled);
-            return Ok(build_status(&state).await);
+            return Ok(build_status_with_state(&state).await);
         }
         Err(msg) => {
             let _ = on_event.send(SemanticModelDownloadEvent::Error {
@@ -347,16 +379,10 @@ pub async fn semantic_model_download(
         phase: "loading".into(),
     });
 
-    let load_dir = model_dir.clone();
-    let embedder = tokio::task::spawn_blocking(move || {
-        LocalBertEmbedder::from_dir(&load_dir, BGE_SMALL_ZH_MODEL_ID)
-    })
-    .await
-    .map_err(|e| AppError::config(format!("加载本地语义模型任务失败: {e}")))?
-    .map_err(AppError::config)?;
+    let embedder = load_local_bert_embedder(model_dir.clone()).await?;
 
     let store = state.current_store().await;
-    store.set_embedder(Arc::new(embedder));
+    store.set_embedder(embedder);
     let _ = SettingsPort::set_setting(
         store.as_ref(),
         SETTING_SEMANTIC_BACKEND,
@@ -364,7 +390,7 @@ pub async fn semantic_model_download(
     )
     .await;
 
-    let status = build_status(&state).await;
+    let status = build_status_with_state(&state).await;
     let _ = on_event.send(SemanticModelDownloadEvent::Completed {
         status: status.clone(),
     });
@@ -377,11 +403,8 @@ pub async fn semantic_model_abort_download(state: State<'_, AppState>) -> Result
     Ok(state.abort_semantic_download())
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn semantic_model_set_backend(
-    state: State<'_, AppState>,
+pub async fn set_backend_with_state(
+    state: &AppState,
     backend: String,
 ) -> Result<SemanticModelStatus, AppError> {
     let store = state.current_store().await;
@@ -390,7 +413,7 @@ pub async fn semantic_model_set_backend(
             store.set_embedder(Arc::new(LocalNgramEmbedder::default()));
             SettingsPort::set_setting(store.as_ref(), SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
                 .await?;
-            Ok(build_status(&state).await)
+            Ok(build_status_with_state(state).await)
         }
         BGE_SMALL_ZH_BACKEND_KEY => {
             let model_dir = state.semantic_model_dir();
@@ -400,21 +423,16 @@ pub async fn semantic_model_set_backend(
                     "尚未下载 BGE-Small-ZH 本地模型，请先点击按需下载",
                 ));
             }
-            let embedder = tokio::task::spawn_blocking(move || {
-                LocalBertEmbedder::from_dir(&model_dir, BGE_SMALL_ZH_MODEL_ID)
-            })
-            .await
-            .map_err(|e| AppError::config(format!("加载本地语义模型失败: {e}")))?
-            .map_err(AppError::config)?;
+            let embedder = load_local_bert_embedder(model_dir).await?;
 
-            store.set_embedder(Arc::new(embedder));
+            store.set_embedder(embedder);
             SettingsPort::set_setting(
                 store.as_ref(),
                 SETTING_SEMANTIC_BACKEND,
                 BGE_SMALL_ZH_BACKEND_KEY,
             )
             .await?;
-            Ok(build_status(&state).await)
+            Ok(build_status_with_state(state).await)
         }
         other => Err(AppError::config(format!("不支持的语义引擎类型: {other}"))),
     }
@@ -423,9 +441,14 @@ pub async fn semantic_model_set_backend(
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
-pub async fn semantic_model_delete(
+pub async fn semantic_model_set_backend(
     state: State<'_, AppState>,
+    backend: String,
 ) -> Result<SemanticModelStatus, AppError> {
+    set_backend_with_state(state.inner(), backend).await
+}
+
+pub async fn delete_model_with_state(state: &AppState) -> Result<SemanticModelStatus, AppError> {
     let _ = state.abort_semantic_download();
     let store = state.current_store().await;
     // 先切换回轻量 n-gram 释放内存中的 mmap 句柄，避免 Windows 文件锁阻止删除 model.safetensors
@@ -437,7 +460,16 @@ pub async fn semantic_model_delete(
         fs::remove_dir_all(&model_dir)
             .map_err(|e| AppError::config(format!("清理本地语义模型文件失败: {e}")))?;
     }
-    Ok(build_status(&state).await)
+    Ok(build_status_with_state(state).await)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn semantic_model_delete(
+    state: State<'_, AppState>,
+) -> Result<SemanticModelStatus, AppError> {
+    delete_model_with_state(state.inner()).await
 }
 
 #[cfg(test)]

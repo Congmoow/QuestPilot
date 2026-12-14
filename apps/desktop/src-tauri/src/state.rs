@@ -61,42 +61,53 @@ impl AppState {
         };
 
         // 若用户曾按需下载并启用了本地 BGE 语义模型，则在后台懒加载以免拖慢窗口冷启动
-        let model_dir = state.semantic_model_dir();
         let desired_backend =
             qp_app::SettingsPort::get_setting(store_arc.as_ref(), "semantic_embed_backend")
                 .await
                 .ok()
                 .flatten();
-        if desired_backend.as_deref() == Some(qp_embed::BGE_SMALL_ZH_BACKEND_KEY)
-            && model_dir.join("model.safetensors").is_file()
-            && model_dir.join("config.json").is_file()
-            && model_dir.join("tokenizer.json").is_file()
+        #[cfg(feature = "local-bert")]
         {
-            let store_bg = store_arc.clone();
-            tokio::spawn(async move {
-                let loaded = tokio::task::spawn_blocking(move || {
-                    qp_embed::local_bert::LocalBertEmbedder::from_dir(
-                        &model_dir,
-                        qp_embed::BGE_SMALL_ZH_MODEL_ID,
-                    )
-                })
-                .await;
-                match loaded {
-                    Ok(Ok(embedder)) => {
-                        store_bg.set_embedder(Arc::new(embedder));
-                        tracing::info!(
-                            model_id = qp_embed::BGE_SMALL_ZH_MODEL_ID,
-                            "后台加载本地按需语义模型完成"
-                        );
+            let model_dir = state.semantic_model_dir();
+            if desired_backend.as_deref() == Some(qp_embed::BGE_SMALL_ZH_BACKEND_KEY)
+                && model_dir.join("model.safetensors").is_file()
+                && model_dir.join("config.json").is_file()
+                && model_dir.join("tokenizer.json").is_file()
+            {
+                let store_bg = store_arc.clone();
+                tokio::spawn(async move {
+                    let loaded = tokio::task::spawn_blocking(move || {
+                        qp_embed::local_bert::LocalBertEmbedder::from_dir(
+                            &model_dir,
+                            qp_embed::BGE_SMALL_ZH_MODEL_ID,
+                        )
+                    })
+                    .await;
+                    match loaded {
+                        Ok(Ok(embedder)) => {
+                            store_bg.set_embedder(Arc::new(embedder));
+                            tracing::info!(
+                                model_id = qp_embed::BGE_SMALL_ZH_MODEL_ID,
+                                "后台加载本地按需语义模型完成"
+                            );
+                        }
+                        Ok(Err(err)) => {
+                            tracing::warn!(error = %err, "后台加载本地语义模型失败，继续使用 n-gram 基线");
+                        }
+                        Err(err) => {
+                            tracing::warn!(error = %err, "后台加载本地语义模型任务中断，继续使用 n-gram 基线");
+                        }
                     }
-                    Ok(Err(err)) => {
-                        tracing::warn!(error = %err, "后台加载本地语义模型失败，继续使用 n-gram 基线");
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "后台加载本地语义模型任务中断，继续使用 n-gram 基线");
-                    }
-                }
-            });
+                });
+            }
+        }
+        #[cfg(not(feature = "local-bert"))]
+        {
+            if desired_backend.as_deref() == Some(qp_embed::BGE_SMALL_ZH_BACKEND_KEY) {
+                tracing::info!(
+                    "当前为轻量开发构建（dev-lite，未启用 local-bert），启动时使用内置 n-gram 语义检索"
+                );
+            }
         }
 
         Ok(state)
@@ -109,6 +120,10 @@ impl AppState {
 
     pub async fn current_store(&self) -> Arc<SqliteStore> {
         self.store.read().await.clone()
+    }
+
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
     }
 
     /// 本地按需下载的语义模型存放目录（与 `questpilot.db` 同级的 `models/bge-small-zh-v1.5`）。

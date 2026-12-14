@@ -19,9 +19,14 @@
   },
   "scripts": {
     "dev": "pnpm --filter @questpilot/desktop dev",
+    "dev:bridge": "node scripts/dev-bridge.mjs",
+    "dev:bridge:full": "node scripts/dev-bridge.mjs --full",
+    "bridge:dev": "cargo run -p questpilot-tauri --no-default-features --features dev-bridge --bin questpilot-dev-bridge",
+    "bridge:dev:full": "cargo run -p questpilot-tauri --features dev-bridge --bin questpilot-dev-bridge",
     "build": "pnpm --filter @questpilot/desktop build",
     "preview": "pnpm --filter @questpilot/desktop preview",
     "tauri:dev": "pnpm --filter @questpilot/desktop tauri:dev",
+    "tauri:dev:lite": "pnpm --filter @questpilot/desktop tauri:dev:lite",
     "tauri:build": "pnpm --filter @questpilot/desktop tauri:build",
     "tauri:info": "pnpm --filter @questpilot/desktop tauri:info",
     "test": "pnpm run test:unit",
@@ -30,6 +35,8 @@
     "test:e2e": "playwright test",
     "test:smoke:tauri": "playwright test tests/e2e/tauri-release-smoke.spec.ts",
     "test:rust": "cargo test --workspace",
+    "test:rust:lite": "cargo test -p questpilot-tauri --no-default-features",
+    "test:bridge": "cargo test -p questpilot-tauri --no-default-features --features dev-bridge dev_bridge",
     "bindings:export": "cargo test -p questpilot-tauri export_typescript_bindings -- --exact",
     "bindings:check": "cargo test -p questpilot-tauri export_typescript_bindings -- --exact && git diff --exit-code packages/bindings/src/index.ts",
     "typecheck": "pnpm --filter @questpilot/desktop typecheck",
@@ -42,6 +49,8 @@
     "size-check": "node scripts/check-bundle-size.mjs",
     "lint-staged": "lint-staged",
     "clean": "pnpm --filter @questpilot/desktop clean",
+    "clean:rust": "cargo clean",
+    "clean:rust:stale": "cargo sweep --time 7",
     "optimize:assets": "node scripts/optimize-assets.cjs"
   },
   "devDependencies": {

@@ -7,11 +7,8 @@ use crate::state::AppState;
 
 use super::ai_config_from_domain;
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state, content), err)]
-pub async fn ai_parse_questions(
-    state: State<'_, AppState>,
+pub async fn parse_questions_with_state(
+    state: &AppState,
     content: String,
 ) -> Result<serde_json::Value, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
@@ -22,9 +19,16 @@ pub async fn ai_parse_questions(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(state, images, extra_text), err)]
-pub async fn ai_parse_questions_from_images(
+#[tracing::instrument(skip(state, content), err)]
+pub async fn ai_parse_questions(
     state: State<'_, AppState>,
+    content: String,
+) -> Result<serde_json::Value, AppError> {
+    parse_questions_with_state(state.inner(), content).await
+}
+
+pub async fn parse_questions_from_images_with_state(
+    state: &AppState,
     images: Vec<ai::AiImageInput>,
     extra_text: Option<String>,
 ) -> Result<serde_json::Value, AppError> {
@@ -40,9 +44,17 @@ pub async fn ai_parse_questions_from_images(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(state, input), err)]
-pub async fn ai_grade_answer(
+#[tracing::instrument(skip(state, images, extra_text), err)]
+pub async fn ai_parse_questions_from_images(
     state: State<'_, AppState>,
+    images: Vec<ai::AiImageInput>,
+    extra_text: Option<String>,
+) -> Result<serde_json::Value, AppError> {
+    parse_questions_from_images_with_state(state.inner(), images, extra_text).await
+}
+
+pub async fn grade_answer_with_state(
+    state: &AppState,
     input: ai::AiGradeAnswerInput,
 ) -> Result<ai::AiGradeAnswerResult, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
@@ -53,9 +65,16 @@ pub async fn ai_grade_answer(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(state, messages), err)]
-pub async fn ai_chat(
+#[tracing::instrument(skip(state, input), err)]
+pub async fn ai_grade_answer(
     state: State<'_, AppState>,
+    input: ai::AiGradeAnswerInput,
+) -> Result<ai::AiGradeAnswerResult, AppError> {
+    grade_answer_with_state(state.inner(), input).await
+}
+
+pub async fn chat_with_state(
+    state: &AppState,
     messages: Vec<ai::AiMessage>,
     prompt_id: Option<i64>,
     context_options: Option<AiChatContextOptions>,
@@ -113,9 +132,18 @@ pub async fn ai_chat(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(state, content), err)]
-pub async fn ai_import_questions_direct(
+#[tracing::instrument(skip(state, messages), err)]
+pub async fn ai_chat(
     state: State<'_, AppState>,
+    messages: Vec<ai::AiMessage>,
+    prompt_id: Option<i64>,
+    context_options: Option<AiChatContextOptions>,
+) -> Result<serde_json::Value, AppError> {
+    chat_with_state(state.inner(), messages, prompt_id, context_options).await
+}
+
+pub async fn import_questions_direct_with_state(
+    state: &AppState,
     content: String,
     bank_id: i64,
 ) -> Result<AiImportResult, AppError> {
@@ -128,4 +156,15 @@ pub async fn ai_import_questions_direct(
     services
         .import_from_ai_result(bank_id, questions, chunk_errors, parsed_count)
         .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, content), err)]
+pub async fn ai_import_questions_direct(
+    state: State<'_, AppState>,
+    content: String,
+    bank_id: i64,
+) -> Result<AiImportResult, AppError> {
+    import_questions_direct_with_state(state.inner(), content, bank_id).await
 }

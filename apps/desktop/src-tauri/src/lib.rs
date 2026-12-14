@@ -1,6 +1,8 @@
 pub mod ai;
 pub mod commands;
 pub mod csv_tools;
+#[cfg(feature = "dev-bridge")]
+pub mod dev_bridge;
 pub mod error;
 pub mod security;
 pub mod state;
