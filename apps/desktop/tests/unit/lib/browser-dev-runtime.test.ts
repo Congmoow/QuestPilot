@@ -126,4 +126,30 @@ describe('browserDevRuntime', () => {
     expect(preview.htmlDocument).toContain('期中模拟卷');
     expect(preview.typstSource).toContain('期中模拟卷');
   });
+
+  it('支持本地题目图片保存模拟与学习通网页采集模拟流', async () => {
+    const bridge = createBrowserDevBridge(createMemoryStorage());
+    const saved = (await bridge.invoke('media_save_image_base64', {
+      base64Data:
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==',
+    })) as { filename: string; uri: string; mimeType: string };
+    expect(saved.uri).toMatch(/^qp-media:\/\/[a-f0-9]{64}\.png$/);
+    expect(saved.mimeType).toBe('image/png');
+
+    const opened = (await bridge.invoke('web_collector_open', {
+      url: 'https://i.chaoxing.com',
+    })) as { open: boolean; detectedSite: string };
+    expect(opened.open).toBe(true);
+    expect(opened.detectedSite).toBe('chaoxing');
+
+    const extracted = (await bridge.invoke('web_collector_extract', {})) as {
+      strategy: string;
+      questions: Array<{ content: string }>;
+      localizedImageCount: number;
+    };
+    expect(extracted.strategy).toBe('chaoxing_v2');
+    expect(extracted.questions.length).toBeGreaterThanOrEqual(2);
+    expect(extracted.questions[0].content).toContain('qp-media://');
+    expect(extracted.localizedImageCount).toBe(1);
+  });
 });

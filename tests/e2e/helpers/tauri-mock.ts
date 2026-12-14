@@ -241,6 +241,48 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
     wrongItems: [],
     weakKnowledgePoints: [],
   },
+  media_save_image_base64: {
+    filename: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png',
+    uri: 'qp-media://0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png',
+    mimeType: 'image/png',
+    size: 67,
+  },
+  web_collector_open: {
+    open: true,
+    url: 'https://i.chaoxing.com',
+    title: '超星学习通 · 个人空间',
+    loading: false,
+    detectedSite: 'chaoxing',
+  },
+  web_collector_navigate: {
+    open: true,
+    url: 'https://mooc1.chaoxing.com/mooc2/work/view',
+    title: '计算机视觉 · 作业详情',
+    loading: false,
+    detectedSite: 'chaoxing',
+  },
+  web_collector_nav_action: {
+    open: true,
+    url: 'https://i.chaoxing.com',
+    title: '超星学习通 · 个人空间',
+    loading: false,
+    detectedSite: 'chaoxing',
+  },
+  web_collector_extract: {
+    url: 'https://mooc1.chaoxing.com/mooc2/work/view',
+    title: '计算机视觉 · 作业详情',
+    detectedSite: 'chaoxing',
+    strategy: 'chaoxing_v2',
+    questions: [],
+    rawPageText: '',
+    warnings: [],
+    hasFontObfuscation: false,
+    crossOriginFrameUrls: [],
+    localizedImageCount: 0,
+    failedImageCount: 0,
+  },
+  web_collector_clear_session: { success: true },
+  web_collector_close: { success: true },
 };
 
 const SMOKE_HANDLERS: Record<string, unknown> = {
