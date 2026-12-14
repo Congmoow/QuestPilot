@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -45,7 +45,7 @@ use crate::commands::settings::TestApiConfigInput;
 use crate::commands::typeset::TypesetExportOptions;
 use crate::commands::wrong_book::PaginatedWrongBookItems;
 use crate::commands::{
-    FileSaveResult, SnapshotResult, SuccessResult, ai_cmd, ai_tools, ingest, semantic_model,
+    FileSaveResult, SnapshotResult, SuccessResult, ai_cmd, ai_tools, ingest, media, semantic_model,
     settings, typeset,
 };
 use crate::state::AppState;
@@ -107,8 +107,37 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/invoke", post(handle_invoke))
         .route("/stream/ai-proxy", post(handle_ai_proxy_stream))
         .route("/events", get(handle_db_events))
+        .route("/media/{filename}", get(handle_media_file))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
+}
+
+async fn handle_media_file(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(filename): AxumPath<String>,
+) -> Response {
+    if let Err(resp) = verify_localhost_request(&headers, false) {
+        return resp;
+    }
+    let state_clone = state.clone();
+    let read_res = tokio::task::spawn_blocking(move || {
+        media::read_media_file_with_state(&state_clone, &filename)
+    })
+    .await;
+    match read_res {
+        Ok(Ok((bytes, mime))) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Ok(Err(err)) => app_error_response(err),
+        Err(err) => app_error_response(AppError::config(format!("读取本地媒体任务失败: {err}"))),
+    }
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -954,6 +983,29 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         "mcp_stop" => to_json(state.mcp_stop().await),
         "mcp_rotate_token" => to_json(state.mcp_rotate_token().await),
 
+        // ==================== 本地题目图片媒体库 ====================
+        "media_save_image_base64" => {
+            let base64_data: String = arg_required(args, "base64Data")?;
+            let media_dir = state.media_dir();
+            let saved = tokio::task::spawn_blocking(move || {
+                let bytes = media::decode_base64_image_payload(&base64_data)?;
+                media::save_image_bytes(&media_dir, &bytes)
+            })
+            .await
+            .map_err(|e| AppError::config(format!("保存题目图片任务失败: {e}")))??;
+            to_json(saved)
+        }
+
+        // ==================== 网页采集伴随窗口（仅 Tauri 桌面原生可用） ====================
+        "web_collector_open"
+        | "web_collector_navigate"
+        | "web_collector_nav_action"
+        | "web_collector_extract"
+        | "web_collector_clear_session"
+        | "web_collector_close" => Err(AppError::config(
+            "学习通网页采集窗口依赖 Tauri 原生 WebView2，请在桌面端运行（开发态可使用 pnpm run tauri:dev:lite）",
+        )),
+
         // ==================== 原生窗口 / 对话框命令在浏览器桥中的平滑处理 ====================
         "csv_select_file" | "toml_select_file" | "ingest_select_file" => Ok(Value::Null),
         "csv_download_template" | "csv_export" | "typeset_export_bank" | "anki_export_apkg" => {
@@ -1157,6 +1209,71 @@ mod tests {
                 .as_str()
                 .unwrap_or_default()
                 .contains("桥接排版测试卷")
+        );
+    }
+
+    #[tokio::test]
+    async fn dev_bridge_serves_saved_question_media_and_rejects_traversal() {
+        let (addr, _dir) = spawn_test_bridge().await;
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        // 1x1 透明 PNG
+        let tiny_png_b64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==";
+        let saved: Value = client
+            .post(format!("{base}/invoke"))
+            .header(DEV_BRIDGE_HEADER, "1")
+            .json(&json!({
+                "cmd": "media_save_image_base64",
+                "args": { "base64Data": tiny_png_b64 }
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let filename = saved["filename"].as_str().unwrap();
+        assert!(saved["uri"].as_str().unwrap().starts_with("qp-media://"));
+
+        let media_resp = client
+            .get(format!("{base}/media/{filename}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(media_resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            media_resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("image/png")
+        );
+        assert!(!media_resp.bytes().await.unwrap().is_empty());
+
+        // 非法文件名必须返回 400
+        let bad_resp = client
+            .get(format!("{base}/media/not-a-valid-hash.svg"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_resp.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        // 网页采集窗命令在浏览器桥返回清晰桌面引导错误
+        let wc_resp = client
+            .post(format!("{base}/invoke"))
+            .header(DEV_BRIDGE_HEADER, "1")
+            .json(&json!({ "cmd": "web_collector_open", "args": {} }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wc_resp.status(), reqwest::StatusCode::BAD_REQUEST);
+        let wc_body: Value = wc_resp.json().await.unwrap();
+        assert!(
+            wc_body["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("tauri:dev:lite")
         );
     }
 }

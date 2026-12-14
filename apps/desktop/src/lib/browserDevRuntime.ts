@@ -44,8 +44,26 @@ import type {
   WrongBookItem,
   WrongBookPracticeResult,
 } from '@questpilot/bindings';
+import { registerMockQuestionMedia } from './questionMedia';
 
 export const BROWSER_DEV_STORAGE_KEY = 'questpilot:browser-dev-runtime:v1';
+
+const MOCK_TINY_PNG_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==';
+const MOCK_CHAOXING_SAMPLE_IMG_FILENAME =
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png';
+
+function computeDeterministicHex64(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1000193;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b) >>> 0;
+  }
+  const chunk = `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  return chunk.repeat(4).slice(0, 64);
+}
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -1724,6 +1742,106 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         };
       case 'app_open_release_page':
         return null;
+      case 'media_save_image_base64': {
+        const raw = String(args.base64Data ?? '').trim();
+        const dataUrl = raw.startsWith('data:image/')
+          ? raw
+          : `data:image/png;base64,${raw || 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg=='}`;
+        const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+        const mimeType = mimeMatch?.[1] || 'image/png';
+        const ext =
+          mimeType === 'image/jpeg'
+            ? 'jpg'
+            : mimeType === 'image/webp'
+              ? 'webp'
+              : mimeType === 'image/gif'
+                ? 'gif'
+                : mimeType === 'image/bmp'
+                  ? 'bmp'
+                  : 'png';
+        const filename = `${computeDeterministicHex64(dataUrl)}.${ext}`;
+        registerMockQuestionMedia(filename, dataUrl);
+        return {
+          filename,
+          uri: `qp-media://${filename}`,
+          mimeType,
+          size: Math.max(64, Math.floor((dataUrl.length * 3) / 4)),
+        };
+      }
+      case 'web_collector_open': {
+        const targetUrl = String(args.url || 'https://i.chaoxing.com');
+        const isChaoxing = targetUrl.toLowerCase().includes('chaoxing.com');
+        return {
+          open: true,
+          url: targetUrl,
+          title: isChaoxing ? '超星学习通 · 计算机视觉作业（模拟预览）' : '网页采集（模拟预览）',
+          loading: false,
+          detectedSite: isChaoxing ? 'chaoxing' : 'generic',
+        };
+      }
+      case 'web_collector_navigate': {
+        const targetUrl = String(args.url || 'https://i.chaoxing.com');
+        const isChaoxing = targetUrl.toLowerCase().includes('chaoxing.com');
+        return {
+          open: true,
+          url: targetUrl,
+          title: isChaoxing ? '超星学习通 · 已批阅作业详情（模拟）' : targetUrl,
+          loading: false,
+          detectedSite: isChaoxing ? 'chaoxing' : 'generic',
+        };
+      }
+      case 'web_collector_nav_action':
+        return {
+          open: true,
+          url: 'https://mooc1.chaoxing.com/mooc2/work/view',
+          title: '超星学习通 · 已批阅作业详情（模拟）',
+          loading: false,
+          detectedSite: 'chaoxing',
+        };
+      case 'web_collector_extract': {
+        registerMockQuestionMedia(MOCK_CHAOXING_SAMPLE_IMG_FILENAME, MOCK_TINY_PNG_DATA_URL);
+        const sampleUri = `qp-media://${MOCK_CHAOXING_SAMPLE_IMG_FILENAME}`;
+        return {
+          url: 'https://mooc1.chaoxing.com/mooc2/work/view',
+          title: '计算机视觉 · 第三章图像滤波作业（模拟）',
+          detectedSite: 'chaoxing',
+          strategy: 'chaoxing_v2',
+          questions: [
+            {
+              type: 'single',
+              content: `如图所示滤波器中，哪种能在去噪的同时较好保持边缘信息？\n![滤波对比图](${sampleUri})`,
+              options: [
+                { id: 'A', text: '均值滤波' },
+                { id: 'B', text: '双边滤波' },
+                { id: 'C', text: '方框滤波' },
+              ],
+              answer: 'B',
+              analysis: '双边滤波同时考虑空间距离权重与灰度差权重，跨边缘处权重小故能保边。',
+              answerUncertain: false,
+              imageCount: 1,
+            },
+            {
+              type: 'boolean',
+              content: 'Canny 边缘检测算法使用双阈值滞后连接以抑制孤立弱边缘。',
+              options: [],
+              answer: '正确',
+              analysis: '高低双阈值配合非极大值抑制是 Canny 算法核心步骤。',
+              answerUncertain: false,
+              imageCount: 0,
+            },
+          ],
+          rawPageText:
+            '1. 哪种滤波器能在去噪的同时较好保持边缘信息？A. 均值滤波 B. 双边滤波 C. 方框滤波 正确答案：B',
+          warnings: [],
+          hasFontObfuscation: false,
+          crossOriginFrameUrls: [],
+          localizedImageCount: 1,
+          failedImageCount: 0,
+        };
+      }
+      case 'web_collector_clear_session':
+      case 'web_collector_close':
+        return { success: true };
       default:
         console.warn(`[QuestPilot Browser Preview] 未处理的 Tauri 命令: ${cmd}`, args);
         return null;
