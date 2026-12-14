@@ -5,6 +5,7 @@ description = "QuestPilot Tauri desktop app"
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "questpilot-tauri"
 
 [lib]
 name = "questpilot_tauri_lib"
