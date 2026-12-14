@@ -2,17 +2,17 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Cpu, Download, HardDrive, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  abortSemanticModelDownload,
-  deleteSemanticModel,
-  downloadSemanticModel,
-  getSemanticModelStatus,
-  setSemanticModelBackend,
-  type SemanticModelDownloadEvent,
-} from '../../../api';
+import { deleteSemanticModel, getSemanticModelStatus, setSemanticModelBackend } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import { ActionButton, SelectInput } from '../../../components/ui';
+import {
+  cancelSemanticModelDownload,
+  setSemanticDownloadSource,
+  startSemanticModelDownload,
+  useSemanticModelDownload,
+  type SemanticDownloadSource,
+} from '../semanticDownloadStore';
 
 function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -20,15 +20,7 @@ function formatMb(bytes: number): string {
 
 export function LocalSemanticModelCard() {
   const qc = useQueryClient();
-  const [downloadSource, setDownloadSource] = useState<'huggingface' | 'hf-mirror'>('hf-mirror');
-  const [downloading, setDownloading] = useState(false);
-  const [progress, setProgress] = useState<{
-    file: string;
-    downloadedBytes: number;
-    totalBytes: number;
-    percent: number;
-    phase: string;
-  } | null>(null);
+  const { downloading, source: downloadSource, progress } = useSemanticModelDownload();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const { data: status, isLoading } = useQuery({
@@ -62,52 +54,12 @@ export function LocalSemanticModelCard() {
     },
   });
 
-  const handleDownload = async () => {
-    setDownloading(true);
-    setProgress({
-      file: 'config.json',
-      downloadedBytes: 0,
-      totalBytes: status?.expectedSizeBytes ?? 96_267_549,
-      percent: 0,
-      phase: 'downloading',
-    });
-    try {
-      const next = await downloadSemanticModel(
-        downloadSource,
-        (event: SemanticModelDownloadEvent) => {
-          if (event.type === 'progress') {
-            setProgress({
-              file: event.file,
-              downloadedBytes: event.downloadedBytes,
-              totalBytes: event.totalBytes,
-              percent: event.percent,
-              phase: event.phase,
-            });
-          } else if (event.type === 'completed') {
-            qc.setQueryData(queryKeys.semantic.modelStatus(), event.status);
-          }
-        },
-      );
-      qc.setQueryData(queryKeys.semantic.modelStatus(), next);
-      if (next.downloaded && next.activeBackend === 'bge-small-zh-v1.5') {
-        toast.success('BGE-Small-ZH 本地语义模型下载校验完成并已启用');
-      } else {
-        toast.info('已取消模型下载');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '下载本地语义模型失败');
-    } finally {
-      setDownloading(false);
-      setProgress(null);
-    }
+  const handleDownload = () => {
+    void startSemanticModelDownload(qc, status?.expectedSizeBytes);
   };
 
-  const handleAbort = async () => {
-    try {
-      await abortSemanticModelDownload();
-    } catch {
-      // ignore cancel errors
-    }
+  const handleAbort = () => {
+    void cancelSemanticModelDownload();
   };
 
   const isBgeActive = status?.activeBackend === 'bge-small-zh-v1.5';
@@ -170,13 +122,11 @@ export function LocalSemanticModelCard() {
                 style={{ width: `${Math.max(4, progress.percent)}%` }}
               />
             </div>
-            <div className="flex justify-end">
-              <ActionButton
-                size="sm"
-                variant="secondary"
-                icon={X}
-                onClick={() => void handleAbort()}
-              >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                支持后台持续下载，可随时关闭设置页继续使用其他功能
+              </span>
+              <ActionButton size="sm" variant="secondary" icon={X} onClick={handleAbort}>
                 取消下载
               </ActionButton>
             </div>
@@ -219,7 +169,9 @@ export function LocalSemanticModelCard() {
               <div className="w-44">
                 <SelectInput
                   value={downloadSource}
-                  onChange={(e) => setDownloadSource(e.target.value as 'huggingface' | 'hf-mirror')}
+                  onChange={(e) =>
+                    setSemanticDownloadSource(e.target.value as SemanticDownloadSource)
+                  }
                   aria-label="语义模型下载源"
                 >
                   <option value="hf-mirror">HF-Mirror 国内镜像</option>
@@ -231,7 +183,7 @@ export function LocalSemanticModelCard() {
               size="sm"
               icon={Download}
               disabled={isLoading || downloading}
-              onClick={() => void handleDownload()}
+              onClick={handleDownload}
             >
               按需下载并启用（{expectedLabel}）
             </ActionButton>

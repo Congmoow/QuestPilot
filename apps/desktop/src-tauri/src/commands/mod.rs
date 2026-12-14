@@ -1,5 +1,6 @@
 pub mod ai_cmd;
 pub mod ai_proxy;
+pub mod ai_tools;
 pub mod csv;
 pub mod draft;
 pub mod icon;

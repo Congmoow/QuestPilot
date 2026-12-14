@@ -317,6 +317,33 @@ impl AppServices {
         Ok(QuestionPort::find_by_id(self.store.as_ref(), id).await?)
     }
 
+    pub async fn get_questions_by_ids(&self, ids: &[i64]) -> Result<Vec<Question>, AppError> {
+        Ok(QuestionPort::find_by_ids(self.store.as_ref(), ids).await?)
+    }
+
+    pub async fn list_questions_filtered(
+        &self,
+        bank_id: Option<i64>,
+        only_without_analysis: bool,
+        question_type: Option<String>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Question>, i64), AppError> {
+        Ok(QuestionPort::list_filtered_paginated(
+            self.store.as_ref(),
+            bank_id,
+            only_without_analysis,
+            question_type.as_deref(),
+            offset,
+            limit,
+        )
+        .await?)
+    }
+
+    pub async fn get_bank_analysis_counts(&self) -> Result<Vec<(i64, i64)>, AppError> {
+        Ok(QuestionPort::get_analysis_counts_by_bank(self.store.as_ref()).await?)
+    }
+
     pub async fn update_question(
         &self,
         id: i64,
@@ -1171,5 +1198,28 @@ impl AppServices {
             limit.unwrap_or(10),
         )
         .await?)
+    }
+
+    pub async fn search_questions_hybrid(
+        &self,
+        bank_id: Option<i64>,
+        query: String,
+        limit: Option<u32>,
+    ) -> Result<Vec<SimilarQuestion>, AppError> {
+        let clean = query.trim();
+        if clean.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(SemanticPort::search_questions_hybrid(
+            self.store.as_ref(),
+            bank_id,
+            clean,
+            limit.unwrap_or(10),
+        )
+        .await?)
+    }
+
+    pub fn active_embedder_id(&self) -> String {
+        SemanticPort::active_embedder_id(self.store.as_ref())
     }
 }

@@ -249,4 +249,243 @@ describe('Vercel AI SDK + Rust 密钥安全流式代理', () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.join('\n')).toContain('8.');
   });
+
+  it('streamAiChat 支持多步 Tool Calling：按需检索本地题库并将结果回传模型生成最终回答', async () => {
+    const prepareSpy = vi.spyOn(api.ai, 'prepareChatContext').mockResolvedValueOnce({
+      provider: 'openai',
+      apiUrl: 'https://api.deepseek.com',
+      modelId: 'deepseek-chat',
+      systemPrompt: '你是 QuestPilot 学习助手',
+      contextSummary: {
+        enabled: true,
+        bankCount: 1,
+        totalQuestions: 272,
+        wrongCount: 0,
+        dueReviewCount: 0,
+        matchedQuestionCount: 0,
+        focusedBankName: null,
+      },
+    });
+    const searchToolSpy = vi.spyOn(api.aiTools, 'searchQuestions').mockResolvedValueOnce({
+      query: '双边滤波',
+      engine: 'qp-local-ngram-v2',
+      totalReturned: 1,
+      items: [
+        {
+          id: 505,
+          bankId: 14,
+          bankName: '计算机视觉',
+          type: 'single',
+          content: '下列哪种滤波器在去噪的同时能较好地保持边缘信息？',
+          options: ['A. 均值滤波', 'B. 高斯滤波', 'C. 双边滤波', 'D. 方框滤波'],
+          answer: 'C',
+          analysis: null,
+          hasAnalysis: false,
+          similarity: 0.88,
+        },
+      ],
+    });
+
+    let stepIdx = 0;
+    const capturedBodies: string[] = [];
+    const mockTransport: ProxyFetchTransport = {
+      streamProxy: async (req, onEvent) => {
+        stepIdx += 1;
+        capturedBodies.push(req.body ?? '');
+        onEvent({
+          type: 'response',
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+        if (stepIdx === 1) {
+          const chunks = [
+            sseDataLine({
+              id: 'call-step-1',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: 'call_bilateral_1',
+                        type: 'function',
+                        function: {
+                          name: 'search_questions',
+                          arguments: '{"query":"双边滤波"}',
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            sseDataLine({
+              id: 'call-step-1',
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            }),
+            'data: [DONE]\n\n',
+          ];
+          for (const chunk of chunks) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        } else {
+          const chunks = [
+            sseDataLine({
+              id: 'call-step-2',
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    content: '本地题库 [题目#505] 考查了双边滤波（答案 C）。',
+                  },
+                  finish_reason: 'stop',
+                },
+              ],
+            }),
+            'data: [DONE]\n\n',
+          ];
+          for (const chunk of chunks) {
+            onEvent({ type: 'chunk', data: textToBase64(chunk) });
+          }
+        }
+        onEvent({ type: 'end' });
+      },
+      abortProxyStream: async () => true,
+    };
+
+    const traceSnapshots: string[] = [];
+    try {
+      const result = await streamAiChat({
+        messages: [{ role: 'user', content: '题库里有没有关于双边滤波的题？' }],
+        transport: mockTransport,
+        onToolTracesChange: (traces) => {
+          traceSnapshots.push(traces.map((t) => `${t.toolName}:${t.status}`).join(','));
+        },
+      });
+
+      expect(stepIdx).toBe(2);
+      expect(searchToolSpy).toHaveBeenCalledWith('双边滤波', null, 10);
+      expect(capturedBodies[0]).toContain('search_questions');
+      expect(capturedBodies[1]).toContain('505');
+      expect(result.content).toContain('[题目#505]');
+      expect(result.toolTraces).toHaveLength(1);
+      expect(result.toolTraces[0]).toMatchObject({
+        toolName: 'search_questions',
+        status: 'done',
+        resultSummary: '命中 1 题',
+      });
+      expect(traceSnapshots).toContain('search_questions:running');
+      expect(traceSnapshots).toContain('search_questions:done');
+    } finally {
+      prepareSpy.mockRestore();
+      searchToolSpy.mockRestore();
+    }
+  });
+
+  it('streamAiChat 遇不支持 tools 参数的旧模型时自动降级为混合预检索纯文本流式对话', async () => {
+    const prepareSpy = vi
+      .spyOn(api.ai, 'prepareChatContext')
+      .mockResolvedValueOnce({
+        provider: 'openai',
+        apiUrl: 'https://legacy-relay.example.com',
+        modelId: 'legacy-model',
+        systemPrompt: '工具模式系统提示',
+        contextSummary: {
+          enabled: true,
+          bankCount: 1,
+          totalQuestions: 10,
+          wrongCount: 0,
+          dueReviewCount: 0,
+          matchedQuestionCount: 0,
+          focusedBankName: null,
+        },
+      })
+      .mockResolvedValueOnce({
+        provider: 'openai',
+        apiUrl: 'https://legacy-relay.example.com',
+        modelId: 'legacy-model',
+        systemPrompt: '降级混合检索系统提示（含 #505）',
+        contextSummary: {
+          enabled: true,
+          bankCount: 1,
+          totalQuestions: 10,
+          wrongCount: 0,
+          dueReviewCount: 0,
+          matchedQuestionCount: 1,
+          focusedBankName: null,
+        },
+      });
+
+    let callCount = 0;
+    const mockTransport: ProxyFetchTransport = {
+      streamProxy: async (_req, onEvent) => {
+        callCount += 1;
+        if (callCount === 1) {
+          onEvent({
+            type: 'response',
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+          onEvent({
+            type: 'chunk',
+            data: textToBase64(
+              JSON.stringify({
+                error: { message: 'This model does not support tools parameter.' },
+              }),
+            ),
+          });
+          onEvent({ type: 'end' });
+          return;
+        }
+        onEvent({
+          type: 'response',
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+        onEvent({
+          type: 'chunk',
+          data: textToBase64(
+            sseDataLine({
+              id: 'fallback-1',
+              object: 'chat.completion.chunk',
+              choices: [
+                { index: 0, delta: { content: '已自动降级完成回答。' }, finish_reason: 'stop' },
+              ],
+            }),
+          ),
+        });
+        onEvent({ type: 'chunk', data: textToBase64('data: [DONE]\n\n') });
+        onEvent({ type: 'end' });
+      },
+      abortProxyStream: async () => true,
+    };
+
+    const result = await streamAiChat({
+      messages: [{ role: 'user', content: '查双边滤波' }],
+      transport: mockTransport,
+    });
+
+    expect(callCount).toBe(2);
+    expect(prepareSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.any(Array),
+      null,
+      expect.objectContaining({ toolsEnabled: true, includeMatchedQuestions: false }),
+    );
+    expect(prepareSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.any(Array),
+      null,
+      expect.objectContaining({ toolsEnabled: false, includeMatchedQuestions: true }),
+    );
+    expect(result.content).toBe('已自动降级完成回答。');
+    expect(result.toolTraces).toEqual([]);
+    prepareSpy.mockRestore();
+  });
 });

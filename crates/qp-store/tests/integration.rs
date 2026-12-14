@@ -1214,6 +1214,7 @@ async fn ai_study_context_aggregates_banks_practice_wrong_book_and_rag_matches()
                 enabled: true,
                 bank_id: Some(os_bank.id),
                 include_matched_questions: true,
+                tools_enabled: None,
             },
         )
         .await
@@ -1259,12 +1260,190 @@ async fn ai_study_context_aggregates_banks_practice_wrong_book_and_rag_matches()
                 enabled: false,
                 bank_id: None,
                 include_matched_questions: false,
+                tools_enabled: None,
             },
         )
         .await
         .unwrap();
     assert!(!disabled.summary.enabled);
     assert!(disabled.prompt_block.is_empty());
+}
+
+#[tokio::test]
+async fn ai_hybrid_retrieval_fixes_id_lookup_option_indexing_generic_bank_hijack_and_tool_mode() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store, Arc::new(InMemorySecretStore::default()));
+
+    let test_bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "测试题库".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let cv_bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "计算机视觉".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let dl_bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "神经网络与深度学习_高华期末题".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    app.create_question(
+        test_bank.id,
+        CreateQuestionInput {
+            r#type: "single".into(),
+            content: "qq".into(),
+            options: Some(serde_json::json!([
+                { "id": "A", "text": "a" },
+                { "id": "B", "text": "b" }
+            ])),
+            answer: "A".into(),
+            analysis: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    // 选项含「双边滤波」、题干未出现且无解析
+    let q_bilateral = app
+        .create_question(
+            cv_bank.id,
+            CreateQuestionInput {
+                r#type: "single".into(),
+                content: "下列哪种滤波器在去噪的同时能较好地保持边缘信息？".into(),
+                options: Some(serde_json::json!([
+                    { "id": "A", "text": "均值滤波" },
+                    { "id": "B", "text": "高斯滤波" },
+                    { "id": "C", "text": "双边滤波" },
+                    { "id": "D", "text": "方框滤波" }
+                ])),
+                answer: "C".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let q_overfit = app
+        .create_question(
+            dl_bank.id,
+            CreateQuestionInput {
+                r#type: "single".into(),
+                content: "一个多层感知机在训练集准确率达到99%，但在测试集只有70%，这属于过拟合，哪种方法可防止过拟合？".into(),
+                options: Some(serde_json::json!([
+                    { "id": "A", "text": "使用 Dropout 或 L2 正则化" },
+                    { "id": "B", "text": "继续增加网络层数" }
+                ])),
+                answer: "A".into(),
+                analysis: Some("正则化和 Dropout 可限制模型复杂度，缓解过拟合。".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    // 1. 「测试集」绝不可被「测试题库」劫持锁定范围，应准确召回过拟合原题
+    let overfit_ctx = app
+        .build_ai_study_context(
+            Some("怎么防止模型在训练集表现很好但测试集很差"),
+            &qp_app::AiChatContextOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        overfit_ctx.summary.focused_bank_name.is_none(),
+        "测试集不应触发测试题库误锁定: {:?}",
+        overfit_ctx.summary.focused_bank_name
+    );
+    assert!(
+        overfit_ctx
+            .prompt_block
+            .contains(&format!("[题目#{}", q_overfit.id))
+    );
+
+    // 2. 复合题库名中的 4 字以上非泛化子段「高华期末题」应可正确聚焦
+    let segment_ctx = app
+        .build_ai_study_context(
+            Some("帮我梳理高华期末题的核心考点"),
+            &qp_app::AiChatContextOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        segment_ctx.summary.focused_bank_name.as_deref(),
+        Some("神经网络与深度学习_高华期末题")
+    );
+
+    // 3. 显式题号直查必须返回对应精确题目（相关度 1.0）
+    let id_hits = app
+        .search_questions_hybrid(
+            None,
+            format!("请详细讲解题目 #{} 和第{}题", q_bilateral.id, q_overfit.id),
+            Some(5),
+        )
+        .await
+        .unwrap();
+    assert!(id_hits.len() >= 2);
+    assert_eq!(id_hits[0].question.id, q_bilateral.id);
+    assert!((id_hits[0].similarity - 1.0).abs() < 1e-6);
+    assert_eq!(id_hits[1].question.id, q_overfit.id);
+
+    // 4. 选项文本纳入向量与词法索引后，搜「双边滤波」必须命中 #q_bilateral
+    let opt_hits = app
+        .search_questions_hybrid(None, "题库里有没有关于双边滤波的题？".into(), Some(5))
+        .await
+        .unwrap();
+    assert!(!opt_hits.is_empty(), "应命中选项中的双边滤波题");
+    assert_eq!(opt_hits[0].question.id, q_bilateral.id);
+
+    // 5. 纯问候/元追问不得返回低相关噪声题
+    let noise_hits = app
+        .search_questions_hybrid(None, "你好，你能为我做什么".into(), Some(6))
+        .await
+        .unwrap();
+    assert!(
+        noise_hits.is_empty(),
+        "问候语不应召回无关题: {noise_hits:?}"
+    );
+
+    // 6. 无解析筛选与解析覆盖率统计准确
+    let (missing_items, missing_total) = app
+        .list_questions_filtered(Some(cv_bank.id), true, None, 0, 20)
+        .await
+        .unwrap();
+    assert_eq!(missing_total, 1);
+    assert_eq!(missing_items[0].id, q_bilateral.id);
+
+    // 7. 工具模式：保留全部题库概况、解析覆盖率、QuestPilot 能力边界与工具指引，不预塞随机原题
+    let tool_ctx = app
+        .build_ai_study_context(
+            Some("你无法完整获取到题库的信息吗"),
+            &qp_app::AiChatContextOptions {
+                enabled: true,
+                bank_id: None,
+                include_matched_questions: false,
+                tools_enabled: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(tool_ctx.summary.bank_count, 3);
+    assert_eq!(tool_ctx.summary.matched_question_count, 0);
+    assert!(tool_ctx.prompt_block.contains("有解析 1 / 无解析 2"));
+    assert!(tool_ctx.prompt_block.contains("get_question_by_id"));
+    assert!(tool_ctx.prompt_block.contains("QuestPilot 桌面端能力边界"));
+    assert!(
+        !tool_ctx
+            .prompt_block
+            .contains("### 6. 与当前提问相关的系统题库原题")
+    );
 }
 
 #[tokio::test]

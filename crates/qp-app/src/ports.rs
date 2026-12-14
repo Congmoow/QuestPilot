@@ -94,6 +94,19 @@ pub trait QuestionPort: Send + Sync {
         question_type: Option<&str>,
     ) -> Result<Vec<Question>, DomainError>;
     async fn find_by_id(&self, id: i64) -> Result<Option<Question>, DomainError>;
+    /// 按 ID 列表批量查询未删除题目（保持输入顺序，自动去重）。
+    async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<Question>, DomainError>;
+    /// 支持按题库、是否缺解析、题型分页筛选题目（供 AI 工具与学情审计使用）。
+    async fn list_filtered_paginated(
+        &self,
+        bank_id: Option<i64>,
+        only_without_analysis: bool,
+        question_type: Option<&str>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Question>, i64), DomainError>;
+    /// 统计每个题库内带有非空解析的题目数量（返回 `(bank_id, with_analysis_count)`）。
+    async fn get_analysis_counts_by_bank(&self) -> Result<Vec<(i64, i64)>, DomainError>;
     async fn update(
         &self,
         id: i64,
@@ -278,6 +291,15 @@ pub trait SemanticPort: Send + Sync {
         query: &str,
         limit: u32,
     ) -> Result<Vec<SimilarQuestion>, DomainError>;
+    /// 混合检索：显式题号直查 + 题干/选项/答案/解析关键词精确匹配 + 自适应阈值向量语义检索。
+    async fn search_questions_hybrid(
+        &self,
+        bank_id: Option<i64>,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<SimilarQuestion>, DomainError>;
+    /// 返回当前生效的语义向量引擎标识（例如 `qp-local-ngram-v2` 或 `local-bert:BAAI/bge-small-zh-v1.5`）。
+    fn active_embedder_id(&self) -> String;
 }
 
 /// 聚合端口，由 `qp-store` 实现一次并在应用启动时注入 `AppServices`。

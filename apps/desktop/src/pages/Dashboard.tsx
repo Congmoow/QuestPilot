@@ -6,7 +6,6 @@ import {
   BookOpenCheck,
   Calendar,
   Flame,
-  History,
   Loader2,
   Play,
   Radar,
@@ -812,14 +811,6 @@ const Dashboard = () => {
               onClick={() => void navigate({ to: '/wrong-book' })}
             >
               错题复习{totalWrongCount > 0 ? ` (${formatNumber(totalWrongCount)})` : ''}
-            </ActionButton>
-            <ActionButton
-              size="sm"
-              variant="secondary"
-              icon={History}
-              onClick={() => void navigate({ to: '/activity-logs' })}
-            >
-              操作日志
             </ActionButton>
           </div>
         }

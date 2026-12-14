@@ -3,6 +3,7 @@ import {
   ArrowDown,
   Check,
   Copy,
+  Database,
   FileUp,
   ImagePlus,
   Loader2,
@@ -105,6 +106,8 @@ const AiChat = () => {
     loading,
     streamingContent,
     streamingReasoning,
+    streamingToolTraces,
+    messageToolTraces,
     error,
     lastFailedInput,
     prompts,
@@ -365,7 +368,35 @@ const AiChat = () => {
                       )}
                     </div>
                   ) : (
-                    <MessageRenderer content={msg.content} />
+                    <div className="space-y-2.5">
+                      {messageToolTraces[index] && messageToolTraces[index].length > 0 && (
+                        <details
+                          data-testid="chat-tool-traces-done"
+                          className="rounded-xl border border-gray-200/80 bg-gray-50/70 px-3 py-2 text-xs text-gray-500 dark:border-[#2c2c2c] dark:bg-[#1a1a1a] dark:text-gray-400"
+                        >
+                          <summary className="flex cursor-pointer select-none items-center gap-1.5 font-medium text-gray-600 dark:text-gray-300">
+                            <Database size={12} className="shrink-0 text-gray-400" />
+                            <span>
+                              已实时查阅本地题库（{messageToolTraces[index].length} 次调用）
+                            </span>
+                          </summary>
+                          <ul className="mt-2 space-y-1">
+                            {messageToolTraces[index].map((trace) => (
+                              <li
+                                key={trace.toolCallId}
+                                className="flex items-center justify-between gap-2 text-[11px]"
+                              >
+                                <span className="truncate">{trace.label}</span>
+                                <span className="shrink-0 tabular-nums text-gray-400">
+                                  {trace.resultSummary ?? '已完成'}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                      <MessageRenderer content={msg.content} />
+                    </div>
                   )}
                 </ChatMessageBubble>
               ))}
@@ -376,8 +407,45 @@ const AiChat = () => {
                     <AiIcon provider={aiConfig.provider} modelId={aiConfig.modelId} size={20} />
                   }
                 >
-                  {streamingContent || streamingReasoning ? (
+                  {streamingContent || streamingReasoning || streamingToolTraces.length > 0 ? (
                     <div className="space-y-2.5" data-testid="chat-streaming-bubble">
+                      {streamingToolTraces.length > 0 && (
+                        <div
+                          data-testid="chat-tool-traces"
+                          className="rounded-xl border border-gray-200/80 bg-gray-50/80 px-3 py-2 text-xs text-gray-600 dark:border-[#2c2c2c] dark:bg-[#1a1a1a] dark:text-gray-300"
+                        >
+                          <div className="flex items-center gap-1.5 font-medium text-gray-700 dark:text-gray-200">
+                            <Database size={12} className="shrink-0 text-gray-500" />
+                            <span>
+                              {streamingToolTraces.some((t) => t.status === 'running')
+                                ? '正在检索本地题库...'
+                                : `已完成本地题库查阅（${streamingToolTraces.length} 次）`}
+                            </span>
+                          </div>
+                          <ul className="mt-1.5 space-y-1">
+                            {streamingToolTraces.map((trace) => (
+                              <li
+                                key={trace.toolCallId}
+                                className="flex items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400"
+                              >
+                                <span className="inline-flex min-w-0 items-center gap-1.5">
+                                  {trace.status === 'running' ? (
+                                    <Loader2 size={11} className="shrink-0 animate-spin" />
+                                  ) : (
+                                    <Check size={11} className="shrink-0 text-success" />
+                                  )}
+                                  <span className="truncate">{trace.label}</span>
+                                </span>
+                                {trace.resultSummary && (
+                                  <span className="shrink-0 tabular-nums text-gray-400">
+                                    {trace.resultSummary}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       {streamingReasoning && (
                         <details
                           open={!streamingContent}
@@ -402,7 +470,11 @@ const AiChat = () => {
                       ) : (
                         <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
                           <Loader2 size={14} className="animate-spin" />
-                          <span className="text-xs">正在整理回答...</span>
+                          <span className="text-xs">
+                            {streamingToolTraces.some((t) => t.status === 'running')
+                              ? '正在读取题库原题...'
+                              : '正在整理回答...'}
+                          </span>
                         </div>
                       )}
                     </div>

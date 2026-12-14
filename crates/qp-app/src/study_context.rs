@@ -34,6 +34,10 @@ pub struct AiChatContextOptions {
     /// 是否根据最新提问执行本地语义/全文检索，注入最相关的系统原题（默认开启）。
     #[serde(default = "default_true")]
     pub include_matched_questions: bool,
+    /// 是否已向模型启用只读本地题库 Tool Calling（启用时系统提示词保持跨轮稳定，由模型按需调工具查题）。
+    #[serde(default)]
+    #[specta(optional)]
+    pub tools_enabled: Option<bool>,
 }
 
 impl Default for AiChatContextOptions {
@@ -42,6 +46,7 @@ impl Default for AiChatContextOptions {
             enabled: true,
             bank_id: None,
             include_matched_questions: true,
+            tools_enabled: None,
         }
     }
 }
@@ -78,16 +83,18 @@ impl AppServices {
             return Ok(BuiltAiStudyContext::default());
         }
 
+        let tools_active = options.tools_enabled.unwrap_or(false);
         let banks = self.list_banks().await?;
         let bank_name_map: HashMap<i64, String> =
             banks.iter().map(|b| (b.id, b.name.clone())).collect();
 
         // 若调用方显式传入 bank_id 则优先聚焦；
-        // 否则当用户在自然语言提问中唯一提及某个题库（含去掉“题库/精选题库”等后缀的简称）时自动识别聚焦
+        // 工具模式下保持全部题库 ID 与概况跨轮稳定，由模型按需传入 bankId 调工具检索；
+        // 非工具模式下仅在自然语言提问中唯一提及某个非泛化题库名时自动识别聚焦。
         let explicit_bank = options
             .bank_id
             .and_then(|id| banks.iter().find(|b| b.id == id));
-        let inferred_bank = if explicit_bank.is_none() {
+        let inferred_bank = if explicit_bank.is_none() && !tools_active {
             latest_user_query
                 .map(str::trim)
                 .filter(|q| !q.is_empty())
@@ -113,6 +120,7 @@ impl AppServices {
 
         let practice_stats = self.get_all_practice_stats().await.unwrap_or_default();
         let wrong_counts = self.get_wrong_book_counts().await.unwrap_or_default();
+        let analysis_counts = self.get_bank_analysis_counts().await.unwrap_or_default();
         let heatmap_30d = self
             .get_activity_heatmap(Some(30))
             .await
@@ -139,6 +147,7 @@ impl AppServices {
             practice_stats.iter().map(|s| (s.bank_id, s)).collect();
         let wrong_by_bank: HashMap<i64, i64> =
             wrong_counts.iter().map(|w| (w.bank_id, w.count)).collect();
+        let analysis_by_bank: HashMap<i64, i64> = analysis_counts.into_iter().collect();
 
         // 统计范围聚合指标
         let scoped_banks: Vec<_> = match effective_bank_id {
@@ -146,6 +155,17 @@ impl AppServices {
             None => banks.iter().collect(),
         };
         let total_questions: i64 = scoped_banks.iter().map(|b| b.question_count).sum();
+        let total_with_analysis: i64 = scoped_banks
+            .iter()
+            .map(|b| {
+                analysis_by_bank
+                    .get(&b.id)
+                    .copied()
+                    .unwrap_or(0)
+                    .min(b.question_count)
+            })
+            .sum();
+        let total_without_analysis = (total_questions - total_with_analysis).max(0);
         let scoped_practice_stats: Vec<_> = practice_stats
             .iter()
             .filter(|s| effective_bank_id.is_none_or(|bid| s.bank_id == bid))
@@ -192,13 +212,13 @@ impl AppServices {
         recent_records.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         recent_records.truncate(MAX_RECENT_PRACTICE_SESSIONS);
 
-        // 本地语义 + 全文检索与当前问题最相关的系统原题（RAG）
+        // 仅在非工具模式且开启预检索时执行混合检索；工具模式下由模型按需调工具，避免跨轮覆盖失忆与低相关噪声
         let mut matched_questions: Vec<(Question, Option<f64>)> = Vec::new();
         let mut seen_question_ids: HashSet<i64> = HashSet::new();
-        if options.include_matched_questions {
+        if !tools_active && options.include_matched_questions {
             if let Some(query) = latest_user_query.map(str::trim).filter(|q| !q.is_empty())
                 && let Ok(hits) = self
-                    .search_questions_semantic(
+                    .search_questions_hybrid(
                         effective_bank_id,
                         query.to_string(),
                         Some(MAX_MATCHED_QUESTIONS as u32),
@@ -212,7 +232,7 @@ impl AppServices {
                 }
             }
 
-            // 若聚焦具体题库但语义检索命中偏少（例如宽泛提问“帮我总结这个题库考点”），补充代表性原题
+            // 仅当用户显式或唯一聚焦某个具体题库且命中偏少时补充少量代表题，全库闲聊不再强塞无关样本
             if let Some(bid) = effective_bank_id
                 && matched_questions.len() < 3
                 && let Ok((samples, _)) = self
@@ -225,30 +245,6 @@ impl AppServices {
                     }
                     if seen_question_ids.insert(q.id) {
                         matched_questions.push((q, None));
-                    }
-                }
-            } else if effective_bank_id.is_none()
-                && matched_questions.is_empty()
-                && total_questions > 0
-            {
-                // 全库宽泛提问且无直接词义命中时，从题量最丰富的题库采样少量代表题，避免 AI 对题库完全盲区
-                let mut sorted_banks = scoped_banks.clone();
-                sorted_banks.sort_by_key(|a| std::cmp::Reverse(a.question_count));
-                for bank in sorted_banks.into_iter().take(2) {
-                    if matched_questions.len() >= 4 {
-                        break;
-                    }
-                    if let Ok((samples, _)) =
-                        self.get_questions_paginated(bank.id, 0, 2, None).await
-                    {
-                        for q in samples {
-                            if matched_questions.len() >= 4 {
-                                break;
-                            }
-                            if seen_question_ids.insert(q.id) {
-                                matched_questions.push((q, None));
-                            }
-                        }
                     }
                 }
             }
@@ -278,9 +274,11 @@ impl AppServices {
             "近30天暂无刷题记录".to_string()
         };
         lines.push(format!(
-            "- 总览：共 {} 个题库、{} 道题｜累计练习 {} 次｜加权平均正确率 {}｜待复错题 {} 道｜当前到期 FSRS 复习 {} 道（未来14天预计 {} 道）｜{}",
+            "- 总览：共 {} 个题库、{} 道题（有解析 {} / 无解析 {}）｜累计练习 {} 次｜加权平均正确率 {}｜待复错题 {} 道｜当前到期 FSRS 复习 {} 道（未来14天预计 {} 道）｜{}",
             scoped_banks.len(),
             total_questions,
+            total_with_analysis,
+            total_without_analysis,
             total_practice_sessions,
             acc_display,
             total_wrong_scoped,
@@ -294,6 +292,12 @@ impl AppServices {
         } else {
             for bank in scoped_banks.iter().take(MAX_BANKS_IN_CONTEXT) {
                 let wrong = wrong_by_bank.get(&bank.id).copied().unwrap_or(0);
+                let with_ana = analysis_by_bank
+                    .get(&bank.id)
+                    .copied()
+                    .unwrap_or(0)
+                    .min(bank.question_count);
+                let without_ana = (bank.question_count - with_ana).max(0);
                 let stat = stats_by_bank.get(&bank.id).copied();
                 let practice_part = match stat {
                     Some(s) if s.practice_count > 0 => format!(
@@ -312,8 +316,15 @@ impl AppServices {
                     .map(|d| format!("（{}）", truncate_chars(d, 40)))
                     .unwrap_or_default();
                 lines.push(format!(
-                    "- [题库#{}] {}{}：{} 题｜待复错题 {}｜{}",
-                    bank.id, bank.name, desc_part, bank.question_count, wrong, practice_part
+                    "- [题库#{}] {}{}：{} 题（有解析 {} / 无解析 {}）｜待复错题 {}｜{}",
+                    bank.id,
+                    bank.name,
+                    desc_part,
+                    bank.question_count,
+                    with_ana,
+                    without_ana,
+                    wrong,
+                    practice_part
                 ));
             }
             if scoped_banks.len() > MAX_BANKS_IN_CONTEXT {
@@ -423,12 +434,31 @@ impl AppServices {
 
         lines.push(String::new());
         lines.push(
-            "使用要求：\n\
-            1. 当用户询问学情、复习计划、错题规律或题库内容时，请优先结合以上真实数据给出具体、可执行的回答，引用原题时请标明 [题目#ID] 或所属题库名。\n\
-            2. 严禁编造上下文中不存在的题库名称、题目编号或练习数据；如上下文仅包含部分检索到的题目，请如实说明。\n\
-            3. 若用户本次提问与本地题库无关（如通用概念问答），正常直接解答即可，不必生硬复述统计数据。"
+            "### QuestPilot 桌面端能力边界（内置事实）\n\
+            - 你运行在 QuestPilot 桌面端内置 AI 问答页中，拥有本地题库与学情的只读检索能力，不能直接写入、修改或删除数据库中的题目。\n\
+            - 若用户询问如何导入题目，请准确引导前往左侧「题目导入」页：支持 **AI 智能解析**（Word `.docx`/`.doc`、PDF 含扫描件自动抽图 OCR、Excel `.xlsx`/`.xls`/`.ods`、截图 `Ctrl+V` / 图片上传、Markdown/文本逐题流式入库）、**JSON / TOML / CSV 批量导入**与**手动录入**；你也可以先把零散题目整理成清晰文本或标准 JSON/TOML 方便用户直接导入。"
                 .to_string(),
         );
+
+        lines.push(String::new());
+        if tools_active {
+            lines.push(
+                "使用要求（工具调用模式）：\n\
+                1. 你已配备 4 个本地只读题库工具：`get_question_by_id`（按题号精确查题）、`search_questions`（题干/选项/答案/解析混合检索）、`list_bank_questions`（按题库分页浏览，可设 `onlyWithoutAnalysis: true` 专门筛查无解析题目）、`get_wrong_book_and_weakness`（查错题本与薄弱点）。\n\
+                2. 当用户询问具体题号（如 `#388`）、查找特定知识点原题（如「双边滤波」）、梳理某个题库的全部题目（如先查 `[题库#ID]` 再调 `list_bank_questions`）、或审计哪些题缺少/解析质量不佳时，请**主动调用对应工具获取真实原题后再作答**，切勿直接说「我看不到完整题库」。\n\
+                3. 严禁编造工具未返回的题目编号或题干；多轮对话中，早期轮次你已查到并引用过的题目属于真实历史记录，若后续需要复核某道题，请直接调用 `get_question_by_id` 查证，切勿因为当前系统概况未展示该题就误以为自己之前编造了它。\n\
+                4. 若用户只是普通问候或纯通用概念问答，直接回答即可，不必强行调用工具或生硬复述统计表。"
+                    .to_string(),
+            );
+        } else {
+            lines.push(
+                "使用要求：\n\
+                1. 当用户询问学情、复习计划、错题规律或题库内容时，请优先结合以上真实数据给出具体、可执行的回答，引用原题时请标明 [题目#ID] 或所属题库名。\n\
+                2. 严禁编造上下文中不存在的题库名称、题目编号或练习数据；注意每轮系统仅注入与当轮提问相关的原题子集，早期轮次你引用过的题号来自上一轮真实检索结果，切勿因本轮未再列出而轻易自我否定。\n\
+                3. 若用户本次提问与本地题库无关（如通用概念问答），正常直接解答即可，不必生硬复述统计数据。"
+                    .to_string(),
+            );
+        }
 
         let summary = AiStudyContextSummary {
             enabled: true,
@@ -446,6 +476,11 @@ impl AppServices {
         })
     }
 }
+
+const GENERIC_BANK_STEMS: &[&str] = &[
+    "测试", "默认", "练习", "模拟", "复习", "错题", "考试", "期末", "综合", "基础", "进阶", "高级",
+    "示例", "样例", "新建", "临时", "题库",
+];
 
 fn matches_bank_in_query(query_lower: &str, bank_name: &str) -> bool {
     let trimmed = bank_name.trim();
@@ -472,9 +507,24 @@ fn matches_bank_in_query(query_lower: &str, bank_name: &str) -> bool {
     for suffix in SUFFIXES {
         if let Some(stem) = trimmed.strip_suffix(suffix) {
             let stem = stem.trim();
-            if stem.chars().count() >= 2 && query_lower.contains(&stem.to_lowercase()) {
+            let stem_lower = stem.to_lowercase();
+            if stem.chars().count() >= 2
+                && !GENERIC_BANK_STEMS.contains(&stem_lower.as_str())
+                && query_lower.contains(&stem_lower)
+            {
                 return true;
             }
+        }
+    }
+    // 复合题库名按分隔符（如 `神经网络与深度学习_高华期末题`）切段，允许 4 字以上非泛化子段命中
+    for seg in trimmed.split(['_', '-', '—', '·', '：', ':', '/', ' ']) {
+        let seg = seg.trim();
+        let seg_lower = seg.to_lowercase();
+        if seg.chars().count() >= 4
+            && !GENERIC_BANK_STEMS.contains(&seg_lower.as_str())
+            && query_lower.contains(&seg_lower)
+        {
+            return true;
         }
     }
     false

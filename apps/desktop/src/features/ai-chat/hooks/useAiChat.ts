@@ -22,7 +22,7 @@ import {
   isOfficeOrPdfFileName,
   readFileAsBase64,
 } from '../../../lib/documentUpload';
-import { streamAiChat } from '../../ai-sdk/chatStream';
+import { streamAiChat, type AiChatToolTrace } from '../../ai-sdk/chatStream';
 import type { AiConfigView } from '../utils/providers';
 
 export type ChatAttachedImage = {
@@ -118,6 +118,8 @@ export const useAiChat = () => {
   const [loading, setLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
   const [streamingReasoning, setStreamingReasoning] = useState('');
+  const [streamingToolTraces, setStreamingToolTraces] = useState<AiChatToolTrace[]>([]);
+  const [messageToolTraces, setMessageToolTraces] = useState<Record<number, AiChatToolTrace[]>>({});
   const [error, setError] = useState('');
   const [lastFailedPayload, setLastFailedPayload] = useState<FailedPayload | null>(null);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
@@ -229,7 +231,7 @@ export const useAiChat = () => {
       forceScrollRef.current = false;
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, loading, streamingContent, streamingReasoning]);
+  }, [messages, loading, streamingContent, streamingReasoning, streamingToolTraces]);
 
   useEffect(() => {
     const handleClickOutside = (e: globalThis.MouseEvent) => {
@@ -651,6 +653,7 @@ export const useAiChat = () => {
     setLastFailedPayload(null);
     setStreamingContent('');
     setStreamingReasoning('');
+    setStreamingToolTraces([]);
     setLoading(true);
 
     try {
@@ -669,6 +672,11 @@ export const useAiChat = () => {
             setStreamingReasoning(accumulated);
           }
         },
+        onToolTracesChange: (traces) => {
+          if (requestIdRef.current === reqId) {
+            setStreamingToolTraces(traces);
+          }
+        },
       });
       if (requestIdRef.current !== reqId) return;
 
@@ -679,6 +687,12 @@ export const useAiChat = () => {
             content: result.content,
           };
           const finalMessages = [...newMessages, partialAssistant];
+          if (result.toolTraces.length > 0) {
+            setMessageToolTraces((prev) => ({
+              ...prev,
+              [finalMessages.length - 1]: result.toolTraces,
+            }));
+          }
           setMessages(finalMessages);
           await saveChatToHistory(finalMessages, chatIdAtSend, promptIdAtSend);
           toast.info('已停止生成，保留已输出内容');
@@ -697,6 +711,12 @@ export const useAiChat = () => {
         content: result.content || '抱歉，我无法理解您的问题。',
       };
       const finalMessages = [...newMessages, assistantMessage];
+      if (result.toolTraces.length > 0) {
+        setMessageToolTraces((prev) => ({
+          ...prev,
+          [finalMessages.length - 1]: result.toolTraces,
+        }));
+      }
       setMessages(finalMessages);
       await saveChatToHistory(finalMessages, chatIdAtSend, promptIdAtSend);
     } catch (err) {
@@ -715,6 +735,7 @@ export const useAiChat = () => {
         setLoading(false);
         setStreamingContent('');
         setStreamingReasoning('');
+        setStreamingToolTraces([]);
         inputRef.current?.focus();
       }
     }
@@ -761,6 +782,8 @@ export const useAiChat = () => {
     setLoading(false);
     setStreamingContent('');
     setStreamingReasoning('');
+    setStreamingToolTraces([]);
+    setMessageToolTraces({});
     setError('');
     setLastFailedPayload(null);
     setAttachedImages([]);
@@ -793,6 +816,8 @@ export const useAiChat = () => {
         setLoading(false);
         setStreamingContent('');
         setStreamingReasoning('');
+        setStreamingToolTraces([]);
+        setMessageToolTraces({});
         setMessages([]);
         setCurrentChatId(null);
         setError('');
@@ -814,6 +839,8 @@ export const useAiChat = () => {
     setLoading(false);
     setStreamingContent('');
     setStreamingReasoning('');
+    setStreamingToolTraces([]);
+    setMessageToolTraces({});
     setMessages([]);
     setCurrentChatId(null);
     setError('');
@@ -839,6 +866,8 @@ export const useAiChat = () => {
     loading,
     streamingContent,
     streamingReasoning,
+    streamingToolTraces,
+    messageToolTraces,
     error,
     lastFailedInput: Boolean(lastFailedPayload),
     prompts,

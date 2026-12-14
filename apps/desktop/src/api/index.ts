@@ -31,6 +31,10 @@ import type {
   AiProxyStreamEvent,
   AiProxyStreamRequest,
   AiRuntimeTarget,
+  AiToolQuestionItem,
+  AiToolQuestionPage,
+  AiToolSearchResult,
+  AiToolStudyDiagnosis,
   ApiConfig,
   ApiConnectionResult,
   ChangeEvent,
@@ -553,6 +557,41 @@ export const abortAiProxyStream = async (requestId: string): Promise<boolean> =>
   return Boolean(await commands.aiProxyAbort(requestId));
 };
 
+export const getAiToolQuestionsByIds = async (ids: number[]): Promise<AiToolQuestionItem[]> => {
+  return (await commands.aiToolGetQuestionsByIds(ids)) ?? [];
+};
+
+export const searchAiToolQuestions = async (
+  query: string,
+  bankId?: number | null,
+  limit?: number | null,
+): Promise<AiToolSearchResult> => {
+  return await commands.aiToolSearchQuestions(query, bankId ?? null, limit ?? null);
+};
+
+export const listAiToolBankQuestions = async (params?: {
+  bankId?: number | null;
+  onlyWithoutAnalysis?: boolean | null;
+  questionType?: string | null;
+  page?: number | null;
+  pageSize?: number | null;
+}): Promise<AiToolQuestionPage> => {
+  return await commands.aiToolListBankQuestions(
+    params?.bankId ?? null,
+    params?.onlyWithoutAnalysis ?? null,
+    params?.questionType ?? null,
+    params?.page ?? null,
+    params?.pageSize ?? null,
+  );
+};
+
+export const getAiToolWrongBookAndWeakness = async (
+  bankId?: number | null,
+  limit?: number | null,
+): Promise<AiToolStudyDiagnosis> => {
+  return await commands.aiToolGetWrongBookAndWeakness(bankId ?? null, limit ?? null);
+};
+
 // ==================== Prompt API ====================
 
 export const getAllPrompts = async (): Promise<Prompt[]> => commands.promptGetAll();
@@ -939,6 +978,12 @@ export default {
     prepareChatContext: prepareAiChatContext,
     streamProxy: streamAiProxy,
     abortProxyStream: abortAiProxyStream,
+  },
+  aiTools: {
+    getQuestionsByIds: getAiToolQuestionsByIds,
+    searchQuestions: searchAiToolQuestions,
+    listBankQuestions: listAiToolBankQuestions,
+    getWrongBookAndWeakness: getAiToolWrongBookAndWeakness,
   },
   prompt: {
     getAll: getAllPrompts,

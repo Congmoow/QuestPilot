@@ -90,8 +90,9 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     await expect(page.getByText('知识点掌握度（BKT 模型）')).toBeVisible();
     await expect(page.getByText('题库快览')).toHaveCount(0);
 
-    // 独立操作日志页面可从看板顶部按钮进入并展示日志时间线
-    await page.getByRole('button', { name: '操作日志' }).click();
+    // 看板顶部不再保留冗余「操作日志」按钮；独立操作日志页面通过左侧导航进入并展示日志时间线
+    await expect(page.getByRole('button', { name: '操作日志' })).toHaveCount(0);
+    await page.getByRole('link', { name: '操作日志' }).click();
     await expect(page.getByRole('heading', { name: '操作日志', exact: true })).toBeVisible({
       timeout: 5000,
     });
@@ -1240,9 +1241,12 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
         expectedSizeBytes: 96267549,
         modelDir: 'C:\\Users\\demo\\models\\bge-small-zh-v1.5',
       };
+      let downloadInvokeCount = 0;
       w.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
         if (cmd === 'semantic_model_get_status') return state;
         if (cmd === 'semantic_model_download') {
+          downloadInvokeCount += 1;
+          (w as unknown as Record<string, unknown>).__semanticDownloadCount = downloadInvokeCount;
           const token = args?.onEvent;
           const emit = (msg: unknown) => w.__TAURI_RELEASE_SMOKE__.emitChannel(token, msg);
           return new Promise((resolve) => {
@@ -1254,7 +1258,7 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
               percent: 50,
               phase: 'downloading',
             });
-            setTimeout(() => {
+            (w as unknown as Record<string, unknown>).__completeSemanticDownload = () => {
               state = {
                 ...state,
                 activeBackend: 'bge-small-zh-v1.5',
@@ -1266,7 +1270,7 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
               };
               emit({ type: 'completed', status: state });
               resolve(state);
-            }, 80);
+            };
           });
         }
         if (cmd === 'semantic_model_set_backend') {
@@ -1313,6 +1317,39 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     await expect(page.getByTestId('semantic-backend-badge')).toContainText('轻量哈希 n-gram');
 
     await card.getByRole('button', { name: /按需下载并启用/ }).click();
+    await expect(page.getByTestId('semantic-download-progress')).toContainText('50%', {
+      timeout: 5000,
+    });
+
+    // 切换标签并关闭设置弹窗后重新进入，下载必须仍在后台继续且进度保持可见
+    await page.getByRole('button', { name: '外观' }).click();
+    await expect(page.getByTestId('local-semantic-model-card')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '系统设置' }).click();
+    await page.getByRole('button', { name: 'AI API' }).click();
+    await expect(page.getByTestId('semantic-download-progress')).toContainText('50%', {
+      timeout: 5000,
+    });
+    expect(
+      await page.evaluate(
+        () => (window as unknown as Record<string, unknown>).__semanticDownloadCount,
+      ),
+    ).toBe(1);
+
+    // 关闭设置弹窗期间后台完成下载，应全局弹出完成通知且回到设置页已启用
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const fn = (window as unknown as Record<string, unknown>).__completeSemanticDownload as
+        | (() => void)
+        | undefined;
+      fn?.();
+    });
+    await expect(page.getByText('BGE-Small-ZH 本地语义模型下载校验完成并已启用')).toBeVisible({
+      timeout: 5000,
+    });
+
+    await page.getByRole('button', { name: '系统设置' }).click();
+    await page.getByRole('button', { name: 'AI API' }).click();
     await expect(page.getByTestId('semantic-backend-badge')).toContainText(
       'BGE-Small-ZH (512 维)',
       {
@@ -1330,5 +1367,177 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     await expect(card.getByRole('button', { name: /按需下载并启用/ })).toBeVisible({
       timeout: 5000,
     });
+  });
+
+  test('AI 对话按需触发本地题库 Tool Calling（检索原题并展示工具调用轨迹）', async ({ page }) => {
+    await injectTauriSmokeHarness(page, {
+      settings_get_api_config: {
+        apiKey: '',
+        apiKeyPreview: 'sk-t••••ol',
+        hasApiKey: true,
+        apiUrl: 'https://api.deepseek.com',
+        modelId: 'deepseek-v4-flash',
+        provider: 'deepseek',
+      },
+      ai_prepare_chat_context: {
+        provider: 'openai',
+        apiUrl: 'https://api.deepseek.com',
+        modelId: 'deepseek-v4-flash',
+        systemPrompt: '你是 QuestPilot 学习助手，已配备本地只读题库工具',
+        contextSummary: {
+          enabled: true,
+          bankCount: 2,
+          totalQuestions: 272,
+          wrongCount: 0,
+          dueReviewCount: 0,
+          matchedQuestionCount: 0,
+          focusedBankName: null,
+        },
+      },
+      ai_tool_search_questions: {
+        query: '双边滤波',
+        engine: 'qp-local-ngram-v2',
+        totalReturned: 1,
+        items: [
+          {
+            id: 505,
+            bankId: 14,
+            bankName: '计算机视觉',
+            type: 'single',
+            content: '下列哪种滤波器在去噪的同时能较好地保持边缘信息？',
+            options: ['A. 均值滤波', 'B. 高斯滤波', 'C. 双边滤波', 'D. 方框滤波'],
+            answer: 'C',
+            analysis: null,
+            hasAnalysis: false,
+            similarity: 0.91,
+          },
+        ],
+      },
+      chat_history_save: {
+        id: 42,
+        title: '查双边滤波原题',
+        messages: [],
+        promptId: null,
+        createdAt: '2026-12-14 13:40:00',
+        updatedAt: '2026-12-14 13:40:00',
+      },
+    });
+
+    await page.goto('/#/ai-chat');
+    await expect(page.getByPlaceholder(/可直接问学情/)).toBeVisible({ timeout: 8000 });
+
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+        };
+        __TAURI_RELEASE_SMOKE__: {
+          emitChannel: (token: unknown, message: unknown) => void;
+        };
+      };
+      const origInvoke = w.__TAURI_INTERNALS__.invoke;
+      const toB64 = (text: string) => {
+        const bytes = new TextEncoder().encode(text);
+        let bin = '';
+        for (const b of bytes) bin += String.fromCharCode(b);
+        return btoa(bin);
+      };
+      let proxyRound = 0;
+
+      w.__TAURI_INTERNALS__.invoke = (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'ai_proxy_stream') {
+          void origInvoke(cmd, args);
+          proxyRound += 1;
+          const currentRound = proxyRound;
+          const token = args?.onEvent;
+          const emit = (msg: unknown) => w.__TAURI_RELEASE_SMOKE__.emitChannel(token, msg);
+
+          return new Promise<null>((resolve) => {
+            emit({
+              type: 'response',
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            });
+            if (currentRound === 1) {
+              setTimeout(() => {
+                emit({
+                  type: 'chunk',
+                  data: toB64(
+                    `data: ${JSON.stringify({
+                      id: 'tool-round-1',
+                      object: 'chat.completion.chunk',
+                      choices: [
+                        {
+                          index: 0,
+                          delta: {
+                            role: 'assistant',
+                            tool_calls: [
+                              {
+                                index: 0,
+                                id: 'call_e2e_505',
+                                type: 'function',
+                                function: {
+                                  name: 'search_questions',
+                                  arguments: '{"query":"双边滤波"}',
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    })}\n\n` +
+                      `data: ${JSON.stringify({
+                        id: 'tool-round-1',
+                        object: 'chat.completion.chunk',
+                        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+                      })}\n\n` +
+                      'data: [DONE]\n\n',
+                  ),
+                });
+                emit({ type: 'end' });
+                resolve(null);
+              }, 25);
+            } else {
+              setTimeout(() => {
+                emit({
+                  type: 'chunk',
+                  data: toB64(
+                    `data: ${JSON.stringify({
+                      id: 'tool-round-2',
+                      object: 'chat.completion.chunk',
+                      choices: [
+                        {
+                          index: 0,
+                          delta: {
+                            role: 'assistant',
+                            content:
+                              '已查到 [题目#505]：答案是 C（双边滤波），通过空间与像素双权重保边。',
+                          },
+                          finish_reason: 'stop',
+                        },
+                      ],
+                    })}\n\n` + 'data: [DONE]\n\n',
+                  ),
+                });
+                emit({ type: 'end' });
+                resolve(null);
+              }, 25);
+            }
+          });
+        }
+        return origInvoke(cmd, args);
+      };
+    });
+
+    await page.getByPlaceholder(/可直接问学情/).fill('题库里有没有关于双边滤波的题？');
+    await page.getByPlaceholder(/可直接问学情/).press('Enter');
+
+    await expect(page.getByText(/已查到 \[题目#505\]/)).toBeVisible({ timeout: 8000 });
+    const traceSummary = page.getByTestId('chat-tool-traces-done');
+    await expect(traceSummary).toContainText('已实时查阅本地题库（1 次调用）');
+
+    const toolCalls = await readTauriInvocations(page, 'ai_tool_search_questions');
+    expect(toolCalls).toHaveLength(1);
+    expect(toolCalls[0].args).toMatchObject({ query: '双边滤波' });
   });
 });

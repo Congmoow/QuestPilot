@@ -211,6 +211,26 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
     token: 'qp_rotated9876543210fedcba',
     requestCount: 0,
   },
+  ai_tool_get_questions_by_ids: [],
+  ai_tool_search_questions: {
+    query: '',
+    engine: 'qp-local-ngram-v2',
+    totalReturned: 0,
+    items: [],
+  },
+  ai_tool_list_bank_questions: {
+    page: 1,
+    pageSize: 15,
+    total: 0,
+    hasMore: false,
+    items: [],
+  },
+  ai_tool_get_wrong_book_and_weakness: {
+    totalWrongCount: 0,
+    dueReviewCount: 0,
+    wrongItems: [],
+    weakKnowledgePoints: [],
+  },
 };
 
 const SMOKE_HANDLERS: Record<string, unknown> = {

@@ -60,6 +60,14 @@ export const commands = {
 	aiProxyStream: (request: AiProxyStreamRequest, onEvent: Channel<AiProxyStreamEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("ai_proxy_stream", { request, onEvent }, options),
 	/**  取消指定 `request_id` 对应的流式代理连接。 */
 	aiProxyAbort: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ai_proxy_abort", { requestId }, options),
+	/**  按题目 ID 列表精确读取本地题库原题（最多 20 题）。 */
+	aiToolGetQuestionsByIds: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<AiToolQuestionItem[]>("ai_tool_get_questions_by_ids", { ids }, options),
+	/**  混合检索题库原题（显式题号 + 题干/选项/答案/解析关键词 + 本地语义向量）。 */
+	aiToolSearchQuestions: (query: string, bankId: number | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolSearchResult>("ai_tool_search_questions", { query, bankId, limit }, options),
+	/**  按题库、解析缺失状态与题型分页浏览真实原题（支持全量审查小规模题库或筛查无解析题）。 */
+	aiToolListBankQuestions: (bankId: number | null, onlyWithoutAnalysis: boolean | null, questionType: string | null, page: number | null, pageSize: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolQuestionPage>("ai_tool_list_bank_questions", { bankId, onlyWithoutAnalysis, questionType, page, pageSize }, options),
+	/**  查询错题本、FSRS 到期待复习数量与 BKT 薄弱知识点。 */
+	aiToolGetWrongBookAndWeakness: (bankId: number | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<AiToolStudyDiagnosis>("ai_tool_get_wrong_book_and_weakness", { bankId, limit }, options),
 	settingsGetWrongBookThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("settings_get_wrong_book_threshold", undefined, options),
 	settingsSetWrongBookThreshold: (threshold: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_wrong_book_threshold", { threshold }, options),
 	draftSave: (data: Value, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("draft_save", { data }, options),
@@ -142,6 +150,8 @@ export type AiChatContextOptions = {
 	bankId?: number | null,
 	/**  是否根据最新提问执行本地语义/全文检索，注入最相关的系统原题（默认开启）。 */
 	includeMatchedQuestions?: boolean,
+	/**  是否已向模型启用只读本地题库 Tool Calling（启用时系统提示词保持跨轮稳定，由模型按需调工具查题）。 */
+	toolsEnabled?: boolean | null,
 };
 
 export type AiFileAttachment = {
@@ -215,6 +225,56 @@ export type AiStudyContextSummary = {
 	dueReviewCount: number,
 	matchedQuestionCount: number,
 	focusedBankName: string | null,
+};
+
+export type AiToolQuestionItem = {
+	id: number,
+	bankId: number,
+	bankName: string,
+	type: string,
+	content: string,
+	options: string[],
+	answer: string,
+	analysis: string | null,
+	hasAnalysis: boolean,
+	similarity?: number | null,
+};
+
+export type AiToolQuestionPage = {
+	page: number,
+	pageSize: number,
+	total: number,
+	hasMore: boolean,
+	items: AiToolQuestionItem[],
+};
+
+export type AiToolSearchResult = {
+	query: string,
+	engine: string,
+	totalReturned: number,
+	items: AiToolQuestionItem[],
+};
+
+export type AiToolStudyDiagnosis = {
+	totalWrongCount: number,
+	dueReviewCount: number,
+	wrongItems: AiToolWrongItem[],
+	weakKnowledgePoints: AiToolWeakKnowledgePoint[],
+};
+
+export type AiToolWeakKnowledgePoint = {
+	bankId: number,
+	bankName: string,
+	name: string,
+	masteryPercent: number,
+	evidenceCount: number,
+	questionCount: number,
+};
+
+export type AiToolWrongItem = {
+	question: AiToolQuestionItem,
+	wrongCount: number,
+	correctCount: number,
 };
 
 export type ApiConfig = {
