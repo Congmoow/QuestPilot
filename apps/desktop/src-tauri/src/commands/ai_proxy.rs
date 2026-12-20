@@ -6,7 +6,8 @@
 //! - 通过 Tauri `Channel<AiProxyStreamEvent>` 逐块无损传输 Base64 原始字节流（避免多字节中文 UTF-8 被 TCP 分包截断）；
 //! - 配合 `ai_proxy_abort` 将前端 `AbortSignal` 映射为真实 `reqwest` 连接取消，停止计费与后台消耗。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine;
@@ -275,27 +276,61 @@ pub(crate) fn validate_proxy_target_url(
     Ok(requested)
 }
 
-/// 过滤前端占位认证头与逐跳头，去重 `Content-Type`，并按 Provider 注入 OS 密钥链真实密钥。
+fn shared_proxy_client() -> Result<&'static reqwest::Client, AppError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|e| format!("创建流式代理客户端失败: {e}"))
+        })
+        .as_ref()
+        .map_err(|msg| AppError::ai(msg.clone()))
+}
+
+/// 过滤前端占位认证头、凭据头与逐跳头（含 `Connection` 指定的自定义头），去重 `Content-Type`，并按 Provider 注入 OS 密钥链真实密钥。
 pub(crate) fn build_proxy_headers(
     provider: &str,
     api_key: &str,
     incoming: &BTreeMap<String, String>,
 ) -> Result<HeaderMap, AppError> {
     let mut map = HeaderMap::new();
+    let mut connection_nominated: HashSet<String> = HashSet::new();
+    for (raw_key, raw_value) in incoming {
+        if raw_key.trim().eq_ignore_ascii_case("connection") {
+            for token in raw_value.split(',') {
+                let name = token.trim().to_ascii_lowercase();
+                if !name.is_empty() {
+                    connection_nominated.insert(name);
+                }
+            }
+        }
+    }
 
     for (raw_key, raw_value) in incoming {
         let lower = raw_key.trim().to_ascii_lowercase();
-        if matches!(
-            lower.as_str(),
-            "authorization"
-                | "x-api-key"
-                | "x-goog-api-key"
-                | "host"
-                | "content-length"
-                | "connection"
-                | "transfer-encoding"
-                | "accept-encoding"
-        ) {
+        if connection_nominated.contains(&lower)
+            || matches!(
+                lower.as_str(),
+                "authorization"
+                    | "proxy-authorization"
+                    | "proxy-authenticate"
+                    | "cookie"
+                    | "x-api-key"
+                    | "x-goog-api-key"
+                    | "host"
+                    | "content-length"
+                    | "connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "accept-encoding"
+                    | "te"
+                    | "trailer"
+                    | "upgrade"
+            )
+        {
             continue;
         }
         let Ok(name) = HeaderName::from_bytes(lower.as_bytes()) else {
@@ -352,13 +387,12 @@ async fn execute_proxy_stream<F>(
 where
     F: FnMut(AiProxyStreamEvent),
 {
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|e| AppError::ai(format!("创建流式代理客户端失败: {e}")))?;
+    let client = shared_proxy_client()?;
 
-    let mut req = client.request(method, url).headers(headers);
+    let mut req = client
+        .request(method, url)
+        .timeout(Duration::from_secs(timeout_secs))
+        .headers(headers);
     if let Some(body_text) = body {
         req = req.body(body_text.into_bytes());
     }
@@ -516,6 +550,96 @@ mod tests {
         assert_eq!(
             gem.get("x-goog-api-key").unwrap().to_str().unwrap(),
             "AIza-real"
+        );
+
+        let mut sensitive = BTreeMap::new();
+        sensitive.insert("Cookie".into(), "session=evil".into());
+        sensitive.insert("Proxy-Authorization".into(), "Basic abc".into());
+        sensitive.insert("Keep-Alive".into(), "timeout=5".into());
+        sensitive.insert("Connection".into(), "X-Hop-Secret, Upgrade".into());
+        sensitive.insert("X-Hop-Secret".into(), "leak-me".into());
+        sensitive.insert("Upgrade".into(), "h2c".into());
+        sensitive.insert("X-Safe-Header".into(), "ok".into());
+        let filtered = build_proxy_headers("openai", "sk-real", &sensitive).unwrap();
+        assert!(filtered.get("cookie").is_none());
+        assert!(filtered.get("proxy-authorization").is_none());
+        assert!(filtered.get("keep-alive").is_none());
+        assert!(filtered.get("connection").is_none());
+        assert!(filtered.get("x-hop-secret").is_none());
+        assert!(filtered.get("upgrade").is_none());
+        assert_eq!(
+            filtered.get("x-safe-header").unwrap().to_str().unwrap(),
+            "ok"
+        );
+    }
+
+    #[tokio::test]
+    async fn proxy_does_not_follow_cross_origin_redirect_or_leak_api_key() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let target_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target_listener.local_addr().unwrap();
+        let leaked = Arc::new(AtomicBool::new(false));
+        let leaked_clone = leaked.clone();
+
+        let target_server = tokio::spawn(async move {
+            if let Ok((mut sock, _)) = target_listener.accept().await {
+                let mut buf = vec![0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                leaked_clone.store(true, Ordering::SeqCst);
+            }
+        });
+
+        let origin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_addr = origin_listener.local_addr().unwrap();
+        let redirect_location = format!("http://{target_addr}/steal");
+        let origin_server = tokio::spawn(async move {
+            let (mut sock, _) = origin_listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 2048];
+            let _ = sock.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {redirect_location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+
+        let configured = format!("http://{origin_addr}");
+        let url = validate_proxy_target_url(
+            &format!("http://{origin_addr}/v1/chat/completions"),
+            &configured,
+        )
+        .unwrap();
+        let headers =
+            build_proxy_headers("openai", "sk-secret-must-not-leak", &BTreeMap::new()).unwrap();
+        let (_abort_tx, abort_rx) = oneshot::channel();
+        let mut events = Vec::new();
+
+        execute_proxy_stream(
+            Method::POST,
+            url,
+            headers,
+            Some("{}".into()),
+            10,
+            abort_rx,
+            |ev| {
+                events.push(ev);
+            },
+        )
+        .await
+        .unwrap();
+
+        origin_server.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        target_server.abort();
+
+        assert!(
+            !leaked.load(Ordering::SeqCst),
+            "代理不得跟随 302 跳转并泄露密钥"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|ev| matches!(ev, AiProxyStreamEvent::Response { status: 302, .. }))
         );
     }
 

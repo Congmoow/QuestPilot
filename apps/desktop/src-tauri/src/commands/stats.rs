@@ -67,11 +67,14 @@ pub async fn db_subscribe_changes(
     on_change: Channel<DbChangedBatch>,
 ) -> Result<(), AppError> {
     let mut rx = state.subscribe_changes();
-    let services = state.services().await;
+    let store_slot = state.store_slot();
+    let secrets = state.secrets_handle();
+    let initial_services =
+        qp_app::AppServices::new(store_slot.read().await.clone(), secrets.clone());
     let mut last_sent_seq = since_seq.unwrap_or(0);
 
     if let Some(cursor) = since_seq {
-        let missed = services.list_changes_since(cursor, 500).await?;
+        let missed = initial_services.list_changes_since(cursor, 500).await?;
         if let Some(latest_seq) = missed.last().map(|event| event.seq) {
             last_sent_seq = latest_seq;
             let _ = on_change.send(DbChangedBatch {
@@ -102,7 +105,9 @@ pub async fn db_subscribe_changes(
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "实时变更流滞后，执行增量补齐");
-                    match services.list_changes_since(last_sent_seq, 500).await {
+                    let live_services =
+                        qp_app::AppServices::new(store_slot.read().await.clone(), secrets.clone());
+                    match live_services.list_changes_since(last_sent_seq, 500).await {
                         Ok(events) => {
                             if let Some(latest_seq) = events.last().map(|event| event.seq) {
                                 last_sent_seq = latest_seq;

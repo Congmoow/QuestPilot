@@ -77,6 +77,19 @@ pub struct PracticeRecordInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PracticeFinishInput {
+    #[serde(default)]
+    #[specta(optional)]
+    pub bank_id: Option<i64>,
+    pub mode: String,
+    pub results: Vec<WrongBookPracticeResult>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub threshold: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PracticeRecord {
     pub id: i64,
     pub bank_id: i64,

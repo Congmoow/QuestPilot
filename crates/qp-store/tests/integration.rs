@@ -588,13 +588,19 @@ async fn secret_store_write_failure_never_persists_plaintext_api_key() {
         .unwrap_err();
     assert_eq!(err.code, qp_domain::ErrorCode::SecretStoreUnavailable);
 
-    // 直接查询 SQLite settings 表，确认绝无明文 API Key 落盘
+    // 直接查询 SQLite settings 表，确认绝无明文 API Key 或半成品配置落盘
     let row: Option<(String,)> =
         sqlx::query_as("SELECT value FROM settings WHERE key = 'ai_api_key'")
             .fetch_optional(store.pool())
             .await
             .unwrap();
     assert!(row.is_none());
+    let url_row: Option<(String,)> =
+        sqlx::query_as("SELECT value FROM settings WHERE key = 'ai_api_url'")
+            .fetch_optional(store.pool())
+            .await
+            .unwrap();
+    assert!(url_row.is_none());
 }
 
 #[tokio::test]
@@ -1679,4 +1685,480 @@ async fn step2_semantic_embeddings_migrate_cleanly_when_provider_changes() {
     );
     assert_eq!(row_after.get::<i64, _>("dim"), 384);
     assert_eq!(row_after.get::<i64, _>("blen"), 384 * 4);
+}
+
+struct FailingNamedSecretStore {
+    master: std::sync::Mutex<Option<String>>,
+}
+
+impl SecretStore for FailingNamedSecretStore {
+    fn read_api_key(&self) -> Option<String> {
+        self.master.lock().unwrap().clone()
+    }
+
+    fn write_api_key(&self, key: &str) -> Result<(), qp_domain::DomainError> {
+        *self.master.lock().unwrap() = Some(key.to_string());
+        Ok(())
+    }
+
+    fn delete_api_key(&self) -> Result<(), qp_domain::DomainError> {
+        *self.master.lock().unwrap() = None;
+        Ok(())
+    }
+
+    fn write_named_secret(&self, _account: &str, _key: &str) -> Result<(), qp_domain::DomainError> {
+        Err(qp_domain::DomainError::SecretStore(
+            "模拟 Profile 密钥槽位写入失败".into(),
+        ))
+    }
+}
+
+#[tokio::test]
+async fn set_api_config_and_profile_migration_propagate_named_secret_errors() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let secrets = Arc::new(FailingNamedSecretStore {
+        master: std::sync::Mutex::new(Some("legacy-master-key".into())),
+    });
+    let app = AppServices::new(store.clone(), secrets.clone());
+
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai_api_url', 'https://api.openai.com')",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+
+    // 首次纳管迁移时若命名槽位写入失败，必须报错且不得写入半成品 profile-default
+    let err = app.list_api_profiles().await.unwrap_err();
+    assert_eq!(err.code, qp_domain::ErrorCode::SecretStoreUnavailable);
+    assert_eq!(secrets.read_api_key().as_deref(), Some("legacy-master-key"));
+    let profile_row: Option<(String,)> =
+        sqlx::query_as("SELECT value FROM settings WHERE key = 'ai_api_profiles'")
+            .fetch_optional(store.pool())
+            .await
+            .unwrap();
+    assert!(profile_row.is_none());
+
+    // 若已存在激活方案，set_api_config 写入方案密钥失败时也必须报错且不得覆盖主密钥
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai_active_profile_id', 'p1'), ('ai_api_profiles', '[{\"id\":\"p1\",\"name\":\"P1\",\"provider\":\"openai\",\"apiUrl\":\"https://api.openai.com\",\"modelId\":\"gpt-4o\",\"updatedAt\":\"0\"}]')",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let err2 = app
+        .set_api_config(ApiConfig {
+            provider: "openai".into(),
+            api_key: "new-key".into(),
+            api_url: "https://api.openai.com".into(),
+            model_id: "gpt-4o".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err2.code, qp_domain::ErrorCode::SecretStoreUnavailable);
+    assert_eq!(secrets.read_api_key().as_deref(), Some("legacy-master-key"));
+}
+
+#[tokio::test]
+async fn fsrs_review_rating_honors_wrong_book_threshold_setting() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "阈值测试".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let q = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "地球是圆的".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    app.set_wrong_book_threshold(2).await.unwrap();
+    app.submit_review_rating(q.id, qp_domain::FsrsRating::Again)
+        .await
+        .unwrap();
+    app.submit_review_rating(q.id, qp_domain::FsrsRating::Good)
+        .await
+        .unwrap();
+    let mid: i64 =
+        sqlx::query_scalar("SELECT in_wrong_book FROM review_states WHERE question_id = ?1")
+            .bind(q.id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(mid, 1, "连续答对 1 次小于阈值 2，应仍在错题本");
+
+    app.submit_review_rating(q.id, qp_domain::FsrsRating::Good)
+        .await
+        .unwrap();
+    let after: i64 =
+        sqlx::query_scalar("SELECT in_wrong_book FROM review_states WHERE question_id = ?1")
+            .bind(q.id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(after, 0, "连续答对 2 次达到阈值 2，应自动移出错题本");
+}
+
+#[tokio::test]
+async fn editing_analysis_md_invalidates_embedding_cache_and_recalls_new_term() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "向量失效测试".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let q = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "简述操作系统调度算法。".into(),
+                options: None,
+                answer: "先来先服务与时间片轮转".into(),
+                analysis: Some("基础概念".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let hits = app
+        .search_questions_semantic(Some(bank.id), "操作系统调度".into(), Some(5))
+        .await
+        .unwrap();
+    let _ = hits;
+    let hash_before: String =
+        sqlx::query_scalar("SELECT content_hash FROM question_embeddings WHERE question_id = ?1")
+            .bind(q.id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+
+    // 即使绕过 QuestionPort::update 直接修改 analysis_md，哈希对比也必须检测到变更并刷新向量
+    sqlx::query("UPDATE questions SET analysis_md = '补充双边滤波与高斯核特性分析' WHERE id = ?1")
+        .bind(q.id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+    let hits = app
+        .search_questions_semantic(Some(bank.id), "双边滤波与高斯核".into(), Some(5))
+        .await
+        .unwrap();
+    let hash_after: String =
+        sqlx::query_scalar("SELECT content_hash FROM question_embeddings WHERE question_id = ?1")
+            .bind(q.id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_ne!(hash_before, hash_after);
+    assert!(hits.iter().any(|h| h.question.id == q.id));
+}
+
+#[tokio::test]
+async fn vacuum_snapshot_preserves_existing_backup_on_failure() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("src.db");
+    let backup_path = dir.path().join("backups").join("existing.db");
+    std::fs::create_dir_all(backup_path.parent().unwrap()).unwrap();
+    std::fs::write(&backup_path, b"OLD_VALID_BACKUP").unwrap();
+
+    let store = SqliteStore::open(&db_path).await.unwrap();
+    store.close().await;
+
+    let err = qp_store::upgrade::vacuum_snapshot(store.pool(), &backup_path)
+        .await
+        .expect_err("关闭连接池后执行 VACUUM INTO 应失败");
+    let _ = err;
+    assert_eq!(std::fs::read(&backup_path).unwrap(), b"OLD_VALID_BACKUP");
+}
+
+#[tokio::test]
+async fn knowledge_points_reject_cross_bank_parent_and_links() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store, Arc::new(InMemorySecretStore::default()));
+    let bank_a = app
+        .create_bank(CreateQuestionBankInput {
+            name: "题库A".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let bank_b = app
+        .create_bank(CreateQuestionBankInput {
+            name: "题库B".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let kp_a = app
+        .create_knowledge_point(bank_a.id, "KP-A".into(), None)
+        .await
+        .unwrap();
+    let q_b = app
+        .create_question(
+            bank_b.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "B题".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let parent_err = app
+        .create_knowledge_point(bank_b.id, "KP-B-Child".into(), Some(kp_a.id))
+        .await
+        .expect_err("跨库父知识点必须被拒绝");
+    assert_eq!(parent_err.code, qp_domain::ErrorCode::ValidationFailed);
+
+    let link_err = app
+        .link_question_knowledge_points(q_b.id, vec![kp_a.id])
+        .await
+        .expect_err("跨库题目知识点关联必须被拒绝");
+    assert_eq!(link_err.code, qp_domain::ErrorCode::ValidationFailed);
+}
+
+#[tokio::test]
+async fn question_update_preserves_short_rubric_and_extra_fill_answers() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "载荷保留测试".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let q_short = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "简述 ACID。".into(),
+                options: None,
+                answer: "原子性、一致性、隔离性、持久性".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let rich_short = serde_json::to_string(&qp_domain::QuestionKind::Short {
+        reference_answer: "原子性、一致性、隔离性、持久性".into(),
+        rubric: Some("答出四要素各得 2.5 分".into()),
+    })
+    .unwrap();
+    sqlx::query("UPDATE questions SET payload = ?1 WHERE id = ?2")
+        .bind(&rich_short)
+        .bind(q_short.id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+    let _ = app
+        .update_question(
+            q_short.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "简述数据库事务 ACID。".into(),
+                options: None,
+                answer: "原子性、一致性、隔离性、持久性".into(),
+                analysis: Some("新增解析".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let after_short: String = sqlx::query_scalar("SELECT payload FROM questions WHERE id = ?1")
+        .bind(q_short.id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(after_short.contains("答出四要素各得 2.5 分"));
+
+    let q_fill = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "fill".into(),
+                content: "HTTP 默认端口是 ___。".into(),
+                options: None,
+                answer: "80".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let rich_fill = serde_json::to_string(&qp_domain::QuestionKind::Fill {
+        blanks: vec![qp_domain::FillBlankSpec {
+            acceptable_answers: vec!["80".into(), "八十".into()],
+        }],
+    })
+    .unwrap();
+    sqlx::query("UPDATE questions SET payload = ?1 WHERE id = ?2")
+        .bind(&rich_fill)
+        .bind(q_fill.id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+    let _ = app
+        .update_question(
+            q_fill.id,
+            CreateQuestionInput {
+                r#type: "fill".into(),
+                content: "HTTP 协议默认端口是 ___。".into(),
+                options: None,
+                answer: "80".into(),
+                analysis: Some("更新题干".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let after_fill: String = sqlx::query_scalar("SELECT payload FROM questions WHERE id = ?1")
+        .bind(q_fill.id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(after_fill.contains("八十"));
+}
+
+#[tokio::test]
+async fn finish_practice_session_is_atomic_and_links_attempts_across_banks() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let b1 = app
+        .create_bank(CreateQuestionBankInput {
+            name: "B1".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let b2 = app
+        .create_bank(CreateQuestionBankInput {
+            name: "B2".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let q1 = app
+        .create_question(
+            b1.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "Q1".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let q2 = app
+        .create_question(
+            b2.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "Q2".into(),
+                options: None,
+                answer: "错误".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    app.finish_practice_session(qp_domain::PracticeFinishInput {
+        bank_id: None,
+        mode: "wrong_book".into(),
+        results: vec![
+            WrongBookPracticeResult {
+                question_id: q1.id,
+                bank_id: b1.id,
+                is_correct: true,
+            },
+            WrongBookPracticeResult {
+                question_id: q2.id,
+                bank_id: b2.id,
+                is_correct: false,
+            },
+        ],
+        threshold: Some(2),
+    })
+    .await
+    .unwrap();
+
+    let session_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM practice_sessions")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    let linked_attempts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM attempts WHERE session_id IS NOT NULL")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(session_count, 2);
+    assert_eq!(linked_attempts, 2);
+}
+
+#[tokio::test]
+async fn get_forecast_includes_wrong_book_cards_in_today_bucket() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "预测一致性测试".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let q = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "预测一致".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    app.set_wrong_book_threshold(3).await.unwrap();
+    app.submit_review_rating(q.id, qp_domain::FsrsRating::Again)
+        .await
+        .unwrap();
+    app.submit_review_rating(q.id, qp_domain::FsrsRating::Good)
+        .await
+        .unwrap();
+
+    let due = app
+        .get_due_review_queue(Some(bank.id), Some(10))
+        .await
+        .unwrap();
+    let forecast = app
+        .get_review_forecast(Some(bank.id), Some(7))
+        .await
+        .unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(forecast[0].due_count, 1);
 }

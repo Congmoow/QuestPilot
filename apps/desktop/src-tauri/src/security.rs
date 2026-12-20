@@ -1,11 +1,47 @@
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::RwLock;
 
 use qp_domain::AppError;
 
 const MAX_AUTHORIZED_PATHS: usize = 2048;
+
+/// 打开已授权文件并在读取流上强制执行大小上限（消除 metadata 检查与读取之间的 TOCTOU）。
+pub fn read_file_bytes_limited(
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, AppError> {
+    let file =
+        fs::File::open(path).map_err(|e| AppError::config(format!("读取{label}失败: {e}")))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| AppError::config(format!("读取{label}信息失败: {e}")))?;
+    if meta.len() > max_bytes {
+        let mb = max_bytes / (1024 * 1024);
+        return Err(AppError::config(format!("{label}大小不能超过 {mb} MB")));
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| AppError::config(format!("读取{label}失败: {e}")))?;
+    if buf.len() as u64 > max_bytes {
+        let mb = max_bytes / (1024 * 1024);
+        return Err(AppError::config(format!("{label}大小不能超过 {mb} MB")));
+    }
+    Ok(buf)
+}
+
+pub fn read_text_file_limited(
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<String, AppError> {
+    let bytes = read_file_bytes_limited(path, max_bytes, label)?;
+    String::from_utf8(bytes).map_err(|e| AppError::config(format!("读取{label}失败: {e}")))
+}
 
 /// IPC 文件路径授权白名单。
 ///

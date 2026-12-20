@@ -689,9 +689,16 @@ pub async fn parse_questions_with_ai(config: &AiConfig, content: &str) -> Result
 }
 
 pub fn detect_provider(base_url: &str) -> &'static str {
-    if base_url.contains("anthropic.com") {
+    let host = Url::parse(base_url.trim())
+        .ok()
+        .and_then(|url| {
+            url.host_str()
+                .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+        })
+        .unwrap_or_default();
+    if host == "anthropic.com" || host.ends_with(".anthropic.com") {
         "anthropic"
-    } else if base_url.contains("generativelanguage.googleapis.com") {
+    } else if host == "generativelanguage.googleapis.com" {
         "gemini"
     } else {
         "openai"
@@ -894,20 +901,33 @@ async fn send_request(request: &AiRequest) -> Result<Value, String> {
     send_request_with_timeout(request, 60).await
 }
 
+fn shared_ai_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> =
+        std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(25))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 async fn send_request_with_timeout(
     request: &AiRequest,
     timeout_secs: u64,
 ) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))?;
+    let client = shared_ai_client()?;
     let payload_bytes = serde_json::to_vec(&request.body)
         .map_err(|error| format!("序列化 AI 请求体失败: {error}"))?;
     let headers = build_reqwest_headers(&request.headers)?;
 
     let response = client
         .post(request.url.as_str())
+        .timeout(Duration::from_secs(timeout_secs))
         .headers(headers)
         .body(payload_bytes)
         .send()
@@ -984,9 +1004,11 @@ fn join_url(base_url: &str, path: &str) -> Result<String, String> {
 }
 
 fn validate_url(value: &str) -> Result<String, String> {
-    Url::parse(value)
-        .map(|_| value.to_string())
-        .map_err(|_| format!("无效的 API URL: {value}"))
+    let parsed = Url::parse(value).map_err(|_| format!("无效的 API URL: {value}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(format!("无效的 API URL（仅支持 HTTP/HTTPS）: {value}"));
+    }
+    Ok(value.to_string())
 }
 
 fn format_anthropic_body(body: Value) -> Value {

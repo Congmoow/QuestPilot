@@ -193,6 +193,9 @@ export async function streamParseQuestions(options: {
   // 兼容未配置流式代理 mock 的轻量测试环境
   if (!target || !target.apiUrl) {
     const legacy = await api.ai.parseQuestions(content);
+    if (abortSignal?.aborted) {
+      return { questions: [], chunkErrors: [], chunks: { total: 0, success: 0 }, aborted: true };
+    }
     const questions = legacy.questions ?? [];
     for (const q of questions) {
       onQuestion?.(q);
@@ -283,6 +286,10 @@ export async function streamParseQuestions(options: {
       if (yieldedInChunk === 0) {
         try {
           const fallback = await api.ai.parseQuestions(chunkText);
+          if (abortSignal?.aborted) {
+            aborted = true;
+            break;
+          }
           const fallbackQuestions = fallback.questions ?? [];
           if (fallbackQuestions.length > 0) {
             for (const q of fallbackQuestions) {
@@ -298,6 +305,10 @@ export async function streamParseQuestions(options: {
             continue;
           }
         } catch {
+          if (abortSignal?.aborted) {
+            aborted = true;
+            break;
+          }
           // 保留原始流式错误信息
         }
       }
@@ -333,6 +344,9 @@ export async function streamParseQuestionsFromImages(options: {
   const target = await api.ai.getRuntimeTarget();
   if (!target || !target.apiUrl) {
     const legacy = await api.ai.parseQuestionsFromImages(images, extraText ?? null);
+    if (abortSignal?.aborted) {
+      return { questions: [], chunkErrors: [], chunks: { total: 0, success: 0 }, aborted: true };
+    }
     const questions = legacy.questions ?? [];
     for (const q of questions) {
       onQuestion?.(q);
@@ -444,6 +458,10 @@ export async function streamParseQuestionsFromImages(options: {
             batch,
             idx === 0 ? (extraText ?? null) : null,
           );
+          if (abortSignal?.aborted) {
+            aborted = true;
+            break;
+          }
           const fallbackQuestions = fallback.questions ?? [];
           if (fallbackQuestions.length > 0) {
             for (const q of fallbackQuestions) {
@@ -459,6 +477,10 @@ export async function streamParseQuestionsFromImages(options: {
             continue;
           }
         } catch {
+          if (abortSignal?.aborted) {
+            aborted = true;
+            break;
+          }
           // 保留原始流式错误信息
         }
       }

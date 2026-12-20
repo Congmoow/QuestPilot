@@ -299,7 +299,7 @@ export const useQuestionPreview = () => {
     }
   };
 
-  const handleSaveEditQuestion = async (data: Partial<CreateQuestionInput>) => {
+  const handleSaveEditQuestion = async (data: CreateQuestionInput) => {
     if (!editingQuestion || selectedBankId === null) return;
     await editQuestion(editingQuestion.id, data);
     toast.success('题目已更新');

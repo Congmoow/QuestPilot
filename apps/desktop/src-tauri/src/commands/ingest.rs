@@ -4,11 +4,12 @@ use base64::Engine;
 use qp_domain::AppError;
 use qp_ingest::{
     DocumentExtractResult, IngestParseResult, export_anki_apkg, extract_document_bytes,
-    extract_document_file, parse_document_file,
+    parse_document_bytes,
 };
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::security::read_file_bytes_limited;
 use crate::state::AppState;
 
 use super::FileSaveResult;
@@ -53,7 +54,12 @@ pub async fn ingest_parse_file(
 ) -> Result<IngestParseResult, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        parse_document_file(&authorized_path).map_err(AppError::config)
+        let bytes = read_file_bytes_limited(&authorized_path, MAX_DOCUMENT_FILE_BYTES, "单个文档")?;
+        let file_name = authorized_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("document");
+        parse_document_bytes(file_name, &bytes).map_err(AppError::config)
     })
     .await
     .map_err(|e| AppError::config(format!("解析文档任务失败: {e}")))?
@@ -68,12 +74,12 @@ pub async fn document_extract_file(
 ) -> Result<DocumentExtractResult, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        let meta = fs::metadata(&authorized_path)
-            .map_err(|e| AppError::config(format!("读取文档信息失败: {e}")))?;
-        if meta.len() > MAX_DOCUMENT_FILE_BYTES {
-            return Err(AppError::config("单个文档大小不能超过 50 MB"));
-        }
-        extract_document_file(&authorized_path).map_err(AppError::config)
+        let bytes = read_file_bytes_limited(&authorized_path, MAX_DOCUMENT_FILE_BYTES, "单个文档")?;
+        let file_name = authorized_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("document");
+        extract_document_bytes(file_name, &bytes).map_err(AppError::config)
     })
     .await
     .map_err(|e| AppError::config(format!("提取文档内容任务失败: {e}")))?

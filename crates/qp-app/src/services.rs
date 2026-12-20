@@ -7,12 +7,12 @@ use qp_domain::{
     CreateQuestionBankInput, CreateQuestionInput, DailyActivityPoint, DashboardStats,
     DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode, FsrsForecastDay,
     FsrsOptimizationResult, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportError,
-    ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeRecord,
-    PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionRevision,
-    SemanticDedupResult, SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem,
-    WrongBookPracticeResult, default_if_blank, normalize_description, optimize_fsrs_parameters,
-    validate_bank_name, validate_messages, validate_non_blank, validate_practice_counts,
-    validate_theme,
+    ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput,
+    PracticeRecord, PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank,
+    QuestionRevision, SemanticDedupResult, SimilarQuestion, TypeDistribution,
+    WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
+    default_if_blank, normalize_description, optimize_fsrs_parameters, validate_bank_name,
+    validate_messages, validate_non_blank, validate_practice_counts, validate_theme,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -401,6 +401,19 @@ impl AppServices {
         Ok(PracticePort::get_all_stats(self.store.as_ref()).await?)
     }
 
+    /// 原子结算一次练习或错题重练会话：在单一数据库事务内写入 `practice_sessions`、
+    /// 关联 `session_id` 的 `attempts`、FSRS `review_states` 与 BKT 知识点掌握度。
+    pub async fn finish_practice_session(
+        &self,
+        input: PracticeFinishInput,
+    ) -> Result<(), AppError> {
+        let effective_threshold = match input.threshold {
+            Some(v) if v > 0 => v,
+            _ => self.get_wrong_book_threshold().await?,
+        };
+        Ok(PracticePort::finish_session(self.store.as_ref(), &input, effective_threshold).await?)
+    }
+
     pub async fn get_wrong_book_counts(&self) -> Result<Vec<WrongBookCount>, AppError> {
         Ok(WrongBookPort::get_counts_by_bank(self.store.as_ref()).await?)
     }
@@ -497,7 +510,7 @@ impl AppServices {
     }
 
     pub async fn get_wrong_book_threshold(&self) -> Result<i64, AppError> {
-        let raw = SettingsPort::get_setting(self.store.as_ref(), "wrong_book_threshold").await?;
+        let raw = SettingsPort::get_setting(self.store.as_ref(), WRONG_BOOK_THRESHOLD_KEY).await?;
         Ok(raw
             .and_then(|v| v.parse::<i64>().ok())
             .filter(|v| *v > 0)
@@ -508,7 +521,7 @@ impl AppServices {
         let safe = if threshold > 0 { threshold } else { 3 };
         SettingsPort::set_setting(
             self.store.as_ref(),
-            "wrong_book_threshold",
+            WRONG_BOOK_THRESHOLD_KEY,
             &safe.to_string(),
         )
         .await?;
@@ -585,35 +598,62 @@ impl AppServices {
     /// 保存 API 配置：非空密钥**仅写入系统密钥库**并删除 SQLite 明文行，避免密钥落盘泄露。
     pub async fn set_api_config(&self, config: ApiConfig) -> Result<(), AppError> {
         let trimmed_key = config.api_key.trim();
-        if !trimmed_key.is_empty() {
-            self.secrets.write_api_key(trimmed_key)?;
-            SettingsPort::delete_setting(self.store.as_ref(), "ai_api_key").await?;
-        }
         let resolved_url = default_if_blank(&config.api_url, "https://api.openai.com");
         let resolved_model = default_if_blank(&config.model_id, "gpt-3.5-turbo");
         let resolved_provider = default_if_blank(&config.provider, "custom");
+
+        // 先检查并写入关联的激活配置方案密钥槽位，失败时中止保存避免出现主密钥与方案密钥不一致或静默丢失
+        let active_id =
+            SettingsPort::get_setting(self.store.as_ref(), SETTINGS_ACTIVE_PROFILE_ID_KEY).await?;
+        let mut stored_profiles = if active_id.is_some() {
+            Some(self.load_raw_profiles().await?)
+        } else {
+            None
+        };
+        let active_profile_exists = active_id
+            .as_deref()
+            .zip(stored_profiles.as_deref())
+            .is_some_and(|(id, list)| list.iter().any(|p| p.id == id));
+
+        if !trimmed_key.is_empty() {
+            let prev_profile_key = if active_profile_exists && let Some(id) = active_id.as_deref() {
+                let slot = profile_secret_account(id);
+                let prev = self.secrets.read_named_secret(&slot);
+                self.secrets.write_named_secret(&slot, trimmed_key)?;
+                Some((slot, prev))
+            } else {
+                None
+            };
+            if let Err(err) = self.secrets.write_api_key(trimmed_key) {
+                if let Some((slot, prev)) = prev_profile_key {
+                    match prev {
+                        Some(old) => {
+                            let _ = self.secrets.write_named_secret(&slot, &old);
+                        }
+                        None => {
+                            let _ = self.secrets.delete_named_secret(&slot);
+                        }
+                    }
+                }
+                return Err(err.into());
+            }
+            SettingsPort::delete_setting(self.store.as_ref(), "ai_api_key").await?;
+        }
 
         SettingsPort::set_setting(self.store.as_ref(), "ai_api_url", &resolved_url).await?;
         SettingsPort::set_setting(self.store.as_ref(), "ai_model_id", &resolved_model).await?;
         SettingsPort::set_setting(self.store.as_ref(), "ai_provider", &resolved_provider).await?;
 
-        // 若已存在当前启用配置方案，则同步更新该方案（保持旧调用路径与多方案列表一致）
-        if let Some(active_id) =
-            SettingsPort::get_setting(self.store.as_ref(), SETTINGS_ACTIVE_PROFILE_ID_KEY).await?
+        // 若已存在当前启用配置方案，则同步更新该方案元数据（保持旧调用路径与多方案列表一致）
+        if let Some(id) = active_id
+            && let Some(ref mut stored) = stored_profiles
+            && let Some(item) = stored.iter_mut().find(|p| p.id == id)
         {
-            let mut stored = self.load_raw_profiles().await?;
-            if let Some(item) = stored.iter_mut().find(|p| p.id == active_id) {
-                item.provider = resolved_provider;
-                item.api_url = resolved_url;
-                item.model_id = resolved_model;
-                item.updated_at = now_unix_millis().to_string();
-                if !trimmed_key.is_empty() {
-                    let _ = self
-                        .secrets
-                        .write_named_secret(&profile_secret_account(&active_id), trimmed_key);
-                }
-                self.persist_raw_profiles(&stored).await?;
-            }
+            item.provider = resolved_provider;
+            item.api_url = resolved_url;
+            item.model_id = resolved_model;
+            item.updated_at = now_unix_millis().to_string();
+            self.persist_raw_profiles(stored).await?;
         }
 
         SettingsPort::add_operation_log(self.store.as_ref(), "更改设置", "更新 AI API 配置")
@@ -673,9 +713,8 @@ impl AppServices {
                     .unwrap_or_else(|| "gpt-4o-mini".to_string());
                 let name = resolve_profile_name("", &provider, &model_id);
                 if !existing_key.trim().is_empty() {
-                    let _ = self
-                        .secrets
-                        .write_named_secret(&profile_secret_account(&id), existing_key.trim());
+                    self.secrets
+                        .write_named_secret(&profile_secret_account(&id), existing_key.trim())?;
                 }
                 profiles.push(StoredApiProfile {
                     id: id.clone(),
@@ -774,6 +813,37 @@ impl AppServices {
         }
         self.secrets
             .read_named_secret(&profile_secret_account(trimmed))
+    }
+
+    /// 读取指定配置方案的完整配置（含其归属的 URL、Provider、Model 与密钥）。
+    /// 不存在时直接返回 `NotFound`，避免静默回退到激活方案的密钥。
+    pub async fn get_profile_api_config_internal(
+        &self,
+        profile_id: &str,
+    ) -> Result<ApiConfig, AppError> {
+        let trimmed = validate_non_blank(
+            profile_id,
+            ErrorCode::ValidationFailed,
+            "配置方案 ID 不能为空",
+        )?;
+        let (profiles, _) = self.ensure_profiles_initialized().await?;
+        let Some(profile) = profiles.into_iter().find(|p| p.id == trimmed) else {
+            return Err(DomainError::not_found(
+                ErrorCode::NotFound,
+                format!("未找到指定 API 配置方案：{trimmed}"),
+            )
+            .into());
+        };
+        let api_key = self
+            .secrets
+            .read_named_secret(&profile_secret_account(&profile.id))
+            .unwrap_or_default();
+        Ok(ApiConfig {
+            api_key,
+            api_url: profile.api_url,
+            model_id: profile.model_id,
+            provider: profile.provider,
+        })
     }
 
     pub async fn save_api_profile(

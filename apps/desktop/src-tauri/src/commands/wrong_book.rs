@@ -50,7 +50,7 @@ pub async fn wrong_book_get_items(
 ) -> Result<PaginatedWrongBookItems, AppError> {
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(20).clamp(1, 1000);
-    let offset = (page - 1) * page_size;
+    let offset = (page - 1).saturating_mul(page_size);
     let (data, total) = state
         .services()
         .await

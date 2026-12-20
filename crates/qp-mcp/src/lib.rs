@@ -41,6 +41,7 @@ pub struct McpServerStatus {
 struct RunningServer {
     port: u16,
     shutdown_tx: oneshot::Sender<()>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 /// 线程安全的本地 MCP 服务生命周期管理器。
@@ -121,7 +122,7 @@ impl LocalMcpManager {
         let token_ref = self.token.clone();
         let counter_ref = self.request_count.clone();
 
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             tracing::info!(port = bound_port, "QuestPilot 本地只读 MCP 服务已启动");
             loop {
                 tokio::select! {
@@ -152,6 +153,7 @@ impl LocalMcpManager {
         *guard = Some(RunningServer {
             port: bound_port,
             shutdown_tx,
+            task,
         });
         drop(guard);
         Ok(self.status().await)
@@ -159,8 +161,15 @@ impl LocalMcpManager {
 
     pub async fn stop(&self) -> McpServerStatus {
         let mut guard = self.running.lock().await;
-        if let Some(active) = guard.take() {
+        if let Some(mut active) = guard.take() {
             let _ = active.shutdown_tx.send(());
+            if tokio::time::timeout(Duration::from_secs(3), &mut active.task)
+                .await
+                .is_err()
+            {
+                active.task.abort();
+                let _ = active.task.await;
+            }
         }
         drop(guard);
         self.status().await

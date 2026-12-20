@@ -57,6 +57,9 @@ pub async fn open_and_initialize_pool(
     };
 
     ensure_default_prompt(&pool).await?;
+    if let Err(err) = prune_stale_history(&pool).await {
+        tracing::warn!(error = %err, "启动清理历史日志/修订记录失败（不影响正常启动）");
+    }
 
     Ok((
         pool,
@@ -96,20 +99,50 @@ pub async fn open_in_memory_pool() -> Result<(SqlitePool, DbHealthStatus), Domai
 }
 
 pub async fn vacuum_snapshot(pool: &SqlitePool, target_path: &Path) -> Result<(), DomainError> {
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| DomainError::Config(format!("创建备份目录失败: {e}")))?;
-    }
-    if target_path.exists() {
-        fs::remove_file(target_path)
-            .map_err(|e| DomainError::Config(format!("覆盖旧备份文件失败: {e}")))?;
-    }
-    let escaped = target_path.to_string_lossy().replace('\'', "''");
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    let parent = target_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)
+        .map_err(|e| DomainError::Config(format!("创建备份目录失败: {e}")))?;
+
+    let file_name = target_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("snapshot.db");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_path = parent.join(format!(
+        ".{file_name}.{}.{ts}.{seq}.tmp",
+        std::process::id()
+    ));
+
+    let escaped = temp_path.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}'");
-    sqlx::query(&sql)
-        .execute(pool)
-        .await
-        .map_err(|e| DomainError::Database(format!("VACUUM INTO 备份失败: {e}")))?;
+    if let Err(err) = sqlx::query(&sql).execute(pool).await {
+        let _ = fs::remove_file(&temp_path);
+        return Err(DomainError::Database(format!(
+            "VACUUM INTO 备份失败: {err}"
+        )));
+    }
+
+    if !temp_path.is_file() {
+        let _ = fs::remove_file(&temp_path);
+        return Err(DomainError::Database(
+            "VACUUM INTO 未生成有效备份文件".to_string(),
+        ));
+    }
+
+    if let Err(err) = fs::rename(&temp_path, target_path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(DomainError::Config(format!("原子替换备份文件失败: {err}")));
+    }
     Ok(())
 }
 
@@ -455,6 +488,41 @@ async fn table_exists_tx(
     .await
     .map_err(|e| DomainError::Migration(e.to_string()))?;
     Ok(exists == 1)
+}
+
+const MAX_OPERATION_LOGS: i64 = 5000;
+const MAX_REVISIONS_PER_QUESTION: i64 = 20;
+
+/// 限制 `operation_logs` 与 `question_revisions` 的无界增长；
+/// 不触碰 `change_log`，以免破坏订阅端持有的 `since_seq` 游标。
+async fn prune_stale_history(pool: &SqlitePool) -> Result<(), DomainError> {
+    sqlx::query(
+        "DELETE FROM operation_logs
+         WHERE id NOT IN (
+           SELECT id FROM operation_logs ORDER BY id DESC LIMIT ?1
+         )",
+    )
+    .bind(MAX_OPERATION_LOGS)
+    .execute(pool)
+    .await
+    .map_err(|e| DomainError::Database(format!("清理历史操作日志失败: {e}")))?;
+
+    sqlx::query(
+        "DELETE FROM question_revisions
+         WHERE id IN (
+           SELECT id FROM (
+             SELECT id, ROW_NUMBER() OVER (PARTITION BY question_id ORDER BY version DESC, id DESC) AS rn
+             FROM question_revisions
+           )
+           WHERE rn > ?1
+         )",
+    )
+    .bind(MAX_REVISIONS_PER_QUESTION)
+    .execute(pool)
+    .await
+    .map_err(|e| DomainError::Database(format!("清理历史题目修订记录失败: {e}")))?;
+
+    Ok(())
 }
 
 async fn ensure_default_prompt(pool: &SqlitePool) -> Result<(), DomainError> {

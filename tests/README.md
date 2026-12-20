@@ -1,24 +1,19 @@
 # Test Directory Guide
 
-This directory contains frontend, contract, and end-to-end tests only. Tauri / Rust
-tests continue to follow Cargo conventions and live in `src-tauri/tests`.
+This repository splits tests by runtime layer:
 
-## Directory Structure
-
-- `unit/api/`: desktop API facade, runtime adapters, and frontend contract tests.
-- `unit/features/`: unit tests for frontend feature modules, including TOML text import parsing.
-- `e2e/`: Playwright end-to-end tests.
-- `e2e/helpers/`: end-to-end fixtures and Tauri mocks.
+- `tests/e2e/`: Playwright end-to-end tests running against `vite preview` with mocked `window.__TAURI_INTERNALS__` IPC handlers (`tests/e2e/helpers/tauri-mock.ts`).
+- `apps/desktop/tests/unit/`: Vitest unit tests (`api/`, `components/`, `entities/`, `features/`, `lib/`).
+- `apps/desktop/src-tauri/tests/` and `crates/*/tests/`: Rust unit and integration tests (`cargo test --workspace`).
 
 ## Commands
 
-- `npm test`: run Vitest tests under `tests/unit`.
-- `npm run test:api-contract`: run only desktop API normalization contract tests.
-- `npm run test:e2e`: run Playwright end-to-end tests.
-- `npm run test:rust`: run `src-tauri/tests` and Rust unit tests.
+- `pnpm test` / `pnpm run test:unit`: run Vitest unit tests under `apps/desktop/tests/unit`.
+- `pnpm run test:api-contract`: run desktop API normalization contract tests (`apps/desktop/tests/unit/api/runtime-adapters.test.ts`).
+- `pnpm run test:e2e`: run Playwright mocked end-to-end tests under `tests/e2e`.
+- `pnpm run test:smoke:tauri`: run the mocked browser release smoke spec (`tests/e2e/tauri-release-smoke.spec.ts`). Note: this verifies the frontend harness with mocked IPC, not a live WebView2/Tauri binary.
+- `pnpm run test:rust`: run `cargo test --workspace`.
 
 ## Maintenance Boundary
 
-Electron is no longer a maintained runtime, so Electron legacy tests do not belong
-in the official test suite. New tests should prioritize the Tauri mainline, the
-React renderer, and stable desktop API contracts.
+Electron is no longer a maintained runtime, so Electron legacy tests do not belong in the official test suite. New tests should prioritize the Tauri mainline, the React renderer, and stable `tauri-specta` IPC contracts.

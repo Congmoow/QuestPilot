@@ -5,6 +5,20 @@ on:
     branches: ['**']
   pull_request:
     branches: [main, master]
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Optional git ref to check out (used by release.yml workflow_dispatch)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
 
 jobs:
   frontend-quality:
@@ -13,13 +27,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -42,11 +58,8 @@ jobs:
       - name: Type check
         run: pnpm run typecheck
 
-      - name: Unit tests
+      - name: Unit tests (includes API contract tests)
         run: pnpm run test:unit
-
-      - name: API contract tests
-        run: pnpm run test:api-contract
 
       - name: Build desktop frontend
         run: pnpm run build
@@ -55,7 +68,7 @@ jobs:
         run: pnpm run size-check
 
       - name: Upload dist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-dist
           path: apps/desktop/dist/
@@ -67,15 +80,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: 'true'
 
@@ -93,7 +108,7 @@ jobs:
       - name: Clippy
         shell: pwsh
         run: |
-          $output = cargo clippy --workspace --all-targets --message-format=json-diagnostic-rendered-ansi -- -D warnings
+          $output = cargo clippy --locked --workspace --all-targets --message-format=json-diagnostic-rendered-ansi -- -D warnings
           $exitCode = $LASTEXITCODE
           foreach ($line in $output) {
             if (-not $line.StartsWith('{')) { continue }
@@ -114,7 +129,7 @@ jobs:
       - name: Workspace tests
         shell: pwsh
         run: |
-          $output = cargo test --workspace 2>&1
+          $output = cargo test --locked --workspace 2>&1
           $exitCode = $LASTEXITCODE
           foreach ($line in $output) {
             Write-Host $line
@@ -135,13 +150,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -150,7 +167,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-dist
           path: apps/desktop/dist/

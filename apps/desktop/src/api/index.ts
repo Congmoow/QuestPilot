@@ -13,6 +13,7 @@ import {
   type AiImageInput,
   type CreateQuestionInput as BindingCreateQuestionInput,
   type DbChangedBatch,
+  type PracticeFinishInput,
   type Value as JsonValue,
 } from '@questpilot/bindings';
 import { getDesktopRuntime } from '../lib/desktopRuntime';
@@ -269,11 +270,11 @@ export const getQuestionById = async (id: number): Promise<Question | null> => {
 
 export const updateQuestion = async (
   id: number,
-  data: Partial<CreateQuestionInput>,
+  data: CreateQuestionInput,
 ): Promise<Question | null> => {
   return (await commands.questionUpdate(
     id,
-    toBindingQuestionInput(data as CreateQuestionInput),
+    toBindingQuestionInput(data),
   )) as unknown as Question | null;
 };
 
@@ -668,6 +669,10 @@ export const savePracticeRecord = async (record: PracticeRecordInput): Promise<S
   return commands.practiceSaveRecord(record);
 };
 
+export const finishPracticeSession = async (input: PracticeFinishInput): Promise<SuccessResult> => {
+  return commands.practiceFinishSession(input);
+};
+
 export const getPracticeRecords = async (bankId: number, limit = 20): Promise<PracticeRecord[]> => {
   return commands.practiceGetRecords(bankId, limit);
 };
@@ -1019,6 +1024,7 @@ export default {
   },
   practice: {
     saveRecord: savePracticeRecord,
+    finishSession: finishPracticeSession,
     getRecords: getPracticeRecords,
     getAllStats: getAllPracticeStats,
   },

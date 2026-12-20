@@ -6,6 +6,8 @@
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+const MAX_OMML_DEPTH: usize = 64;
+
 #[derive(Debug, Clone)]
 struct XmlNode {
     name: String,
@@ -74,10 +76,15 @@ pub fn omml_xml_to_latex(xml_fragment: &str) -> String {
         text: String::new(),
         children: Vec::new(),
     }];
+    let mut skipped_depth: usize = 0;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
+                if stack.len() > MAX_OMML_DEPTH || skipped_depth > 0 {
+                    skipped_depth += 1;
+                    continue;
+                }
                 stack.push(XmlNode {
                     name: local_name_string(e.local_name().as_ref()),
                     attrs: parse_attrs(&e),
@@ -86,6 +93,9 @@ pub fn omml_xml_to_latex(xml_fragment: &str) -> String {
                 });
             }
             Ok(Event::Empty(e)) => {
+                if skipped_depth > 0 {
+                    continue;
+                }
                 let node = XmlNode {
                     name: local_name_string(e.local_name().as_ref()),
                     attrs: parse_attrs(&e),
@@ -97,16 +107,24 @@ pub fn omml_xml_to_latex(xml_fragment: &str) -> String {
                 }
             }
             Ok(Event::Text(t)) => {
-                if let Some(current) = stack.last_mut() {
+                if skipped_depth == 0
+                    && let Some(current) = stack.last_mut()
+                {
                     current.text.push_str(&t.xml10_content());
                 }
             }
             Ok(Event::GeneralRef(g)) => {
-                if let Some(current) = stack.last_mut() {
+                if skipped_depth == 0
+                    && let Some(current) = stack.last_mut()
+                {
                     current.text.push_str(&resolve_entity(g.as_ref()));
                 }
             }
             Ok(Event::End(_)) => {
+                if skipped_depth > 0 {
+                    skipped_depth -= 1;
+                    continue;
+                }
                 if stack.len() > 1
                     && let Some(finished) = stack.pop()
                     && let Some(parent) = stack.last_mut()
@@ -125,49 +143,56 @@ pub fn omml_xml_to_latex(xml_fragment: &str) -> String {
         text: String::new(),
         children: Vec::new(),
     });
-    render_node(&root).trim().to_string()
+    render_node(&root, 0).trim().to_string()
 }
 
-fn render_children(node: &XmlNode) -> String {
+fn render_children(node: &XmlNode, depth: usize) -> String {
+    if depth >= MAX_OMML_DEPTH {
+        return String::new();
+    }
     let mut out = String::new();
     for child in &node.children {
-        out.push_str(&render_node(child));
+        out.push_str(&render_node(child, depth + 1));
     }
     out
 }
 
-fn render_node(node: &XmlNode) -> String {
+fn render_child(node: &XmlNode, local: &str, depth: usize) -> String {
+    node.child(local)
+        .map(|child| render_children(child, depth))
+        .unwrap_or_default()
+}
+
+fn render_node(node: &XmlNode, depth: usize) -> String {
+    if depth > MAX_OMML_DEPTH {
+        return String::new();
+    }
     match node.name.as_str() {
         "t" => normalize_math_symbols(&node.text),
         "f" => {
-            let num = node.child("num").map(render_children).unwrap_or_default();
-            let den = node.child("den").map(render_children).unwrap_or_default();
+            let num = render_child(node, "num", depth);
+            let den = render_child(node, "den", depth);
             format!("\\frac{{{}}}{{{}}}", num.trim(), den.trim())
         }
         "sSup" => {
-            let base = node.child("e").map(render_children).unwrap_or_default();
-            let sup = node.child("sup").map(render_children).unwrap_or_default();
+            let base = render_child(node, "e", depth);
+            let sup = render_child(node, "sup", depth);
             format!("{}^{{{}}}", base.trim(), sup.trim())
         }
         "sSub" => {
-            let base = node.child("e").map(render_children).unwrap_or_default();
-            let sub = node.child("sub").map(render_children).unwrap_or_default();
+            let base = render_child(node, "e", depth);
+            let sub = render_child(node, "sub", depth);
             format!("{}_{{{}}}", base.trim(), sub.trim())
         }
         "sSubSup" => {
-            let base = node.child("e").map(render_children).unwrap_or_default();
-            let sub = node.child("sub").map(render_children).unwrap_or_default();
-            let sup = node.child("sup").map(render_children).unwrap_or_default();
+            let base = render_child(node, "e", depth);
+            let sub = render_child(node, "sub", depth);
+            let sup = render_child(node, "sup", depth);
             format!("{}_{{{}}}^{{{}}}", base.trim(), sub.trim(), sup.trim())
         }
         "rad" => {
-            let deg = node
-                .child("deg")
-                .map(render_children)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let body = node.child("e").map(render_children).unwrap_or_default();
+            let deg = render_child(node, "deg", depth).trim().to_string();
+            let body = render_child(node, "e", depth);
             if deg.is_empty() {
                 format!("\\sqrt{{{}}}", body.trim())
             } else {
@@ -185,19 +210,9 @@ fn render_node(node: &XmlNode) -> String {
                 "∏" => "\\prod",
                 _ => "\\int",
             };
-            let sub = node
-                .child("sub")
-                .map(render_children)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let sup = node
-                .child("sup")
-                .map(render_children)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let body = node.child("e").map(render_children).unwrap_or_default();
+            let sub = render_child(node, "sub", depth).trim().to_string();
+            let sup = render_child(node, "sup", depth).trim().to_string();
+            let body = render_child(node, "e", depth);
             let mut out = op.to_string();
             if !sub.is_empty() {
                 out.push_str(&format!("_{{{sub}}}"));
@@ -212,7 +227,7 @@ fn render_node(node: &XmlNode) -> String {
             out
         }
         "rPr" | "fPr" | "radPr" | "naryPr" | "sSupPr" | "sSubPr" | "sSubSupPr" => String::new(),
-        _ => render_children(node),
+        _ => render_children(node, depth),
     }
 }
 
@@ -244,5 +259,19 @@ mod tests {
         </m:oMath>"#;
         let latex = omml_xml_to_latex(omml);
         assert_eq!(latex, r"\frac{1}{\sqrt{x^{2}+1}}");
+    }
+
+    #[test]
+    fn guards_against_deeply_nested_omml_recursion() {
+        let mut xml = String::from("<m:oMath>");
+        for _ in 0..300 {
+            xml.push_str("<m:f><m:num>");
+        }
+        xml.push_str("<m:r><m:t>x</m:t></m:r>");
+        for _ in 0..300 {
+            xml.push_str("</m:num><m:den><m:r><m:t>1</m:t></m:r></m:den></m:f>");
+        }
+        xml.push_str("</m:oMath>");
+        let _ = omml_xml_to_latex(&xml);
     }
 }

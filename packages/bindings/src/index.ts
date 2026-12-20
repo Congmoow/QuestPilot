@@ -90,6 +90,7 @@ export const commands = {
 	chatHistoryGetById: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatHistory | null>("chat_history_get_by_id", { id }, options),
 	chatHistoryDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("chat_history_delete", { id }, options),
 	practiceSaveRecord: (record: PracticeRecordInput, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("practice_save_record", { record }, options),
+	practiceFinishSession: (input: PracticeFinishInput, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("practice_finish_session", { input }, options),
 	practiceGetRecords: (bankId: number, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PracticeRecord[]>("practice_get_records", { bankId, limit }, options),
 	practiceGetAllStats: (options?: InvokeOptions) => __TAURI_INVOKE<PracticeStats[]>("practice_get_all_stats", undefined, options),
 	wrongBookGetCountsByBank: (options?: InvokeOptions) => __TAURI_INVOKE<WrongBookCount[]>("wrong_book_get_counts_by_bank", undefined, options),
@@ -564,6 +565,13 @@ export type PaginatedWrongBookItems = {
 	page: number,
 	pageSize: number,
 	totalPages: number,
+};
+
+export type PracticeFinishInput = {
+	bankId?: number | null,
+	mode: string,
+	results: WrongBookPracticeResult[],
+	threshold?: number | null,
 };
 
 export type PracticeRecord = {
