@@ -1,4 +1,4 @@
-import { isValidElement, useState, type ReactNode } from 'react';
+import { isValidElement, memo, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -140,20 +140,25 @@ const markdownComponents = {
   ),
 };
 
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+const REHYPE_PLUGINS = [rehypeKatex];
+
 type MessageRendererProps = {
   content: string;
 };
 
-const MessageRenderer = ({ content }: MessageRendererProps) => (
+const MessageRenderer = memo(({ content }: MessageRendererProps) => (
   <div className="min-w-0 max-w-none break-words text-sm leading-7 text-gray-800 dark:text-gray-100 [&_.katex-display]:my-2 [&_.katex-display]:overflow-x-auto [&_.katex-display]:py-1">
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
       components={markdownComponents}
     >
       {preprocessLatex(content.trim())}
     </ReactMarkdown>
   </div>
-);
+));
+
+MessageRenderer.displayName = 'MessageRenderer';
 
 export default MessageRenderer;
