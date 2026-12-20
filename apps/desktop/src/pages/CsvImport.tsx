@@ -1,4 +1,14 @@
-import { Upload, FileDown, AlertCircle, FileText, X, ArrowLeft, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Upload,
+  FileDown,
+  AlertCircle,
+  FileText,
+  X,
+  ArrowLeft,
+  Loader2,
+  Globe,
+} from 'lucide-react';
 import { DuotoneCheckCircle, DuotoneUploadSimple } from '../components/MinimalIcons';
 import {
   ActionButton,
@@ -15,8 +25,10 @@ import {
 import { describeDocumentKind } from '../lib/documentUpload';
 import { cn } from '../lib/utils';
 import { useCsvImport } from '../features/csv-import/hooks/useCsvImport';
+import { PtaImportDialog } from '../features/csv-import/components/PtaImportDialog';
 
 const CsvImport = () => {
+  const [ptaDialogOpen, setPtaDialogOpen] = useState(false);
   const {
     banks,
     bankId,
@@ -52,6 +64,14 @@ const CsvImport = () => {
         }
         actions={
           <div className="flex flex-wrap gap-2.5">
+            <ActionButton
+              variant="secondary"
+              icon={Globe}
+              onClick={() => setPtaDialogOpen(true)}
+              disabled={uploadStatus === 'importing'}
+            >
+              从 PTA 导入
+            </ActionButton>
             <ActionButton
               variant="secondary"
               icon={FileText}
@@ -304,6 +324,14 @@ const CsvImport = () => {
           </div>
         )}
       </SurfaceCard>
+
+      <PtaImportDialog
+        open={ptaDialogOpen}
+        onClose={() => setPtaDialogOpen(false)}
+        banks={banks}
+        selectedBankId={selectedBankId}
+        onSelectBankId={setSelectedBankId}
+      />
     </div>
   );
 };

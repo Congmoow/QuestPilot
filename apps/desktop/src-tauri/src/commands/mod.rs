@@ -8,6 +8,7 @@ pub mod ingest;
 pub mod mcp;
 pub mod practice;
 pub mod prompt_chat;
+pub mod pta;
 pub mod question;
 pub mod question_bank;
 pub mod review;

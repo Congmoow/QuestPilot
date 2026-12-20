@@ -14,7 +14,16 @@ import {
   type CreateQuestionInput as BindingCreateQuestionInput,
   type DbChangedBatch,
   type PracticeFinishInput,
+  type PtaFetchResult,
+  type PtaProblemSetSummary,
+  type PtaWindowStatus,
   type Value as JsonValue,
+} from '@questpilot/bindings';
+export type {
+  PtaFetchResult,
+  PtaImportedQuestion,
+  PtaProblemSetSummary,
+  PtaWindowStatus,
 } from '@questpilot/bindings';
 import { getDesktopRuntime } from '../lib/desktopRuntime';
 import { normalizeFileSelectionResult, normalizeSaveDialogResult } from './runtimeAdapters';
@@ -913,6 +922,30 @@ export const openAppReleasePage = async (url: string): Promise<void> => {
   await commands.appOpenReleasePage(url);
 };
 
+// ==================== PTA（拼题A）登录导入 API ====================
+
+export const openPtaLoginWindow = async (): Promise<PtaWindowStatus> => {
+  return commands.ptaOpenLoginWindow();
+};
+
+export const getPtaSessionStatus = async (): Promise<PtaWindowStatus> => {
+  return commands.ptaGetSessionStatus();
+};
+
+export const closePtaLoginWindow = async (): Promise<SuccessResult> => {
+  return commands.ptaCloseLoginWindow();
+};
+
+export const listPtaProblemSets = async (): Promise<PtaProblemSetSummary[]> => {
+  return commands.ptaListProblemSets();
+};
+
+export const fetchPtaProblemSet = async (
+  problemSetUrlOrId?: string | null,
+): Promise<PtaFetchResult> => {
+  return commands.ptaFetchProblemSet(problemSetUrlOrId ?? null);
+};
+
 // ==================== 默认导出 ====================
 
 export default {
@@ -1082,5 +1115,12 @@ export default {
     checkUpdate: checkAppUpdate,
     downloadAndInstall: downloadAndInstallAppUpdate,
     openReleasePage: openAppReleasePage,
+  },
+  pta: {
+    openLoginWindow: openPtaLoginWindow,
+    getSessionStatus: getPtaSessionStatus,
+    closeLoginWindow: closePtaLoginWindow,
+    listProblemSets: listPtaProblemSets,
+    fetchProblemSet: fetchPtaProblemSet,
   },
 };

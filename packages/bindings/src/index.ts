@@ -141,6 +141,11 @@ export const commands = {
 	appCheckUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheckResult>("app_check_update", undefined, options),
 	appDownloadAndInstallUpdate: (assetUrl: string, assetName: string, version: string, onProgress: Channel<UpdateDownloadProgress>, options?: InvokeOptions) => __TAURI_INVOKE<UpdateInstallResult>("app_download_and_install_update", { assetUrl, assetName, version, onProgress }, options),
 	appOpenReleasePage: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_release_page", { url }, options),
+	ptaOpenLoginWindow: (options?: InvokeOptions) => __TAURI_INVOKE<PtaWindowStatus>("pta_open_login_window", undefined, options),
+	ptaGetSessionStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PtaWindowStatus>("pta_get_session_status", undefined, options),
+	ptaCloseLoginWindow: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("pta_close_login_window", undefined, options),
+	ptaListProblemSets: (options?: InvokeOptions) => __TAURI_INVOKE<PtaProblemSetSummary[]>("pta_list_problem_sets", undefined, options),
+	ptaFetchProblemSet: (problemSetUrlOrId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<PtaFetchResult>("pta_fetch_problem_set", { problemSetUrlOrId }, options),
 };
 
 /** Events */
@@ -615,6 +620,36 @@ export type Prompt = {
 	isDefault: boolean,
 	createdAt: string,
 	updatedAt: string,
+};
+
+export type PtaFetchResult = {
+	problemSetId: string,
+	title: string | null,
+	questions: PtaImportedQuestion[],
+	warnings: string[],
+	skippedCount: number,
+};
+
+export type PtaImportedQuestion = {
+	question: CreateQuestionInput,
+	ptaType: string,
+	label: string,
+	missingAnswer: boolean,
+	answerSource: string,
+};
+
+export type PtaProblemSetSummary = {
+	id: string,
+	name: string,
+	problemSetType: string,
+	status: string,
+};
+
+export type PtaWindowStatus = {
+	isOpen: boolean,
+	currentUrl: string | null,
+	problemSetId: string | null,
+	hasSession: boolean,
 };
 
 export type PublicApiConfig = {

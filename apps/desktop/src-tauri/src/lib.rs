@@ -34,6 +34,10 @@ use commands::{
         chat_history_update, prompt_create, prompt_delete, prompt_get_all, prompt_get_by_id,
         prompt_update,
     },
+    pta::{
+        pta_close_login_window, pta_fetch_problem_set, pta_get_session_status,
+        pta_list_problem_sets, pta_open_login_window,
+    },
     question::{
         question_create, question_create_batch, question_delete, question_find_duplicates,
         question_get_by_bank_id, question_get_by_id, question_get_random, question_list_revisions,
@@ -204,6 +208,11 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             app_check_update,
             app_download_and_install_update,
             app_open_release_page,
+            pta_open_login_window,
+            pta_get_session_status,
+            pta_close_login_window,
+            pta_list_problem_sets,
+            pta_fetch_problem_set,
         ])
         .events(collect_events![DbChangedEvent])
         .typ::<AppError>()
