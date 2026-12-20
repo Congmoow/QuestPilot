@@ -1706,11 +1706,7 @@ impl SecretStore for FailingNamedSecretStore {
         Ok(())
     }
 
-    fn write_named_secret(
-        &self,
-        _account: &str,
-        _key: &str,
-    ) -> Result<(), qp_domain::DomainError> {
+    fn write_named_secret(&self, _account: &str, _key: &str) -> Result<(), qp_domain::DomainError> {
         Err(qp_domain::DomainError::SecretStore(
             "模拟 Profile 密钥槽位写入失败".into(),
         ))
@@ -1725,10 +1721,12 @@ async fn set_api_config_and_profile_migration_propagate_named_secret_errors() {
     });
     let app = AppServices::new(store.clone(), secrets.clone());
 
-    sqlx::query("INSERT INTO settings (key, value) VALUES ('ai_api_url', 'https://api.openai.com')")
-        .execute(store.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ai_api_url', 'https://api.openai.com')",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
 
     // 首次纳管迁移时若命名槽位写入失败，必须报错且不得写入半成品 profile-default
     let err = app.list_api_profiles().await.unwrap_err();
@@ -2153,8 +2151,14 @@ async fn get_forecast_includes_wrong_book_cards_in_today_bucket() {
         .await
         .unwrap();
 
-    let due = app.get_due_review_queue(Some(bank.id), Some(10)).await.unwrap();
-    let forecast = app.get_review_forecast(Some(bank.id), Some(7)).await.unwrap();
+    let due = app
+        .get_due_review_queue(Some(bank.id), Some(10))
+        .await
+        .unwrap();
+    let forecast = app
+        .get_review_forecast(Some(bank.id), Some(7))
+        .await
+        .unwrap();
     assert_eq!(due.len(), 1);
     assert_eq!(forecast[0].due_count, 1);
 }

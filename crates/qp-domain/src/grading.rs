@@ -229,7 +229,10 @@ mod tests {
     fn fill_blank_counts_various_markers() {
         assert_eq!(count_fill_blanks("A ___ B ＿＿ C ( ) D （  ） E _"), 5);
         assert_eq!(count_fill_blanks("函数 f(x) 不算空栏"), 0);
-        assert_eq!(count_fill_blanks("变量 user_id 和 __init__ 以及 main() 不算空栏"), 0);
+        assert_eq!(
+            count_fill_blanks("变量 user_id 和 __init__ 以及 main() 不算空栏"),
+            0
+        );
     }
 
     proptest! {

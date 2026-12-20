@@ -614,9 +614,17 @@ mod tests {
         let (_abort_tx, abort_rx) = oneshot::channel();
         let mut events = Vec::new();
 
-        execute_proxy_stream(Method::POST, url, headers, Some("{}".into()), 10, abort_rx, |ev| {
-            events.push(ev);
-        })
+        execute_proxy_stream(
+            Method::POST,
+            url,
+            headers,
+            Some("{}".into()),
+            10,
+            abort_rx,
+            |ev| {
+                events.push(ev);
+            },
+        )
         .await
         .unwrap();
 
@@ -624,11 +632,15 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(80)).await;
         target_server.abort();
 
-        assert!(!leaked.load(Ordering::SeqCst), "代理不得跟随 302 跳转并泄露密钥");
-        assert!(events.iter().any(|ev| matches!(
-            ev,
-            AiProxyStreamEvent::Response { status: 302, .. }
-        )));
+        assert!(
+            !leaked.load(Ordering::SeqCst),
+            "代理不得跟随 302 跳转并泄露密钥"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|ev| matches!(ev, AiProxyStreamEvent::Response { status: 302, .. }))
+        );
     }
 
     #[tokio::test]

@@ -239,9 +239,8 @@ async fn apply_practice_attempt_tx(
     });
 
     let next = apply_practice_outcome(prev_state, question_id, is_correct, now);
-    let next_in_wrong_book = i64::from(
-        !is_correct || (prev_in_wrong_book && next.consecutive_correct < safe_threshold),
-    );
+    let next_in_wrong_book =
+        i64::from(!is_correct || (prev_in_wrong_book && next.consecutive_correct < safe_threshold));
     let next_added_at = if !is_correct && !prev_in_wrong_book {
         now.to_string()
     } else {
@@ -1637,9 +1636,8 @@ impl PracticePort for SqliteStore {
             .await
             .map_err(|e| DomainError::Database(format!("保存练习会话失败: {e}")))?;
             let session_id = session_res.last_insert_rowid();
-            changes.push(
-                record_change_tx(&mut tx, "practice_sessions", session_id, "insert").await?,
-            );
+            changes
+                .push(record_change_tx(&mut tx, "practice_sessions", session_id, "insert").await?);
             let label = match safe_mode {
                 "wrong_book" => "错题重练",
                 "review" => "FSRS 复习",
@@ -3594,12 +3592,7 @@ impl SqliteStore {
             };
 
             if cache_valid && let Some(blob) = raw_blob {
-                results.push((
-                    id,
-                    stem_md,
-                    stored_text,
-                    Some(decode_vector_blob(&blob)),
-                ));
+                results.push((id, stem_md, stored_text, Some(decode_vector_blob(&blob))));
             } else {
                 stale_inputs.push((idx, id, versioned_hash, searchable_text));
                 results.push((id, stem_md, stored_text, None));
@@ -3622,11 +3615,10 @@ impl SqliteStore {
             let dim = expected_dim as i64;
             let pairs: Vec<_> = stale_inputs.into_iter().zip(computed).collect();
             for chunk in pairs.chunks(EMBEDDING_UPSERT_CHUNK_SIZE) {
-                let mut tx = self
-                    .pool
-                    .begin_with("BEGIN IMMEDIATE")
-                    .await
-                    .map_err(|e| DomainError::Database(format!("开启向量缓存写入事务失败: {e}")))?;
+                let mut tx =
+                    self.pool.begin_with("BEGIN IMMEDIATE").await.map_err(|e| {
+                        DomainError::Database(format!("开启向量缓存写入事务失败: {e}"))
+                    })?;
 
                 for ((slot_idx, qid, hash, _), vec) in chunk {
                     let blob = encode_vector_blob(vec);

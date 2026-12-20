@@ -408,8 +408,14 @@ mod tests {
             multi,
             QuestionKind::Multiple {
                 options: vec![
-                    QuestionOption { id: "A".into(), text: "One".into() },
-                    QuestionOption { id: "B".into(), text: "Two".into() },
+                    QuestionOption {
+                        id: "A".into(),
+                        text: "One".into()
+                    },
+                    QuestionOption {
+                        id: "B".into(),
+                        text: "Two".into()
+                    },
                 ],
                 answer_ids: vec!["A".into(), "B".into()],
             }

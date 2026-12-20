@@ -118,18 +118,25 @@ pub async fn vacuum_snapshot(pool: &SqlitePool, target_path: &Path) -> Result<()
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed);
-    let temp_path = parent.join(format!(".{file_name}.{}.{ts}.{seq}.tmp", std::process::id()));
+    let temp_path = parent.join(format!(
+        ".{file_name}.{}.{ts}.{seq}.tmp",
+        std::process::id()
+    ));
 
     let escaped = temp_path.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}'");
     if let Err(err) = sqlx::query(&sql).execute(pool).await {
         let _ = fs::remove_file(&temp_path);
-        return Err(DomainError::Database(format!("VACUUM INTO 备份失败: {err}")));
+        return Err(DomainError::Database(format!(
+            "VACUUM INTO 备份失败: {err}"
+        )));
     }
 
     if !temp_path.is_file() {
         let _ = fs::remove_file(&temp_path);
-        return Err(DomainError::Database("VACUUM INTO 未生成有效备份文件".to_string()));
+        return Err(DomainError::Database(
+            "VACUUM INTO 未生成有效备份文件".to_string(),
+        ));
     }
 
     if let Err(err) = fs::rename(&temp_path, target_path) {

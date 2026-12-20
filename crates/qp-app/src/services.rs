@@ -510,8 +510,7 @@ impl AppServices {
     }
 
     pub async fn get_wrong_book_threshold(&self) -> Result<i64, AppError> {
-        let raw =
-            SettingsPort::get_setting(self.store.as_ref(), WRONG_BOOK_THRESHOLD_KEY).await?;
+        let raw = SettingsPort::get_setting(self.store.as_ref(), WRONG_BOOK_THRESHOLD_KEY).await?;
         Ok(raw
             .and_then(|v| v.parse::<i64>().ok())
             .filter(|v| *v > 0)

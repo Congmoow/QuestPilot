@@ -343,8 +343,7 @@ pub fn validate_release_download_url(raw: &str, allow_local_http: bool) -> Resul
 
 /// 校验更新器每一跳重定向目标：仅允许官方仓库 Release 路径或 GitHub 官方 Release CDN（HTTPS）。
 pub fn validate_release_redirect_url(raw: &str, allow_local_http: bool) -> Result<Url, AppError> {
-    let parsed =
-        Url::parse(raw.trim()).map_err(|_| AppError::config("无效的更新重定向地址"))?;
+    let parsed = Url::parse(raw.trim()).map_err(|_| AppError::config("无效的更新重定向地址"))?;
     let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
 
     if allow_local_http && parsed.scheme() == "http" && (host == "127.0.0.1" || host == "localhost")
@@ -594,8 +593,7 @@ pub async fn check_update_with_base(
     let current = format_version_tag(current_version);
     let client = shared_update_api_client()?;
     let allow_local_http = Url::parse(api_base.trim()).is_ok_and(|u| {
-        u.scheme() == "http"
-            && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))
+        u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))
     });
 
     let base = api_base.trim_end_matches('/');
@@ -838,14 +836,10 @@ where
         .filter(|&n| n > 0)
         .map_or(MAX_INSTALLER_BYTES, |n| n.min(MAX_INSTALLER_BYTES));
 
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| {
-            let _ = fs::remove_file(&part_path);
-            AppError::config(format!("读取安装包数据流中断: {e}"))
-        })?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|e| {
+        let _ = fs::remove_file(&part_path);
+        AppError::config(format!("读取安装包数据流中断: {e}"))
+    })? {
         downloaded = downloaded.saturating_add(chunk.len() as u64);
         if downloaded > size_cap {
             drop(file);
@@ -1439,6 +1433,9 @@ mod tests {
             Some(h.clone())
         );
         assert_eq!(parse_sha256sums_for_asset(&h, "any.exe"), Some(h));
-        assert_eq!(parse_sha256sums_for_asset("not-a-hash file.exe", "file.exe"), None);
+        assert_eq!(
+            parse_sha256sums_for_asset("not-a-hash file.exe", "file.exe"),
+            None
+        );
     }
 }

@@ -360,7 +360,10 @@ where
         .map_err(|error| format!("写入 CSV 表头失败: {error}"))?;
     for row in rows {
         writer
-            .write_record(row.into_iter().map(|value| neutralize_csv_cell(value.as_ref())))
+            .write_record(
+                row.into_iter()
+                    .map(|value| neutralize_csv_cell(value.as_ref())),
+            )
             .map_err(|error| format!("写入 CSV 数据失败: {error}"))?;
     }
     let bytes = writer
