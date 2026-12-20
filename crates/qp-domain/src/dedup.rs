@@ -11,9 +11,14 @@ fn normalize_ws_lower(input: &str) -> String {
         .to_lowercase()
 }
 
+/// 计算任意二进制内容的 BLAKE3 十六进制哈希（用于附件去重与外置存储主键）。
+pub fn compute_bytes_hash(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}
+
 /// 计算任意规范化文本的 BLAKE3 十六进制哈希（用于向量索引缓存失效判断）。
 pub fn compute_text_hash(text: &str) -> String {
-    blake3::hash(text.as_bytes()).to_hex().to_string()
+    compute_bytes_hash(text.as_bytes())
 }
 
 /// 计算题目规范化内容哈希（BLAKE3 十六进制），用于精确查重与索引去重。

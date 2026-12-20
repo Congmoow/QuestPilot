@@ -127,9 +127,18 @@ impl SqliteStore {
         self.pool.close().await;
     }
 
+    /// 按保留上限裁剪 `change_log` 并推进 `min_seq` 水位（供维护任务与回归测试调用）。
+    pub async fn prune_change_log(&self, max_rows: i64) -> Result<i64, DomainError> {
+        crate::upgrade::prune_change_log_with_cap(&self.pool, max_rows).await
+    }
+
     fn publish_changes(&self, events: Vec<ChangeEvent>) {
         if let Some(latest_seq) = events.last().map(|event| event.seq) {
-            let _ = self.change_tx.send(DbChangedBatch { latest_seq, events });
+            let _ = self.change_tx.send(DbChangedBatch {
+                latest_seq,
+                events,
+                full_refresh: None,
+            });
         }
     }
 }
@@ -2370,17 +2379,27 @@ impl ChatHistoryPort for SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
+        let (stripped, attachment_hashes) =
+            crate::chat_attachments::externalize_chat_messages_tx(&mut tx, &messages).await?;
         let res = sqlx::query(
             "INSERT INTO chat_threads (title, messages, prompt_id, created_at, updated_at)
              VALUES (?1, ?2, ?3, datetime('now'), datetime('now'))",
         )
         .bind(title)
-        .bind(messages.to_string())
+        .bind(stripped.to_string())
         .bind(prompt_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| DomainError::Database(format!("保存聊天记录失败: {e}")))?;
         let id = res.last_insert_rowid();
+        if !attachment_hashes.is_empty() {
+            crate::chat_attachments::replace_thread_attachment_links_tx(
+                &mut tx,
+                id,
+                &attachment_hashes,
+            )
+            .await?;
+        }
         let change = record_change_tx(&mut tx, "chat_threads", id, "insert").await?;
         tx.commit()
             .await
@@ -2397,16 +2416,30 @@ impl ChatHistoryPort for SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
-        let res = sqlx::query(
-            "UPDATE chat_threads SET messages = ?1, updated_at = datetime('now') WHERE id = ?2",
-        )
-        .bind(messages.to_string())
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| DomainError::Database(format!("更新聊天记录失败: {e}")))?;
+        let exists: i64 =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM chat_threads WHERE id = ?1)")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("检查聊天记录是否存在失败: {e}")))?;
         let mut changes = Vec::new();
-        if res.rows_affected() > 0 {
+        if exists == 1 {
+            let (stripped, attachment_hashes) =
+                crate::chat_attachments::externalize_chat_messages_tx(&mut tx, &messages).await?;
+            sqlx::query(
+                "UPDATE chat_threads SET messages = ?1, updated_at = datetime('now') WHERE id = ?2",
+            )
+            .bind(stripped.to_string())
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("更新聊天记录失败: {e}")))?;
+            crate::chat_attachments::replace_thread_attachment_links_tx(
+                &mut tx,
+                id,
+                &attachment_hashes,
+            )
+            .await?;
             changes.push(record_change_tx(&mut tx, "chat_threads", id, "update").await?);
         }
         tx.commit()
@@ -2440,7 +2473,15 @@ impl ChatHistoryPort for SqliteStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| DomainError::Database(format!("读取聊天记录失败: {e}")))?;
-        Ok(row.as_ref().map(|r| map_chat_row(r, true)))
+        let Some(mut chat) = row.as_ref().map(|r| map_chat_row(r, true)) else {
+            return Ok(None);
+        };
+        if let Some(messages) = chat.messages.take() {
+            chat.messages = Some(
+                crate::chat_attachments::hydrate_chat_messages(&self.pool, messages).await?,
+            );
+        }
+        Ok(Some(chat))
     }
 
     async fn delete(&self, id: i64) -> Result<(), DomainError> {
@@ -2449,11 +2490,19 @@ impl ChatHistoryPort for SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Database(e.to_string()))?;
-        sqlx::query("DELETE FROM chat_threads WHERE id = ?1")
+        sqlx::query("DELETE FROM chat_thread_attachments WHERE thread_id = ?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("清理聊天附件关联失败: {e}")))?;
+        let res = sqlx::query("DELETE FROM chat_threads WHERE id = ?1")
             .bind(id)
             .execute(&mut *tx)
             .await
             .map_err(|e| DomainError::Database(format!("删除聊天记录失败: {e}")))?;
+        if res.rows_affected() > 0 {
+            crate::chat_attachments::cleanup_orphan_chat_attachments_tx(&mut tx).await?;
+        }
         let change = record_change_tx(&mut tx, "chat_threads", id, "delete").await?;
         tx.commit()
             .await
@@ -2467,6 +2516,20 @@ impl ChatHistoryPort for SqliteStore {
 impl MaintenancePort for SqliteStore {
     async fn health_status(&self) -> Result<DbHealthStatus, DomainError> {
         Ok(self.health.clone())
+    }
+
+    async fn change_log_watermark(&self) -> Result<(i64, i64), DomainError> {
+        let min_seq: i64 = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT min_seq FROM change_log_meta WHERE id = 1), 0)",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| DomainError::Database(format!("读取变更日志水位失败: {e}")))?;
+        let latest_seq: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM change_log")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| DomainError::Database(format!("读取最新变更序号失败: {e}")))?;
+        Ok((min_seq, latest_seq.max(min_seq)))
     }
 
     async fn list_changes_since(

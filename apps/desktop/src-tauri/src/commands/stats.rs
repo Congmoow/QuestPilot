@@ -57,7 +57,39 @@ pub async fn db_list_changes_since(
         .await
 }
 
-/// 建立 SQLite 实时变更流订阅（先补齐 `sinceSeq` 之后的增量，再推送每次提交后的实时批次）。
+async fn sync_changes_since(
+    services: &qp_app::AppServices,
+    cursor: i64,
+    on_change: &Channel<DbChangedBatch>,
+) -> Result<(i64, bool), AppError> {
+    let (min_seq, latest_seq) = services.change_log_watermark().await?;
+    if min_seq > 0 && cursor < min_seq {
+        let ok = on_change
+            .send(DbChangedBatch {
+                latest_seq,
+                events: Vec::new(),
+                full_refresh: Some(true),
+            })
+            .is_ok();
+        return Ok((latest_seq, ok));
+    }
+
+    let missed = services.list_changes_since(cursor, 500).await?;
+    if let Some(batch_latest_seq) = missed.last().map(|event| event.seq) {
+        let ok = on_change
+            .send(DbChangedBatch {
+                latest_seq: batch_latest_seq,
+                events: missed,
+                full_refresh: None,
+            })
+            .is_ok();
+        return Ok((batch_latest_seq, ok));
+    }
+
+    Ok((cursor, true))
+}
+
+/// 建立 SQLite 实时变更流订阅（先补齐 `sinceSeq` 之后的增量，若游标早于裁剪水位则通知全量刷新，再推送每次提交后的实时批次）。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state, on_change), err)]
@@ -74,13 +106,10 @@ pub async fn db_subscribe_changes(
     let mut last_sent_seq = since_seq.unwrap_or(0);
 
     if let Some(cursor) = since_seq {
-        let missed = initial_services.list_changes_since(cursor, 500).await?;
-        if let Some(latest_seq) = missed.last().map(|event| event.seq) {
-            last_sent_seq = latest_seq;
-            let _ = on_change.send(DbChangedBatch {
-                latest_seq,
-                events: missed,
-            });
+        let (next_seq, alive) = sync_changes_since(&initial_services, cursor, &on_change).await?;
+        last_sent_seq = next_seq;
+        if !alive {
+            return Ok(());
         }
     }
 
@@ -88,6 +117,13 @@ pub async fn db_subscribe_changes(
         loop {
             match rx.recv().await {
                 Ok(batch) => {
+                    if batch.full_refresh == Some(true) {
+                        last_sent_seq = last_sent_seq.max(batch.latest_seq);
+                        if on_change.send(batch).is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     let events: Vec<ChangeEvent> = batch
                         .events
                         .into_iter()
@@ -96,7 +132,11 @@ pub async fn db_subscribe_changes(
                     if let Some(latest_seq) = events.last().map(|event| event.seq) {
                         last_sent_seq = latest_seq;
                         if on_change
-                            .send(DbChangedBatch { latest_seq, events })
+                            .send(DbChangedBatch {
+                                latest_seq,
+                                events,
+                                full_refresh: None,
+                            })
                             .is_err()
                         {
                             break;
@@ -107,16 +147,11 @@ pub async fn db_subscribe_changes(
                     tracing::warn!(skipped, "实时变更流滞后，执行增量补齐");
                     let live_services =
                         qp_app::AppServices::new(store_slot.read().await.clone(), secrets.clone());
-                    match live_services.list_changes_since(last_sent_seq, 500).await {
-                        Ok(events) => {
-                            if let Some(latest_seq) = events.last().map(|event| event.seq) {
-                                last_sent_seq = latest_seq;
-                                if on_change
-                                    .send(DbChangedBatch { latest_seq, events })
-                                    .is_err()
-                                {
-                                    break;
-                                }
+                    match sync_changes_since(&live_services, last_sent_seq, &on_change).await {
+                        Ok((next_seq, alive)) => {
+                            last_sent_seq = next_seq;
+                            if !alive {
+                                break;
                             }
                         }
                         Err(err) => {

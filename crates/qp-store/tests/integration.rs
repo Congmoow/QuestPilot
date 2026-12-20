@@ -2162,3 +2162,127 @@ async fn get_forecast_includes_wrong_book_cards_in_today_bucket() {
     assert_eq!(due.len(), 1);
     assert_eq!(forecast[0].due_count, 1);
 }
+
+#[tokio::test]
+async fn chat_images_are_externalized_deduplicated_hydrated_and_garbage_collected() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let messages = serde_json::json!([
+        {
+            "role": "user",
+            "content": "看看这张图",
+            "images": [
+                {
+                    "mimeType": "image/png",
+                    "data": data_url,
+                    "name": "dot.png"
+                }
+            ]
+        }
+    ]);
+
+    let chat1 = app
+        .save_chat_history(qp_domain::ChatHistoryInput {
+            title: Some("图1".into()),
+            messages: messages.clone(),
+            prompt_id: None,
+        })
+        .await
+        .unwrap();
+    let chat2 = app
+        .save_chat_history(qp_domain::ChatHistoryInput {
+            title: Some("图2".into()),
+            messages: messages.clone(),
+            prompt_id: None,
+        })
+        .await
+        .unwrap();
+
+    // 1. 主表 messages JSON 不再包含原始 Base64 载荷
+    let raw_json: String = sqlx::query_scalar("SELECT messages FROM chat_threads WHERE id = ?1")
+        .bind(chat1.id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(!raw_json.contains("iVBORw0KGgo"));
+    assert!(raw_json.contains("attachmentHash"));
+
+    // 2. 相同图片在 chat_attachments 中自动去重为 1 条 BLOB 记录
+    let attachment_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chat_attachments")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(attachment_count, 1);
+
+    // 3. 读取时完整回填原始 data URL，不破坏前端契约
+    let loaded1 = app.get_chat_history(chat1.id).await.unwrap().unwrap();
+    assert_eq!(loaded1.messages.unwrap()[0]["images"][0]["data"], data_url);
+
+    // 4. 删除其中一个引用会话后仍保留共享附件；移除最后引用后自动回收孤儿 BLOB
+    app.delete_chat_history(chat1.id).await.unwrap();
+    let after_first_delete: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chat_attachments")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(after_first_delete, 1);
+
+    app.update_chat_history(
+        chat2.id,
+        serde_json::json!([{ "role": "user", "content": "已移除图片" }]),
+    )
+    .await
+    .unwrap();
+    let after_last_unlink: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chat_attachments")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(after_last_unlink, 0);
+}
+
+#[tokio::test]
+async fn change_log_pruning_advances_min_seq_watermark_without_losing_recent_rows() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "水位测试".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    for i in 0..5 {
+        app.create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: format!("题目 {i}"),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let before_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM change_log")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(before_count >= 6);
+
+    let min_seq = store.prune_change_log(3).await.unwrap();
+    assert!(min_seq > 0);
+
+    let (wm_min, wm_latest) = app.change_log_watermark().await.unwrap();
+    assert_eq!(wm_min, min_seq);
+    assert!(wm_latest > wm_min);
+
+    let kept = app.list_changes_since(wm_min, 50).await.unwrap();
+    assert_eq!(kept.len(), 3);
+    assert!(kept.iter().all(|event| event.seq > wm_min));
+    assert_eq!(kept.last().map(|event| event.seq), Some(wm_latest));
+}

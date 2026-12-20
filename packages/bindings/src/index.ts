@@ -392,6 +392,7 @@ export type DashboardStats = {
 export type DbChangedBatch = {
 	latestSeq: number,
 	events: ChangeEvent[],
+	fullRefresh?: boolean | null,
 };
 
 /**  数据库事务提交后的强类型广播事件（前端通过 `events.dbChangedEvent.listen` 订阅）。 */

@@ -492,9 +492,72 @@ async fn table_exists_tx(
 
 const MAX_OPERATION_LOGS: i64 = 5000;
 const MAX_REVISIONS_PER_QUESTION: i64 = 20;
+pub(crate) const MAX_CHANGE_LOG_ROWS: i64 = 5000;
 
-/// 限制 `operation_logs` 与 `question_revisions` 的无界增长；
-/// 不触碰 `change_log`，以免破坏订阅端持有的 `since_seq` 游标。
+/// 按保留行数上限裁剪 `change_log`，并在同一事务内推进 `change_log_meta.min_seq` 水位，
+/// 让持有过期 `since_seq` 游标的订阅端能够触发全量刷新而非静默漏掉事件。
+pub(crate) async fn prune_change_log_with_cap(
+    pool: &SqlitePool,
+    max_rows: i64,
+) -> Result<i64, DomainError> {
+    let safe_max = max_rows.max(1);
+    let mut tx = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|e| DomainError::Database(format!("开启裁剪变更日志事务失败: {e}")))?;
+
+    let cutoff_seq: Option<i64> = sqlx::query_scalar(
+        "SELECT MIN(seq) FROM (
+           SELECT seq FROM change_log ORDER BY seq DESC LIMIT ?1
+         )",
+    )
+    .bind(safe_max)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("计算变更日志保留边界失败: {e}")))?;
+
+    if let Some(cutoff) = cutoff_seq {
+        let pruned_max: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM change_log WHERE seq < ?1")
+                .bind(cutoff)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("计算变更日志裁剪水位失败: {e}")))?;
+
+        if pruned_max > 0 {
+            sqlx::query("DELETE FROM change_log WHERE seq <= ?1")
+                .bind(pruned_max)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("裁剪过期变更日志失败: {e}")))?;
+
+            sqlx::query(
+                "INSERT INTO change_log_meta (id, min_seq) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET min_seq = MAX(min_seq, excluded.min_seq)",
+            )
+            .bind(pruned_max)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("更新变更日志水位失败: {e}")))?;
+        }
+    }
+
+    let min_seq: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT min_seq FROM change_log_meta WHERE id = 1), 0)",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("读取变更日志水位失败: {e}")))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| DomainError::Database(format!("提交裁剪变更日志事务失败: {e}")))?;
+
+    Ok(min_seq)
+}
+
+/// 限制 `operation_logs`、`question_revisions` 与 `change_log` 的无界增长；
+/// `change_log` 裁剪会同步推进 `change_log_meta.min_seq` 水位供订阅端检测游标失效。
 async fn prune_stale_history(pool: &SqlitePool) -> Result<(), DomainError> {
     sqlx::query(
         "DELETE FROM operation_logs
@@ -521,6 +584,8 @@ async fn prune_stale_history(pool: &SqlitePool) -> Result<(), DomainError> {
     .execute(pool)
     .await
     .map_err(|e| DomainError::Database(format!("清理历史题目修订记录失败: {e}")))?;
+
+    prune_change_log_with_cap(pool, MAX_CHANGE_LOG_ROWS).await?;
 
     Ok(())
 }

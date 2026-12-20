@@ -234,6 +234,52 @@ fn parse_proxy_method(raw: &str) -> Result<Method, AppError> {
     }
 }
 
+const FORBIDDEN_METADATA_HOSTS: &[&str] = &[
+    "metadata.google.internal",
+    "metadata.goog",
+    "metadata.azure.internal",
+    "metadata.internal",
+    "instance-data",
+];
+
+fn reject_forbidden_ipv4(ip: std::net::Ipv4Addr) -> Result<(), AppError> {
+    let octets = ip.octets();
+    if octets[0] == 0 || ip.is_link_local() || ip.is_multicast() || ip.is_broadcast() {
+        return Err(AppError::config(
+            "安全代理拒绝访问链路本地、未指定或云元数据地址",
+        ));
+    }
+    Ok(())
+}
+
+fn reject_forbidden_proxy_host(url: &Url) -> Result<(), AppError> {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => reject_forbidden_ipv4(ip),
+        Some(url::Host::Ipv6(ip)) => {
+            if let Some(v4) = ip.to_ipv4_mapped() {
+                return reject_forbidden_ipv4(v4);
+            }
+            let segs = ip.segments();
+            let is_link_local = (segs[0] & 0xffc0) == 0xfe80;
+            let is_ec2_metadata = segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
+            if ip.is_unspecified() || ip.is_multicast() || is_link_local || is_ec2_metadata {
+                return Err(AppError::config(
+                    "安全代理拒绝访问链路本地、未指定或云元数据地址",
+                ));
+            }
+            Ok(())
+        }
+        Some(url::Host::Domain(domain)) => {
+            let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+            if FORBIDDEN_METADATA_HOSTS.contains(&normalized.as_str()) {
+                return Err(AppError::config("安全代理拒绝访问云元数据主机"));
+            }
+            Ok(())
+        }
+        None => Err(AppError::config("安全代理拒绝缺少主机名的地址")),
+    }
+}
+
 /// 严格校验代理目标 URL 与已配置的 API URL 同源（同协议、同主机、同端口），防止 SSRF。
 pub(crate) fn validate_proxy_target_url(
     requested_url: &str,
@@ -247,6 +293,8 @@ pub(crate) fn validate_proxy_target_url(
     if !matches!(requested.scheme(), "http" | "https") {
         return Err(AppError::config("AI 安全代理仅允许 HTTP / HTTPS 协议"));
     }
+
+    reject_forbidden_proxy_host(&requested)?;
 
     let same_origin = requested.scheme() == configured.scheme()
         && requested.host_str() == configured.host_str()
@@ -510,6 +558,37 @@ mod tests {
         assert!(
             validate_proxy_target_url("file:///etc/passwd", "https://api.openai.com/v1").is_err()
         );
+    }
+
+    #[test]
+    fn origin_guard_blocks_link_local_metadata_and_unspecified_but_allows_lan_and_loopback() {
+        for blocked in [
+            "http://169.254.169.254/latest/meta-data",
+            "http://[::ffff:169.254.169.254]/latest/meta-data",
+            "http://[fe80::1]/status",
+            "http://[fd00:ec2::254]/latest/meta-data",
+            "http://0.0.0.0:8080/v1/chat/completions",
+            "http://[::]:8080/v1/chat/completions",
+            "http://metadata.google.internal./computeMetadata/v1/",
+            "http://metadata.azure.internal/metadata/instance",
+        ] {
+            assert!(
+                validate_proxy_target_url(blocked, blocked).is_err(),
+                "expected blocked URL to fail validation: {blocked}"
+            );
+        }
+
+        for allowed in [
+            "http://127.0.0.1:11434/v1/chat/completions",
+            "http://[::1]:11434/v1/chat/completions",
+            "http://192.168.1.20:11434/v1/chat/completions",
+            "http://10.0.0.5:8000/v1/chat/completions",
+        ] {
+            assert!(
+                validate_proxy_target_url(allowed, allowed).is_ok(),
+                "expected loopback/LAN URL to remain allowed: {allowed}"
+            );
+        }
     }
 
     #[test]
