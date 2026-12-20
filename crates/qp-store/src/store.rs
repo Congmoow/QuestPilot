@@ -1223,7 +1223,7 @@ impl QuestionPort for SqliteStore {
                     blanks: prev_blanks,
                 }),
             ) if blanks.len() == prev_blanks.len() => {
-                for (new_blank, old_blank) in blanks.iter_mut().zip(prev_blanks.into_iter()) {
+                for (new_blank, old_blank) in blanks.iter_mut().zip(prev_blanks) {
                     if let (Some(new_primary), Some(old_primary)) = (
                         new_blank.acceptable_answers.first(),
                         old_blank.acceptable_answers.first(),
