@@ -61,7 +61,7 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
 
     let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);
     let total_chunks = cleaned.len() / 4;
-    for (idx, chunk) in cleaned.chunks_exact(4).enumerate() {
+    for (idx, chunk) in cleaned.as_chunks::<4>().0.iter().enumerate() {
         let is_last = idx + 1 == total_chunks;
         let pad_eq2 = chunk[2] == b'=';
         let pad_eq3 = chunk[3] == b'=';
