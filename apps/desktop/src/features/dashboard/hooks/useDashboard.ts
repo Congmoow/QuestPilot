@@ -128,19 +128,20 @@ export const useDashboard = () => {
 
   const { data: practiceRecordsRaw = EMPTY_PRACTICE_RECORDS, isFetching: loadingRecords } =
     useQuery({
-    queryKey: queryKeys.dashboard.practiceRecords(selectedBankId),
-    queryFn: async () => {
-      if (!selectedBankId) return [];
-      const records = await api.practice.getRecords(selectedBankId, 10);
-      return (records as Array<{ id?: unknown; createdAt?: unknown }>)
-        .slice()
-        .sort(
-          (a, b) =>
-            safeTime(a.createdAt) - safeTime(b.createdAt) || Number(a.id || 0) - Number(b.id || 0),
-        );
-    },
-    enabled: selectedBankId !== null,
-  });
+      queryKey: queryKeys.dashboard.practiceRecords(selectedBankId),
+      queryFn: async () => {
+        if (!selectedBankId) return [];
+        const records = await api.practice.getRecords(selectedBankId, 10);
+        return (records as Array<{ id?: unknown; createdAt?: unknown }>)
+          .slice()
+          .sort(
+            (a, b) =>
+              safeTime(a.createdAt) - safeTime(b.createdAt) ||
+              Number(a.id || 0) - Number(b.id || 0),
+          );
+      },
+      enabled: selectedBankId !== null,
+    });
 
   const { data: typeDistributionRaw = [], refetch: refetchTypeDist } = useQuery({
     queryKey: queryKeys.dashboard.typeDistribution(selectedTypeBankId),
