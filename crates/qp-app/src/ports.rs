@@ -3,9 +3,10 @@ use qp_domain::{
     ChangeEvent, ChatHistory, CreateQuestionInput, DailyActivityPoint, DashboardStats,
     DbHealthStatus, DedupResult, DomainError, DueReviewItem, FsrsForecastDay,
     FsrsOptimizationSample, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportResult,
-    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeRecord, PracticeRecordInput,
-    PracticeStats, Prompt, Question, QuestionBank, QuestionRevision, SemanticDedupResult,
-    SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
+    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput, PracticeRecord,
+    PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionRevision,
+    SemanticDedupResult, SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem,
+    WrongBookPracticeResult,
 };
 use serde_json::Value;
 
@@ -127,6 +128,11 @@ pub trait QuestionPort: Send + Sync {
 #[async_trait]
 pub trait PracticePort: Send + Sync {
     async fn save_record(&self, record: PracticeRecordInput) -> Result<(), DomainError>;
+    async fn finish_session(
+        &self,
+        input: &PracticeFinishInput,
+        threshold: i64,
+    ) -> Result<(), DomainError>;
     async fn get_records(
         &self,
         bank_id: i64,

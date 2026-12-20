@@ -3,27 +3,33 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qp_domain::AppError;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, ipc::Channel};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 use url::Url;
+
+use crate::state::AppState;
 
 const GITHUB_OWNER_REPO: &str = "Congmoow/QuestPilot";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 const CHECK_TIMEOUT_SECS: u64 = 15;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 300;
-const ALLOWED_INSTALLER_EXTS: &[&str] = &[
-    ".exe",
-    ".msi",
-    ".dmg",
-    ".appimage",
-    ".deb",
-    ".rpm",
-    ".tar.gz",
-    ".zip",
-];
+const MAX_INSTALLER_BYTES: u64 = 300 * 1024 * 1024;
+const MAX_CHECKSUM_FILE_BYTES: usize = 64 * 1024;
+const MAX_UPDATE_REDIRECTS: usize = 5;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedUpdateRelease {
+    pub version: String,
+    pub asset_url: String,
+    pub asset_name: String,
+    pub asset_size: Option<u64>,
+    pub expected_sha256: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +73,8 @@ struct GithubAsset {
     browser_download_url: String,
     #[serde(default)]
     size: Option<u64>,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -291,6 +299,24 @@ fn select_platform_asset<'a>(
         .map(|(_, asset)| asset)
 }
 
+fn is_allowed_cdn_host(host: &str) -> bool {
+    matches!(
+        host,
+        "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+            | "github-releases.githubusercontent.com"
+    )
+}
+
+fn is_official_release_download_url(parsed: &Url) -> bool {
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    host == "github.com"
+        && parsed
+            .path()
+            .starts_with(&format!("/{GITHUB_OWNER_REPO}/releases/download/"))
+}
+
+/// 校验更新器初始下载地址：严格绑定官方仓库 Release 路径，禁止任意 CDN 路径作为初始输入。
 pub fn validate_release_download_url(raw: &str, allow_local_http: bool) -> Result<Url, AppError> {
     let parsed =
         Url::parse(raw.trim()).map_err(|_| AppError::config("无效的更新安装包下载地址"))?;
@@ -307,25 +333,38 @@ pub fn validate_release_download_url(raw: &str, allow_local_http: bool) -> Resul
         ));
     }
 
-    let allowed = if host == "github.com" {
-        parsed
-            .path()
-            .starts_with(&format!("/{GITHUB_OWNER_REPO}/releases/download/"))
-    } else {
-        matches!(
-            host.as_str(),
-            "objects.githubusercontent.com"
-                | "release-assets.githubusercontent.com"
-                | "github-releases.githubusercontent.com"
-        )
-    };
-
-    if !allowed {
+    if !is_official_release_download_url(&parsed) {
         return Err(AppError::unauthorized_path(
-            "拒绝下载非官方 GitHub Release 来源的安装包",
+            "拒绝下载非官方 QuestPilot GitHub Release 安装包",
         ));
     }
     Ok(parsed)
+}
+
+/// 校验更新器每一跳重定向目标：仅允许官方仓库 Release 路径或 GitHub 官方 Release CDN（HTTPS）。
+pub fn validate_release_redirect_url(raw: &str, allow_local_http: bool) -> Result<Url, AppError> {
+    let parsed =
+        Url::parse(raw.trim()).map_err(|_| AppError::config("无效的更新重定向地址"))?;
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+
+    if allow_local_http && parsed.scheme() == "http" && (host == "127.0.0.1" || host == "localhost")
+    {
+        return Ok(parsed);
+    }
+
+    if parsed.scheme() != "https" {
+        return Err(AppError::unauthorized_path(
+            "更新下载重定向必须使用 HTTPS 协议",
+        ));
+    }
+
+    if is_official_release_download_url(&parsed) || is_allowed_cdn_host(host.as_str()) {
+        Ok(parsed)
+    } else {
+        Err(AppError::unauthorized_path(
+            "拒绝跟随非官方 GitHub Release 重定向目标",
+        ))
+    }
 }
 
 pub fn validate_release_html_url(raw: &str) -> Result<Url, AppError> {
@@ -342,7 +381,16 @@ pub fn validate_release_html_url(raw: &str) -> Result<Url, AppError> {
     Ok(parsed)
 }
 
-pub fn sanitize_asset_filename(raw: &str) -> Result<String, AppError> {
+fn allowed_installer_exts_for_os(os: &str) -> &'static [&'static str] {
+    match os {
+        "windows" => &[".exe", ".msi"],
+        "macos" => &[".dmg", ".app.tar.gz"],
+        "linux" => &[".appimage", ".deb", ".rpm"],
+        _ => &[".tar.gz", ".zip"],
+    }
+}
+
+pub fn sanitize_asset_filename_for_os(raw: &str, os: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.contains("..")
@@ -352,13 +400,177 @@ pub fn sanitize_asset_filename(raw: &str) -> Result<String, AppError> {
         return Err(AppError::unauthorized_path("非法的更新安装包文件名"));
     }
     let lower = trimmed.to_ascii_lowercase();
-    if !ALLOWED_INSTALLER_EXTS
+    if !allowed_installer_exts_for_os(os)
         .iter()
         .any(|ext| lower.ends_with(ext))
     {
         return Err(AppError::unauthorized_path("不支持的安装包文件格式"));
     }
     Ok(trimmed.to_string())
+}
+
+pub fn sanitize_asset_filename(raw: &str) -> Result<String, AppError> {
+    sanitize_asset_filename_for_os(raw, std::env::consts::OS)
+}
+
+fn is_valid_sha256_hex(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn parse_sha256_digest_field(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("SHA256:"))?;
+    is_valid_sha256_hex(hex).then(|| hex.to_ascii_lowercase())
+}
+
+fn parse_sha256sums_for_asset(content: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.trim();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        // 单值 .sha256 文件场景
+        if is_valid_sha256_hex(trimmed) {
+            return Some(trimmed.to_ascii_lowercase());
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name_raw) = parts.next() else {
+            continue;
+        };
+        let name = name_raw.trim_start_matches('*');
+        let base_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        if is_valid_sha256_hex(hash) && (name == target || base_name == target) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn encode_hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn build_update_redirect_policy(allow_local_http: bool) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= MAX_UPDATE_REDIRECTS {
+            return attempt.error("更新下载重定向次数过多");
+        }
+        match validate_release_redirect_url(attempt.url().as_str(), allow_local_http) {
+            Ok(_) => attempt.follow(),
+            Err(err) => attempt.error(err.message),
+        }
+    })
+}
+
+fn shared_update_api_client() -> Result<&'static reqwest::Client, AppError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
+                .build()
+                .map_err(|e| format!("初始化更新检测客户端失败: {e}"))
+        })
+        .as_ref()
+        .map_err(|msg| AppError::config(msg.clone()))
+}
+
+fn shared_update_download_client(
+    allow_local_http: bool,
+) -> Result<&'static reqwest::Client, AppError> {
+    if allow_local_http {
+        static TEST_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        TEST_CLIENT
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(15))
+                    .redirect(build_update_redirect_policy(true))
+                    .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
+                    .build()
+                    .map_err(|e| format!("初始化下载客户端失败: {e}"))
+            })
+            .as_ref()
+            .map_err(|msg| AppError::config(msg.clone()))
+    } else {
+        static PROD_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        PROD_CLIENT
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(15))
+                    .redirect(build_update_redirect_policy(false))
+                    .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
+                    .build()
+                    .map_err(|e| format!("初始化下载客户端失败: {e}"))
+            })
+            .as_ref()
+            .map_err(|msg| AppError::config(msg.clone()))
+    }
+}
+
+async fn resolve_expected_sha256(
+    assets: &[GithubAsset],
+    matched_asset: &GithubAsset,
+    allow_local_http: bool,
+) -> Option<String> {
+    if let Some(digest) = matched_asset
+        .digest
+        .as_deref()
+        .and_then(parse_sha256_digest_field)
+    {
+        return Some(digest);
+    }
+
+    let asset_sha_name = format!("{}.sha256", matched_asset.name).to_ascii_lowercase();
+    let checksum_asset = assets.iter().find(|a| {
+        let lower = a.name.to_ascii_lowercase();
+        lower == asset_sha_name || lower == "sha256sums.txt" || lower == "sha256sums"
+    })?;
+
+    let url = validate_release_download_url(&checksum_asset.browser_download_url, allow_local_http)
+        .ok()?;
+    let client = shared_update_download_client(allow_local_http).ok()?;
+    let mut resp = client
+        .get(url)
+        .timeout(Duration::from_secs(CHECK_TIMEOUT_SECS))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.ok()? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_CHECKSUM_FILE_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    parse_sha256sums_for_asset(&text, &matched_asset.name)
 }
 
 fn sanitize_version_dir(raw: &str) -> String {
@@ -378,13 +590,13 @@ pub async fn check_update_with_base(
     api_base: &str,
     os: &str,
     arch: &str,
-) -> Result<UpdateCheckResult, AppError> {
+) -> Result<(UpdateCheckResult, Option<VerifiedUpdateRelease>), AppError> {
     let current = format_version_tag(current_version);
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(CHECK_TIMEOUT_SECS))
-        .user_agent(format!("QuestPilot/{current}"))
-        .build()
-        .map_err(|e| AppError::config(format!("初始化更新检测客户端失败: {e}")))?;
+    let client = shared_update_api_client()?;
+    let allow_local_http = Url::parse(api_base.trim()).is_ok_and(|u| {
+        u.scheme() == "http"
+            && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))
+    });
 
     let base = api_base.trim_end_matches('/');
     // 预发布版本客户端（如 2.0.0-beta.1）处于预览通道，直接拉取 releases 列表以发现更新的预发布或正式版；
@@ -394,6 +606,7 @@ pub async fn check_update_with_base(
         let list_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases?per_page=20");
         let list_resp = client
             .get(&list_url)
+            .timeout(Duration::from_secs(CHECK_TIMEOUT_SECS))
             .header("Accept", "application/vnd.github+json")
             .send()
             .await
@@ -413,6 +626,7 @@ pub async fn check_update_with_base(
         let latest_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases/latest");
         let latest_resp = client
             .get(&latest_url)
+            .timeout(Duration::from_secs(CHECK_TIMEOUT_SECS))
             .header("Accept", "application/vnd.github+json")
             .send()
             .await
@@ -430,6 +644,7 @@ pub async fn check_update_with_base(
             let list_url = format!("{base}/repos/{GITHUB_OWNER_REPO}/releases?per_page=20");
             let list_resp = client
                 .get(&list_url)
+                .timeout(Duration::from_secs(CHECK_TIMEOUT_SECS))
                 .header("Accept", "application/vnd.github+json")
                 .send()
                 .await
@@ -454,24 +669,52 @@ pub async fn check_update_with_base(
     };
 
     let Some(release) = release else {
-        return Ok(UpdateCheckResult {
-            has_update: false,
-            current_version: current.clone(),
-            latest_version: current,
-            release_name: String::new(),
-            release_notes: String::new(),
-            published_at: None,
-            html_url: format!("https://github.com/{GITHUB_OWNER_REPO}/releases"),
-            asset_name: None,
-            asset_url: None,
-            asset_size: None,
-            can_direct_install: false,
-        });
+        return Ok((
+            UpdateCheckResult {
+                has_update: false,
+                current_version: current.clone(),
+                latest_version: current,
+                release_name: String::new(),
+                release_notes: String::new(),
+                published_at: None,
+                html_url: format!("https://github.com/{GITHUB_OWNER_REPO}/releases"),
+                asset_name: None,
+                asset_url: None,
+                asset_size: None,
+                can_direct_install: false,
+            },
+            None,
+        ));
     };
 
     let latest_version = format_version_tag(&release.tag_name);
     let has_update = is_newer_version(&current, &latest_version);
     let matched_asset = select_platform_asset(&release.assets, os, arch);
+    let expected_sha256 = match matched_asset {
+        Some(asset) if has_update => {
+            resolve_expected_sha256(&release.assets, asset, allow_local_http).await
+        }
+        _ => None,
+    };
+    let verified = match (matched_asset, expected_sha256.as_ref()) {
+        (Some(asset), Some(sha)) if has_update => {
+            if validate_release_download_url(&asset.browser_download_url, allow_local_http).is_ok()
+                && sanitize_asset_filename_for_os(&asset.name, os).is_ok()
+            {
+                Some(VerifiedUpdateRelease {
+                    version: latest_version.clone(),
+                    asset_url: asset.browser_download_url.trim().to_string(),
+                    asset_name: asset.name.trim().to_string(),
+                    asset_size: asset.size,
+                    expected_sha256: sha.clone(),
+                })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
     let release_name = release
         .name
         .filter(|s| !s.trim().is_empty())
@@ -485,25 +728,31 @@ pub async fn check_update_with_base(
         release.html_url
     };
 
-    Ok(UpdateCheckResult {
-        has_update,
-        current_version: current,
-        latest_version,
-        release_name,
-        release_notes: release.body.unwrap_or_default().trim().to_string(),
-        published_at: release.published_at,
-        html_url,
-        asset_name: matched_asset.map(|a| a.name.clone()),
-        asset_url: matched_asset.map(|a| a.browser_download_url.clone()),
-        asset_size: matched_asset.and_then(|a| a.size),
-        can_direct_install: matched_asset.is_some(),
-    })
+    Ok((
+        UpdateCheckResult {
+            has_update,
+            current_version: current,
+            latest_version,
+            release_name,
+            release_notes: release.body.unwrap_or_default().trim().to_string(),
+            published_at: release.published_at,
+            html_url,
+            asset_name: matched_asset.map(|a| a.name.clone()),
+            asset_url: matched_asset.map(|a| a.browser_download_url.clone()),
+            asset_size: matched_asset.and_then(|a| a.size),
+            can_direct_install: verified.is_some(),
+        },
+        verified,
+    ))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn download_installer_to_dir<F>(
     asset_url: &str,
     asset_name: &str,
     version: &str,
+    expected_size: Option<u64>,
+    expected_sha256: &str,
     updates_root: &Path,
     allow_local_http: bool,
     mut on_progress: F,
@@ -511,23 +760,42 @@ pub async fn download_installer_to_dir<F>(
 where
     F: FnMut(UpdateDownloadProgress),
 {
+    let expected_hex = expected_sha256.trim().to_ascii_lowercase();
+    if !is_valid_sha256_hex(&expected_hex) {
+        return Err(AppError::config(
+            "更新安装包缺少有效的 SHA-256 校验值，已拒绝直接安装，请前往发布页手动下载",
+        ));
+    }
+    if let Some(size) = expected_size
+        && size > MAX_INSTALLER_BYTES
+    {
+        return Err(AppError::config("更新安装包体积超出安全上限，已中止下载"));
+    }
+
     let parsed_url = validate_release_download_url(asset_url, allow_local_http)?;
     let safe_name = sanitize_asset_filename(asset_name)?;
     let version_dir = updates_root.join(sanitize_version_dir(version));
     fs::create_dir_all(&version_dir)
         .map_err(|e| AppError::config(format!("创建更新缓存目录失败: {e}")))?;
 
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
     let final_path = version_dir.join(&safe_name);
-    let part_path = version_dir.join(format!("{safe_name}.part"));
+    let part_path = version_dir.join(format!(
+        "{safe_name}.{}.{nonce}.{seq}.part",
+        std::process::id()
+    ));
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
-        .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| AppError::config(format!("初始化下载客户端失败: {e}")))?;
+    let client = shared_update_download_client(allow_local_http)?;
 
     let mut response = client
         .get(parsed_url)
+        .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
         .send()
         .await
         .map_err(|e| AppError::config(format!("下载更新安装包失败: {e}")))?;
@@ -539,31 +807,62 @@ where
     }
 
     let total_bytes = response.content_length();
+    if let Some(len) = total_bytes {
+        if len > MAX_INSTALLER_BYTES {
+            return Err(AppError::config("更新安装包体积超出安全上限，已中止下载"));
+        }
+        if let Some(expected) = expected_size.filter(|&n| n > 0)
+            && len != expected
+        {
+            return Err(AppError::config(
+                "下载服务器返回的安装包大小与发布元数据不一致，已中止安装",
+            ));
+        }
+    }
     let mut file = fs::File::create(&part_path)
         .map_err(|e| AppError::config(format!("创建临时安装包文件失败: {e}")))?;
 
     on_progress(UpdateDownloadProgress {
         stage: "downloading".to_string(),
         downloaded_bytes: 0,
-        total_bytes,
-        percent: total_bytes.map(|_| 0),
+        total_bytes: total_bytes.or(expected_size),
+        percent: total_bytes.or(expected_size).map(|_| 0),
         message: "正在下载新版本安装包...".to_string(),
     });
 
+    let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut last_emit = Instant::now();
     let mut last_percent: Option<u8> = Some(0);
+    let size_cap = expected_size
+        .filter(|&n| n > 0)
+        .map_or(MAX_INSTALLER_BYTES, |n| n.min(MAX_INSTALLER_BYTES));
 
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| AppError::config(format!("读取安装包数据流中断: {e}")))?
+        .map_err(|e| {
+            let _ = fs::remove_file(&part_path);
+            AppError::config(format!("读取安装包数据流中断: {e}"))
+        })?
     {
-        file.write_all(&chunk)
-            .map_err(|e| AppError::config(format!("写入安装包文件失败: {e}")))?;
         downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > size_cap {
+            drop(file);
+            let _ = fs::remove_file(&part_path);
+            return Err(AppError::config(
+                "下载的安装包超出预期大小或安全上限，已中止并删除临时文件",
+            ));
+        }
+        hasher.update(&chunk);
+        if let Err(e) = file.write_all(&chunk) {
+            drop(file);
+            let _ = fs::remove_file(&part_path);
+            return Err(AppError::config(format!("写入安装包文件失败: {e}")));
+        }
 
-        let percent = total_bytes.and_then(|total| {
+        let display_total = total_bytes.or(expected_size);
+        let percent = display_total.and_then(|total| {
             downloaded
                 .saturating_mul(100)
                 .checked_div(total)
@@ -577,34 +876,55 @@ where
             on_progress(UpdateDownloadProgress {
                 stage: "downloading".to_string(),
                 downloaded_bytes: downloaded,
-                total_bytes,
+                total_bytes: display_total,
                 percent,
                 message: "正在下载新版本安装包...".to_string(),
             });
         }
     }
 
-    file.flush()
-        .map_err(|e| AppError::config(format!("落盘安装包失败: {e}")))?;
+    if let Err(e) = file.flush() {
+        drop(file);
+        let _ = fs::remove_file(&part_path);
+        return Err(AppError::config(format!("落盘安装包失败: {e}")));
+    }
     drop(file);
 
     if downloaded == 0 {
         let _ = fs::remove_file(&part_path);
         return Err(AppError::config("下载的安装包为空，已中止安装"));
     }
+    if let Some(expected) = expected_size.filter(|&n| n > 0)
+        && downloaded != expected
+    {
+        let _ = fs::remove_file(&part_path);
+        return Err(AppError::config(
+            "下载的安装包大小与发布元数据不一致，已中止并删除临时文件",
+        ));
+    }
+
+    let actual_digest = encode_hex_lower(&hasher.finalize());
+    if !constant_time_eq_bytes(actual_digest.as_bytes(), expected_hex.as_bytes()) {
+        let _ = fs::remove_file(&part_path);
+        return Err(AppError::config(
+            "更新安装包 SHA-256 完整性校验未通过，已拒绝执行并删除临时文件",
+        ));
+    }
 
     if final_path.exists() {
         let _ = fs::remove_file(&final_path);
     }
-    fs::rename(&part_path, &final_path)
-        .map_err(|e| AppError::config(format!("保存安装包失败: {e}")))?;
+    fs::rename(&part_path, &final_path).map_err(|e| {
+        let _ = fs::remove_file(&part_path);
+        AppError::config(format!("保存安装包失败: {e}"))
+    })?;
 
     on_progress(UpdateDownloadProgress {
         stage: "launching".to_string(),
         downloaded_bytes: downloaded,
         total_bytes: total_bytes.or(Some(downloaded)),
         percent: Some(100),
-        message: "下载完成，正在启动安装程序...".to_string(),
+        message: "完整性校验通过，正在启动安装程序...".to_string(),
     });
 
     Ok(final_path)
@@ -686,28 +1006,49 @@ fn open_url_in_browser(url: &Url) -> Result<(), AppError> {
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(app), err)]
-pub async fn app_check_update(app: AppHandle) -> Result<UpdateCheckResult, AppError> {
+#[tracing::instrument(skip(app, state), err)]
+pub async fn app_check_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<UpdateCheckResult, AppError> {
     let current = app.package_info().version.to_string();
-    check_update_with_base(
+    let (result, verified) = check_update_with_base(
         &current,
         GITHUB_API_BASE,
         std::env::consts::OS,
         std::env::consts::ARCH,
     )
-    .await
+    .await?;
+    state.set_last_checked_update(verified);
+    Ok(result)
 }
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(app, on_progress), err)]
+#[tracing::instrument(skip(app, state, on_progress), err)]
 pub async fn app_download_and_install_update(
     app: AppHandle,
+    state: State<'_, AppState>,
     asset_url: String,
     asset_name: String,
     version: String,
     on_progress: Channel<UpdateDownloadProgress>,
 ) -> Result<UpdateInstallResult, AppError> {
+    let Some(verified) = state.last_checked_update() else {
+        return Err(AppError::unauthorized_path(
+            "请先通过应用检查更新后再执行下载安装",
+        ));
+    };
+    let req_version = format_version_tag(&version);
+    if verified.version != req_version
+        || verified.asset_url != asset_url.trim()
+        || verified.asset_name != asset_name.trim()
+    {
+        return Err(AppError::unauthorized_path(
+            "请求的更新包与最近一次官方检查结果不一致，已拒绝下载",
+        ));
+    }
+
     let cache_dir = app
         .path()
         .app_cache_dir()
@@ -715,9 +1056,11 @@ pub async fn app_download_and_install_update(
     let updates_root = cache_dir.join("updates");
 
     let installer_path = download_installer_to_dir(
-        &asset_url,
-        &asset_name,
-        &version,
+        &verified.asset_url,
+        &verified.asset_name,
+        &verified.version,
+        verified.asset_size,
+        &verified.expected_sha256,
         &updates_root,
         false,
         |progress| {
@@ -794,12 +1137,24 @@ mod tests {
             )
             .is_ok()
         );
+        // 初始地址禁止直接指定共享 CDN，仅允许重定向跳跟随
         assert!(
             validate_release_download_url(
                 "https://objects.githubusercontent.com/github-production-release-asset/foo.exe",
                 false
             )
+            .is_err()
+        );
+        assert!(
+            validate_release_redirect_url(
+                "https://objects.githubusercontent.com/github-production-release-asset/foo.exe",
+                false
+            )
             .is_ok()
+        );
+        assert!(
+            validate_release_redirect_url("https://evil.example.com/QuestPilot-setup.exe", false)
+                .is_err()
         );
         assert!(
             validate_release_download_url("https://evil.example.com/QuestPilot-setup.exe", false)
@@ -812,13 +1167,31 @@ mod tests {
             )
             .is_err()
         );
-        assert!(sanitize_asset_filename("QuestPilot_2.0.0_x64-setup.exe").is_ok());
-        assert!(sanitize_asset_filename("../evil.exe").is_err());
-        assert!(sanitize_asset_filename("script.bat").is_err());
+        assert!(
+            sanitize_asset_filename_for_os("QuestPilot_2.0.0_x64-setup.exe", "windows").is_ok()
+        );
+        assert!(sanitize_asset_filename_for_os("QuestPilot_2.0.0_aarch64.dmg", "windows").is_err());
+        assert!(sanitize_asset_filename_for_os("QuestPilot_2.0.0_aarch64.dmg", "macos").is_ok());
+        assert!(sanitize_asset_filename_for_os("../evil.exe", "windows").is_err());
+        assert!(sanitize_asset_filename_for_os("script.bat", "windows").is_err());
+    }
+
+    fn platform_test_asset_name(version: &str) -> String {
+        match std::env::consts::OS {
+            "macos" => format!("QuestPilot_{version}_aarch64.dmg"),
+            "linux" => format!("QuestPilot_{version}_amd64.AppImage"),
+            _ => format!("QuestPilot_{version}_x64-setup.exe"),
+        }
     }
 
     #[tokio::test]
     async fn checks_mock_github_release_and_downloads_installer_with_progress() {
+        let payload = b"FAKE_EXE_PAYLOAD";
+        let expected_sha = encode_hex_lower(&Sha256::digest(payload));
+        let expected_sha_for_server = expected_sha.clone();
+        let asset_name = platform_test_asset_name("2.0.1");
+        let asset_name_for_server = asset_name.clone();
+
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
@@ -836,9 +1209,10 @@ mod tests {
                 "published_at": "2026-12-13T12:00:00Z",
                 "assets": [
                     {
-                        "name": "QuestPilot_2.0.1_x64-setup.exe",
-                        "browser_download_url": format!("http://{addr}/download/QuestPilot_2.0.1_x64-setup.exe"),
-                        "size": 16
+                        "name": asset_name_for_server,
+                        "browser_download_url": format!("http://{addr}/download/{asset_name_for_server}"),
+                        "size": payload.len(),
+                        "digest": format!("sha256:{expected_sha_for_server}")
                     }
                 ]
             })
@@ -853,7 +1227,6 @@ mod tests {
             // 2. 响应安装包下载
             let (mut sock2, _) = listener.accept().await.unwrap();
             let _ = sock2.read(&mut buf).await.unwrap();
-            let payload = b"FAKE_EXE_PAYLOAD";
             let resp2 = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 payload.len()
@@ -862,23 +1235,29 @@ mod tests {
             sock2.write_all(payload).await.unwrap();
         });
 
-        let check = check_update_with_base("2.0.0", &format!("http://{addr}"), "windows", "x86_64")
-            .await
-            .expect("更新检查应成功");
+        let (check, verified) = check_update_with_base(
+            "2.0.0",
+            &format!("http://{addr}"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+        )
+        .await
+        .expect("更新检查应成功");
+        let verified = verified.expect("包含合法 digest 时应返回已校验更新元数据");
         assert!(check.has_update);
         assert_eq!(check.latest_version, "2.0.1");
         assert!(check.can_direct_install);
-        assert_eq!(
-            check.asset_name.as_deref(),
-            Some("QuestPilot_2.0.1_x64-setup.exe")
-        );
+        assert_eq!(verified.expected_sha256, expected_sha);
+        assert_eq!(check.asset_name.as_deref(), Some(asset_name.as_str()));
 
         let dir = TempDir::new().unwrap();
         let mut stages = Vec::new();
         let saved = download_installer_to_dir(
-            check.asset_url.as_deref().unwrap(),
-            check.asset_name.as_deref().unwrap(),
-            &check.latest_version,
+            &verified.asset_url,
+            &verified.asset_name,
+            &verified.version,
+            verified.asset_size,
+            &verified.expected_sha256,
             dir.path(),
             true,
             |p| stages.push(p.stage),
@@ -887,9 +1266,83 @@ mod tests {
         .expect("下载安装包应成功");
 
         assert!(saved.exists());
-        assert_eq!(fs::read(&saved).unwrap(), b"FAKE_EXE_PAYLOAD");
+        assert_eq!(fs::read(&saved).unwrap(), payload);
         assert!(stages.iter().any(|s| s == "downloading"));
         assert!(stages.iter().any(|s| s == "launching"));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_rejects_tampered_sha256_and_missing_digest_disables_direct_install() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let asset_name = platform_test_asset_name("2.0.2");
+        let asset_name_for_server = asset_name.clone();
+
+        let server = tokio::spawn(async move {
+            // 1. 响应不含 digest / SHA256SUMS.txt 的 release
+            let (mut sock1, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let _ = sock1.read(&mut buf).await.unwrap();
+            let release_json = serde_json::json!({
+                "tag_name": "v2.0.2",
+                "draft": false,
+                "assets": [
+                    {
+                        "name": asset_name_for_server,
+                        "browser_download_url": format!("http://{addr}/download/{asset_name_for_server}"),
+                        "size": 10
+                    }
+                ]
+            })
+            .to_string();
+            let resp1 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                release_json.len(),
+                release_json
+            );
+            sock1.write_all(resp1.as_bytes()).await.unwrap();
+
+            // 2. 响应被篡改的安装包内容
+            let (mut sock2, _) = listener.accept().await.unwrap();
+            let _ = sock2.read(&mut buf).await.unwrap();
+            let tampered = b"EVIL_BYTES";
+            let resp2 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                tampered.len()
+            );
+            sock2.write_all(resp2.as_bytes()).await.unwrap();
+            sock2.write_all(tampered).await.unwrap();
+        });
+
+        let (check, verified) = check_update_with_base(
+            "2.0.0",
+            &format!("http://{addr}"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+        )
+        .await
+        .unwrap();
+        assert!(check.has_update);
+        assert!(!check.can_direct_install);
+        assert!(verified.is_none());
+
+        let dir = TempDir::new().unwrap();
+        let expected_good_sha = encode_hex_lower(&Sha256::digest(b"GOOD_BYTES"));
+        let err = download_installer_to_dir(
+            &format!("http://{addr}/download/{asset_name}"),
+            &asset_name,
+            "2.0.2",
+            Some(10),
+            &expected_good_sha,
+            dir.path(),
+            true,
+            |_| {},
+        )
+        .await
+        .expect_err("SHA-256 不匹配必须中止并报错");
+        assert!(err.message.contains("SHA-256"));
+        assert!(!dir.path().join("2.0.2").join(&asset_name).exists());
         server.await.unwrap();
     }
 
@@ -897,6 +1350,7 @@ mod tests {
     async fn prerelease_client_discovers_newer_prerelease_and_stable_graduation() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let fake_sha = encode_hex_lower(&Sha256::digest(b"RELEASE_PLACEHOLDER"));
 
         let server = tokio::spawn(async move {
             let releases_json = serde_json::json!([
@@ -912,7 +1366,8 @@ mod tests {
                         {
                             "name": "QuestPilot_2.0.0-beta.2_x64-setup.exe",
                             "browser_download_url": "https://github.com/Congmoow/QuestPilot/releases/download/v2.0.0-beta.2/QuestPilot_2.0.0-beta.2_x64-setup.exe",
-                            "size": 21923533
+                            "size": 21923533,
+                            "digest": format!("sha256:{fake_sha}")
                         }
                     ]
                 },
@@ -955,7 +1410,7 @@ mod tests {
             sock.write_all(resp.as_bytes()).await.unwrap();
         });
 
-        let check = check_update_with_base(
+        let (check, _verified) = check_update_with_base(
             "2.0.0-beta.1",
             &format!("http://{addr}"),
             "windows",
@@ -973,5 +1428,17 @@ mod tests {
             Some("QuestPilot_2.0.0-beta.2_x64-setup.exe")
         );
         server.await.unwrap();
+    }
+
+    #[test]
+    fn parses_sha256sums_lines() {
+        let h = "a".repeat(64);
+        let sums = format!("# comment\n{h} *QuestPilot_2.0.1_x64-setup.exe\n");
+        assert_eq!(
+            parse_sha256sums_for_asset(&sums, "QuestPilot_2.0.1_x64-setup.exe"),
+            Some(h.clone())
+        );
+        assert_eq!(parse_sha256sums_for_asset(&h, "any.exe"), Some(h));
+        assert_eq!(parse_sha256sums_for_asset("not-a-hash file.exe", "file.exe"), None);
     }
 }

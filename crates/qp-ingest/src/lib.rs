@@ -91,24 +91,33 @@ pub fn extract_document_file(path: &Path) -> Result<DocumentExtractResult, Strin
     extract_document_bytes(file_name, &bytes)
 }
 
-/// 根据文件扩展名自动分派解析 Word / PDF / Excel 文档为结构化题目草稿。
-pub fn parse_document_file(path: &Path) -> Result<IngestParseResult, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("读取文档文件失败: {e}"))?;
-    let ext = path
+/// 从字节数组按文件扩展名分派解析 Word / PDF / Excel 文档为结构化题目草稿（避免 TOCTOU）。
+pub fn parse_document_bytes(file_name: &str, bytes: &[u8]) -> Result<IngestParseResult, String> {
+    let ext = Path::new(file_name)
         .extension()
         .and_then(|s| s.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
     match ext.as_str() {
-        "docx" => parse_docx_bytes(&bytes),
-        "doc" => parse_doc_bytes(&bytes),
-        "pdf" => parse_pdf_bytes(&bytes),
-        "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => parse_spreadsheet_bytes(&bytes, &ext),
+        "docx" => parse_docx_bytes(bytes),
+        "doc" => parse_doc_bytes(bytes),
+        "pdf" => parse_pdf_bytes(bytes),
+        "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => parse_spreadsheet_bytes(bytes, &ext),
         _ => Err(format!(
             "不支持的文档扩展名 .{ext}，仅支持 Word (.docx/.doc)、PDF (.pdf) 与 Excel (.xlsx/.xls/.xlsb/.ods)"
         )),
     }
+}
+
+/// 根据文件扩展名自动分派解析 Word / PDF / Excel 文档为结构化题目草稿。
+pub fn parse_document_file(path: &Path) -> Result<IngestParseResult, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("读取文档文件失败: {e}"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("document");
+    parse_document_bytes(file_name, &bytes)
 }
 
 fn extract_plain_text_bytes(bytes: &[u8], ext: &str) -> Result<DocumentExtractResult, String> {

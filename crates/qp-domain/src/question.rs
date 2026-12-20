@@ -99,10 +99,12 @@ impl QuestionKind {
                         "多选题必须设置正确答案",
                     ));
                 }
+                let mut seen_ans = std::collections::HashSet::<&str>::new();
                 let answer_ids: Vec<String> = answer
                     .split('|')
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
+                    .filter(|v| seen_ans.insert(*v))
                     .map(ToString::to_string)
                     .collect();
                 if answer_ids.is_empty() {
@@ -305,6 +307,7 @@ fn parse_choice_options(options: Option<&Value>) -> Result<Vec<QuestionOption>, 
     }
 
     let mut result = Vec::with_capacity(items.len());
+    let mut seen_ids = std::collections::HashSet::<&str>::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let id = item
             .get("id")
@@ -320,6 +323,12 @@ fn parse_choice_options(options: Option<&Value>) -> Result<Vec<QuestionOption>, 
             return Err(DomainError::validation(
                 ErrorCode::InvalidOptions,
                 format!("选项 {} 格式无效", index + 1),
+            ));
+        }
+        if !seen_ids.insert(id) {
+            return Err(DomainError::validation(
+                ErrorCode::InvalidOptions,
+                format!("选项 ID \"{id}\" 重复"),
             ));
         }
         result.push(QuestionOption {
@@ -379,6 +388,32 @@ mod tests {
         let err = QuestionKind::from_legacy("fill", "___ 和 ___", None, "只有一空").unwrap_err();
         assert_eq!(err.code(), ErrorCode::BlankCountMismatch);
         assert!(err.details().is_some());
+    }
+
+    #[test]
+    fn duplicate_option_ids_are_rejected_and_multiple_answers_deduplicated() {
+        let dup_opts = json!([
+            { "id": "A", "text": "One" },
+            { "id": "A", "text": "Two" }
+        ]);
+        let err = QuestionKind::from_legacy("single", "题干", Some(&dup_opts), "A").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::InvalidOptions);
+
+        let opts = json!([
+            { "id": "A", "text": "One" },
+            { "id": "B", "text": "Two" }
+        ]);
+        let multi = QuestionKind::from_legacy("multiple", "题干", Some(&opts), "A|B|A").unwrap();
+        assert_eq!(
+            multi,
+            QuestionKind::Multiple {
+                options: vec![
+                    QuestionOption { id: "A".into(), text: "One".into() },
+                    QuestionOption { id: "B".into(), text: "Two".into() },
+                ],
+                answer_ids: vec!["A".into(), "B".into()],
+            }
+        );
     }
 
     #[test]

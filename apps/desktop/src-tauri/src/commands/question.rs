@@ -76,7 +76,7 @@ pub async fn question_get_by_bank_id(
 ) -> Result<PaginatedQuestions, AppError> {
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(20).clamp(1, 1000);
-    let offset = (page - 1) * page_size;
+    let offset = (page - 1).saturating_mul(page_size);
     let (data, total) = state
         .services()
         .await
@@ -173,7 +173,7 @@ pub async fn question_search(
 ) -> Result<PaginatedQuestions, AppError> {
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(20).clamp(1, 1000);
-    let offset = (page - 1) * page_size;
+    let offset = (page - 1).saturating_mul(page_size);
     let (data, total) = state
         .services()
         .await

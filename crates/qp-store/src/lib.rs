@@ -6,7 +6,7 @@ pub mod upgrade;
 pub use legacy_electron::{
     LegacyDatabaseCandidate, LegacyDatabaseReplaceResult, LegacyDatabaseStatus,
     legacy_database_candidates, legacy_database_status, migrate_legacy_database,
-    replace_target_with_legacy_candidate,
+    replace_target_with_legacy_candidate, validate_legacy_replace_candidate,
 };
 pub use secrets::{InMemorySecretStore, KeyringSecretStore};
 pub use store::SqliteStore;

@@ -334,6 +334,18 @@ fn question_to_row(question: &Question) -> Vec<String> {
     ]
 }
 
+/// 防护 CSV 公式注入（OWASP）：若单元格以 `=`、`+`、`-`、`@`、`\t`、`\r` 开头，前置单引号转义。
+fn neutralize_csv_cell(value: &str) -> String {
+    if matches!(
+        value.as_bytes().first(),
+        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
+    ) {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    }
+}
+
 fn write_csv_rows<I, R, S>(rows: I) -> Result<String, String>
 where
     I: IntoIterator<Item = R>,
@@ -348,7 +360,7 @@ where
         .map_err(|error| format!("写入 CSV 表头失败: {error}"))?;
     for row in rows {
         writer
-            .write_record(row.into_iter().map(|value| value.as_ref().to_string()))
+            .write_record(row.into_iter().map(|value| neutralize_csv_cell(value.as_ref())))
             .map_err(|error| format!("写入 CSV 数据失败: {error}"))?;
     }
     let bytes = writer

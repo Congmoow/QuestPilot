@@ -102,7 +102,7 @@ export function useQuestionMutations(bankId?: number | null) {
   });
 
   const { mutateAsync: editQuestionMutation } = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<CreateQuestionInput> }) =>
+    mutationFn: ({ id, data }: { id: number; data: CreateQuestionInput }) =>
       updateQuestion(id, data),
     onSuccess: () => invalidateRelated(),
   });
@@ -118,7 +118,7 @@ export function useQuestionMutations(bankId?: number | null) {
   });
 
   const editQuestion = useCallback(
-    (id: number, data: Partial<CreateQuestionInput>) => editQuestionMutation({ id, data }),
+    (id: number, data: CreateQuestionInput) => editQuestionMutation({ id, data }),
     [editQuestionMutation],
   );
 

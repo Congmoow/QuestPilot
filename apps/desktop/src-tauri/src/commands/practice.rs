@@ -1,4 +1,6 @@
-use qp_domain::{AppError, PracticeRecord, PracticeRecordInput, PracticeStats};
+use qp_domain::{
+    AppError, PracticeFinishInput, PracticeRecord, PracticeRecordInput, PracticeStats,
+};
 use tauri::State;
 
 use crate::state::AppState;
@@ -13,6 +15,21 @@ pub async fn practice_save_record(
     record: PracticeRecordInput,
 ) -> Result<SuccessResult, AppError> {
     state.services().await.save_practice_record(record).await?;
+    Ok(SuccessResult::ok())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, input), err)]
+pub async fn practice_finish_session(
+    state: State<'_, AppState>,
+    input: PracticeFinishInput,
+) -> Result<SuccessResult, AppError> {
+    state
+        .services()
+        .await
+        .finish_practice_session(input)
+        .await?;
     Ok(SuccessResult::ok())
 }
 

@@ -13,6 +13,11 @@ import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { queryKeys } from '../../../api/queryKeys';
 import { TYPE_CHART_COLORS, TYPE_CHART_COLORS_DARK } from '../../../lib/semanticColors';
 
+const EMPTY_PRACTICE_RECORDS: Array<{
+  id?: unknown;
+  createdAt?: unknown;
+}> = [];
+
 export const TYPE_ORDER = ['single', 'multiple', 'boolean', 'fill', 'short'];
 export const TYPE_COLORS = TYPE_CHART_COLORS;
 export const TYPE_COLORS_DARK = TYPE_CHART_COLORS_DARK;
@@ -121,7 +126,8 @@ export const useDashboard = () => {
     ? manualSelectedBankId
     : (latestPracticedBankId ?? manualSelectedBankId ?? trendBanks[0]?.id ?? null);
 
-  const { data: practiceRecordsRaw = [], isFetching: loadingRecords } = useQuery({
+  const { data: practiceRecordsRaw = EMPTY_PRACTICE_RECORDS, isFetching: loadingRecords } =
+    useQuery({
     queryKey: queryKeys.dashboard.practiceRecords(selectedBankId),
     queryFn: async () => {
       if (!selectedBankId) return [];
@@ -293,32 +299,40 @@ export const useDashboard = () => {
     [trendBanks, practiceStatByBankId, wrongCountByBankId],
   );
 
-  const practiceChartData = (
-    practiceRecords as Array<{
-      accuracy: number;
-      total?: number;
-      correct?: number;
-      createdAt?: unknown;
-    }>
-  ).map((record, index) => {
-    const createdAt = parseUtcDate(record.createdAt);
-    return {
-      name: `第${index + 1}次`,
-      accuracy: record.accuracy,
-      date: createdAt
-        ? createdAt.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-        : `第${index + 1}次`,
-      fullDate: createdAt
-        ? createdAt.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
-        : '',
-      time: createdAt
-        ? createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-        : '',
-      totalQuestions: record.total || 0,
-      correctCount: record.correct || 0,
-      index: index + 1,
-    };
-  });
+  const practiceChartData = useMemo(
+    () =>
+      (
+        practiceRecords as Array<{
+          accuracy: number;
+          total?: number;
+          correct?: number;
+          createdAt?: unknown;
+        }>
+      ).map((record, index) => {
+        const createdAt = parseUtcDate(record.createdAt);
+        return {
+          name: `第${index + 1}次`,
+          accuracy: record.accuracy,
+          date: createdAt
+            ? createdAt.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+            : `第${index + 1}次`,
+          fullDate: createdAt
+            ? createdAt.toLocaleDateString('zh-CN', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+              })
+            : '',
+          time: createdAt
+            ? createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+            : '',
+          totalQuestions: record.total || 0,
+          correctCount: record.correct || 0,
+          index: index + 1,
+        };
+      }),
+    [practiceRecords],
+  );
 
   const selectedBankSummary = useMemo(() => {
     if (practiceChartData.length === 0) return null;

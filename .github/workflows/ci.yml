@@ -5,6 +5,16 @@ on:
     branches: ['**']
   pull_request:
     branches: [main, master]
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Optional git ref to check out (used by release.yml workflow_dispatch)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
 
 jobs:
   frontend-quality:
@@ -14,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -42,11 +54,8 @@ jobs:
       - name: Type check
         run: pnpm run typecheck
 
-      - name: Unit tests
+      - name: Unit tests (includes API contract tests)
         run: pnpm run test:unit
-
-      - name: API contract tests
-        run: pnpm run test:api-contract
 
       - name: Build desktop frontend
         run: pnpm run build
@@ -68,6 +77,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -136,6 +147,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4

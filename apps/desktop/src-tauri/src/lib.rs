@@ -26,7 +26,9 @@ use commands::{
     },
     legacy_candidates,
     mcp::{mcp_get_status, mcp_rotate_token, mcp_start, mcp_stop},
-    practice::{practice_get_all_stats, practice_get_records, practice_save_record},
+    practice::{
+        practice_finish_session, practice_get_all_stats, practice_get_records, practice_save_record,
+    },
     prompt_chat::{
         chat_history_delete, chat_history_get_all, chat_history_get_by_id, chat_history_save,
         chat_history_update, prompt_create, prompt_delete, prompt_get_all, prompt_get_by_id,
@@ -151,6 +153,7 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             chat_history_get_by_id,
             chat_history_delete,
             practice_save_record,
+            practice_finish_session,
             practice_get_records,
             practice_get_all_stats,
             wrong_book_get_counts_by_bank,

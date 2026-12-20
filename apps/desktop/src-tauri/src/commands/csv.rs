@@ -5,9 +5,12 @@ use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::csv_tools::{self, CsvParseResult};
+use crate::security::read_text_file_limited;
 use crate::state::AppState;
 
 use super::FileSaveResult;
+
+const MAX_CSV_FILE_BYTES: u64 = 20 * 1024 * 1024;
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -78,8 +81,7 @@ pub async fn csv_parse_file(
 ) -> Result<CsvParseResult, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        let content = fs::read_to_string(authorized_path)
-            .map_err(|e| AppError::config(format!("读取 CSV 文件失败: {e}")))?;
+        let content = read_text_file_limited(&authorized_path, MAX_CSV_FILE_BYTES, "CSV 文件")?;
         csv_tools::parse_csv_content(content.as_str()).map_err(AppError::config)
     })
     .await
