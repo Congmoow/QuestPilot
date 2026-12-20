@@ -164,7 +164,8 @@ fn build_cookie_header(app: &AppHandle) -> Result<String, AppError> {
     let win = app
         .get_webview_window(PTA_WINDOW_LABEL)
         .ok_or_else(|| AppError::config("请先打开 PTA 登录窗口并完成登录"))?;
-    let origin = Url::parse(PTA_ORIGIN).map_err(|e| AppError::config(format!("PTA 地址无效: {e}")))?;
+    let origin =
+        Url::parse(PTA_ORIGIN).map_err(|e| AppError::config(format!("PTA 地址无效: {e}")))?;
     let cookies = win
         .cookies_for_url(origin)
         .map_err(|e| AppError::config(format!("读取 PTA 登录会话失败: {e}")))?;
@@ -679,7 +680,10 @@ pub(crate) fn parse_pta_problem_value(
 
     let (answer, answer_source) = if !inline_answer.trim().is_empty() {
         (inline_answer, "standard")
-    } else if let Some(std_ans) = standard_answers.get(psp_id).filter(|s| !s.trim().is_empty()) {
+    } else if let Some(std_ans) = standard_answers
+        .get(psp_id)
+        .filter(|s| !s.trim().is_empty())
+    {
         (std_ans.clone(), "standard")
     } else if let Some(sub_ans) = submission_answers
         .get(psp_id)
@@ -865,7 +869,9 @@ pub async fn pta_fetch_problem_set(
     let mut prog_details_fetched = 0usize;
     for ptype in problem_types {
         if questions.len() >= MAX_TOTAL_PROBLEMS {
-            warnings.push(format!("已达到单次导入上限 {MAX_TOTAL_PROBLEMS} 题，其余已截断"));
+            warnings.push(format!(
+                "已达到单次导入上限 {MAX_TOTAL_PROBLEMS} 题，其余已截断"
+            ));
             break;
         }
 
@@ -933,7 +939,9 @@ pub async fn pta_fetch_problem_set(
                     }
                 }
             } else if code.as_u16() == 401 || code.as_u16() == 403 || code.as_u16() == 429 {
-                warnings.push(format!("题型 {ptype} 请求受限（HTTP {code}），已停止继续拉取"));
+                warnings.push(format!(
+                    "题型 {ptype} 请求受限（HTTP {code}），已停止继续拉取"
+                ));
                 break;
             } else {
                 break;
@@ -1109,7 +1117,10 @@ mod tests {
         assert_eq!(single.question.r#type, "single");
         assert_eq!(single.question.answer, "C");
         assert_eq!(single.answer_source, "standard");
-        assert_eq!(single.question.options.unwrap().as_array().unwrap().len(), 4);
+        assert_eq!(
+            single.question.options.unwrap().as_array().unwrap().len(),
+            4
+        );
 
         let multi_sub = parse_last_submissions_map(
             &json!({
@@ -1172,7 +1183,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fill.question.r#type, "fill");
-        assert_eq!(fill.question.content, "“>>> import numpy as np“中 ___ 是模块， ___ 是别名。");
+        assert_eq!(
+            fill.question.content,
+            "“>>> import numpy as np“中 ___ 是模块， ___ 是别名。"
+        );
         assert_eq!(fill.question.answer, "numpy | np");
 
         let prog = parse_pta_problem_value(
