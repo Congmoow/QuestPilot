@@ -1809,12 +1809,8 @@ mod tests {
 
         let long_msg = format!("bad\n\r\t{}", "x".repeat(200));
         let json_err = json!({ "error": { "message": long_msg } });
-        let sanitized = format_http_error(
-            reqwest::StatusCode::UNAUTHORIZED,
-            "",
-            Some(&json_err),
-            true,
-        );
+        let sanitized =
+            format_http_error(reqwest::StatusCode::UNAUTHORIZED, "", Some(&json_err), true);
         assert!(!sanitized.contains('\n'));
         assert!(!sanitized.contains('\r'));
         assert!(sanitized.contains("401"));

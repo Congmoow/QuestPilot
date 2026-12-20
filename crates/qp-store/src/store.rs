@@ -2477,9 +2477,8 @@ impl ChatHistoryPort for SqliteStore {
             return Ok(None);
         };
         if let Some(messages) = chat.messages.take() {
-            chat.messages = Some(
-                crate::chat_attachments::hydrate_chat_messages(&self.pool, messages).await?,
-            );
+            chat.messages =
+                Some(crate::chat_attachments::hydrate_chat_messages(&self.pool, messages).await?);
         }
         Ok(Some(chat))
     }

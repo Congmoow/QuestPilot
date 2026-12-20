@@ -51,10 +51,7 @@ fn decode_b64_char(byte: u8) -> Option<u8> {
 }
 
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let cleaned: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if cleaned.is_empty() {
         return Some(Vec::new());
     }
@@ -192,8 +189,7 @@ pub(crate) async fn externalize_chat_messages_tx(
                 .unwrap_or("")
                 .to_string();
 
-            let Some((mime, bytes, format)) = parse_image_payload(&raw_data, &declared_mime)
-            else {
+            let Some((mime, bytes, format)) = parse_image_payload(&raw_data, &declared_mime) else {
                 continue;
             };
             let hash = compute_attachment_hash(&mime, &bytes);
@@ -376,7 +372,10 @@ mod tests {
             let encoded = encode_base64(sample);
             assert_eq!(decode_base64(&encoded).as_deref(), Some(sample));
         }
-        assert_eq!(decode_base64("SGVs\nbG8=\r\n").as_deref(), Some(b"Hello".as_slice()));
+        assert_eq!(
+            decode_base64("SGVs\nbG8=\r\n").as_deref(),
+            Some(b"Hello".as_slice())
+        );
         assert!(decode_base64("abc").is_none());
         assert!(decode_base64("ab=c").is_none());
         assert!(decode_base64("ab==abcd").is_none());
