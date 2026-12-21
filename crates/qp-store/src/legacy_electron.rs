@@ -233,16 +233,16 @@ pub async fn replace_target_with_legacy_candidate(
 
 async fn rename_with_windows_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut last_err = None;
-    for attempt in 0..10 {
+    for attempt in 0..25 {
         match fs::rename(from, to) {
             Ok(()) => return Ok(()),
             Err(err)
-                if attempt < 9
-                    && (err.raw_os_error() == Some(32)
+                if attempt < 24
+                    && (matches!(err.raw_os_error(), Some(5 | 32 | 33))
                         || err.kind() == std::io::ErrorKind::PermissionDenied) =>
             {
                 last_err = Some(err);
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
             Err(err) => return Err(err),
         }
