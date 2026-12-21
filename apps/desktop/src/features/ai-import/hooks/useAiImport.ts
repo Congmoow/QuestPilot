@@ -18,7 +18,7 @@ import {
   type StreamParseProgress,
 } from '../../../entities/ai/importStream';
 import { mergeQuestionsWithDedup, type ParseChunkError } from '../../../lib/questionNormalize';
-import type { AttachedImportImage } from '../utils/importAttachments';
+import type { AttachedImportImage, ImportMode, LoadedImportFile } from '../utils/importAttachments';
 import { parseJsonQuestionsText } from '../utils/jsonImport';
 import { isImageFileName } from '../utils/tomlFileDrop';
 import {
@@ -30,19 +30,7 @@ import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoC
 import { useAiImportAttachments } from './useAiImportAttachments';
 import { useAiImportDragDrop } from './useAiImportDragDrop';
 
-export type { AttachedImportImage };
-
-export type ImportMode = 'ai' | 'web';
-
-export type LoadedImportFile = {
-  mode: ImportMode;
-  name: string;
-  path?: string;
-  size?: number;
-  summary?: string;
-  warnings?: string[];
-  structuredFormat?: StructuredImportFormat;
-};
+export type { AttachedImportImage, ImportMode, LoadedImportFile };
 
 export type ParsedQuestionDraft = CreateQuestionInput & {
   _uid: string;

@@ -46,6 +46,7 @@
     "format:check": "oxfmt --config .oxfmtrc.json --check apps/desktop/src apps/desktop/tests tests/e2e",
     "i18n:build": "pnpm --filter @questpilot/desktop i18n:build",
     "i18n:check": "node scripts/check-i18n.mjs",
+    "arch:check": "node scripts/check-arch-boundaries.mjs",
     "size-check": "node scripts/check-bundle-size.mjs",
     "lint-staged": "lint-staged",
     "clean": "pnpm --filter @questpilot/desktop clean",

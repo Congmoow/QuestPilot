@@ -15,7 +15,7 @@
     "i18n:build": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run --config vitest.config.ts",
-    "test:api-contract": "vitest run --config vitest.config.ts tests/unit/api/runtime-adapters.test.ts",
+    "test:api-contract": "vitest run --config vitest.config.ts tests/unit/api/runtime-adapters.test.ts tests/unit/api/contract.test.ts",
     "clean": "rimraf dist"
   },
   "dependencies": {

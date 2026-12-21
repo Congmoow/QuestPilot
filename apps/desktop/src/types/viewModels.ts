@@ -1,6 +1,6 @@
-import type { Question, QuestionType } from '../api';
+import type { QuestionTypeId } from '../lib/questionTypes';
 
-export type TypeLabelMap = Record<QuestionType, string>;
+export type TypeLabelMap = Record<QuestionTypeId, string>;
 
 export type PracticeAnswerValue = string | string[];
 
@@ -17,4 +17,14 @@ export type PracticeResultView = {
   timestamp: string;
 };
 
-export type PracticeQuestion = Question;
+export type PracticeQuestion = {
+  id: number;
+  bankId: number;
+  type: QuestionTypeId;
+  content: string;
+  options: Array<{ id: string; text: string }> | null;
+  answer: string;
+  analysis: string | null;
+  createdAt: string;
+  updatedAt: string;
+};

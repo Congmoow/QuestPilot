@@ -1,4 +1,17 @@
 import { MAX_IMAGE_BYTES } from '../../../lib/documentUpload';
+import type { StructuredImportFormat } from './tomlImport';
+
+export type ImportMode = 'ai' | 'web';
+
+export type LoadedImportFile = {
+  mode: ImportMode;
+  name: string;
+  path?: string;
+  size?: number;
+  summary?: string;
+  warnings?: string[];
+  structuredFormat?: StructuredImportFormat;
+};
 
 export type AttachedImportImage = {
   id: string;

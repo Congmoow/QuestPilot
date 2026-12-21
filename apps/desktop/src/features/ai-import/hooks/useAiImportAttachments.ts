@@ -8,9 +8,9 @@ import {
   inferImageMimeFromName,
   readFileAsDataUrl,
   type AttachedImportImage,
+  type LoadedImportFile,
 } from '../utils/importAttachments';
 import { isImageFileName } from '../utils/tomlFileDrop';
-import type { LoadedImportFile } from './useAiImport';
 
 let attachmentUidCounter = 0;
 
