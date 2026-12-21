@@ -1801,7 +1801,8 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
 
     await page.goto('/#/ai-import');
     await page.getByRole('button', { name: '网页采集' }).click();
-    await expect(page.getByText('学习通网页采集导入')).toBeVisible();
+    await expect(page.getByText('学习通 / PTA 网页采集导入')).toBeVisible();
+    await expect(page.getByTestId('web-collector-open-pta')).toBeVisible();
 
     await page.getByTestId('web-collector-open-chaoxing').click();
     await expect(page.getByText('已连接学习通')).toBeVisible();

@@ -282,6 +282,7 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
     localizedImageCount: 0,
     failedImageCount: 0,
   },
+  web_collector_list_pta_problem_sets: [],
   web_collector_clear_session: { success: true },
   web_collector_close: { success: true },
 };

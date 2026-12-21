@@ -1770,26 +1770,47 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
       }
       case 'web_collector_open': {
         const targetUrl = String(args.url || 'https://i.chaoxing.com');
-        const isChaoxing = targetUrl.toLowerCase().includes('chaoxing.com');
+        const lower = targetUrl.toLowerCase();
+        const isChaoxing = lower.includes('chaoxing.com');
+        const isPta = lower.includes('pintia.cn');
         return {
           open: true,
           url: targetUrl,
-          title: isChaoxing ? '超星学习通 · 计算机视觉作业（模拟预览）' : '网页采集（模拟预览）',
+          title: isChaoxing
+            ? '超星学习通 · 计算机视觉作业（模拟预览）'
+            : isPta
+              ? 'PTA · 题集列表（模拟预览）'
+              : '网页采集（模拟预览）',
           loading: false,
-          detectedSite: isChaoxing ? 'chaoxing' : 'generic',
+          detectedSite: isChaoxing ? 'chaoxing' : isPta ? 'pta' : 'generic',
         };
       }
       case 'web_collector_navigate': {
         const targetUrl = String(args.url || 'https://i.chaoxing.com');
-        const isChaoxing = targetUrl.toLowerCase().includes('chaoxing.com');
+        const lower = targetUrl.toLowerCase();
+        const isChaoxing = lower.includes('chaoxing.com');
+        const isPta = lower.includes('pintia.cn');
         return {
           open: true,
           url: targetUrl,
-          title: isChaoxing ? '超星学习通 · 已批阅作业详情（模拟）' : targetUrl,
+          title: isChaoxing
+            ? '超星学习通 · 已批阅作业详情（模拟）'
+            : isPta
+              ? 'PTA · 题集详情（模拟）'
+              : targetUrl,
           loading: false,
-          detectedSite: isChaoxing ? 'chaoxing' : 'generic',
+          detectedSite: isChaoxing ? 'chaoxing' : isPta ? 'pta' : 'generic',
         };
       }
+      case 'web_collector_list_pta_problem_sets':
+        return [
+          {
+            id: '1000000000000000001',
+            name: '数据结构与算法基础题集（模拟）',
+            problemSetType: 'EXERCISE',
+            status: 'ACTIVE',
+          },
+        ];
       case 'web_collector_nav_action':
         return {
           open: true,

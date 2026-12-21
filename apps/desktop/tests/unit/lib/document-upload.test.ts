@@ -27,6 +27,8 @@ describe('documentUpload 格式识别与工具函数', () => {
 
     expect(isOfficeOrPdfFileName('notes.md')).toBe(false);
     expect(isAiImportDocumentOrTextFileName('notes.md')).toBe(true);
+    expect(isAiImportDocumentOrTextFileName('bank.json')).toBe(true);
+    expect(isAiImportDocumentOrTextFileName('bank.toml')).toBe(true);
     expect(isBatchImportDocumentPath('D:\\docs\\bank.csv')).toBe(false);
     expect(isBatchImportSupportedPath('D:\\docs\\bank.csv')).toBe(true);
     expect(isBatchImportSupportedPath('D:\\docs\\archive.zip')).toBe(false);

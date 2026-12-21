@@ -19,6 +19,7 @@ pub mod toml;
 pub mod typeset;
 pub mod updater;
 pub mod web_collector;
+pub(crate) mod web_collector_pta;
 pub mod wrong_book;
 
 use std::path::PathBuf;

@@ -73,7 +73,8 @@ use commands::{
     updater::{app_check_update, app_download_and_install_update, app_open_release_page},
     web_collector::{
         WebCollectorEvent, web_collector_clear_session, web_collector_close, web_collector_extract,
-        web_collector_nav_action, web_collector_navigate, web_collector_open,
+        web_collector_list_pta_problem_sets, web_collector_nav_action, web_collector_navigate,
+        web_collector_open,
     },
     wrong_book::{
         wrong_book_clear, wrong_book_get_counts_by_bank, wrong_book_get_items,
@@ -216,6 +217,7 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             web_collector_navigate,
             web_collector_nav_action,
             web_collector_extract,
+            web_collector_list_pta_problem_sets,
             web_collector_clear_session,
             web_collector_close,
         ])
@@ -277,6 +279,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                )
+            {
+                commands::web_collector::shutdown_collector_on_app_exit(window.app_handle());
+            }
             if let WindowEvent::DragDrop(drag_event) = event
                 && let Some(state) = window.try_state::<AppState>()
             {

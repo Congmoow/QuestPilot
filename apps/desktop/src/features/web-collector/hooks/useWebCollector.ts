@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import api, {
   type CreateQuestionInput,
+  type PtaProblemSetSummary,
   type WebCollectorNavAction,
   type WebCollectorStatus,
 } from '../../../api';
@@ -9,6 +10,7 @@ import { getBrowserDevMode } from '../../../lib/desktopRuntime';
 import { normalizeCollectedQuestions } from '../utils/normalizeExtracted';
 
 export const CHAOXING_HOME_URL = 'https://i.chaoxing.com';
+export const PTA_HOME_URL = 'https://pintia.cn/problem-sets/dashboard';
 
 export interface WebExtractSummary {
   url: string;
@@ -59,6 +61,8 @@ export function useWebCollector({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastExtract, setLastExtract] = useState<WebExtractSummary | null>(null);
   const [clearSessionConfirmOpen, setClearSessionConfirmOpen] = useState(false);
+  const [ptaProblemSets, setPtaProblemSets] = useState<PtaProblemSetSummary[]>([]);
+  const [loadingPtaSets, setLoadingPtaSets] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -124,6 +128,27 @@ export function useWebCollector({
   }, []);
 
   const openChaoxing = useCallback(() => openCollector(CHAOXING_HOME_URL), [openCollector]);
+  const openPta = useCallback(() => openCollector(PTA_HOME_URL), [openCollector]);
+
+  const loadPtaProblemSets = useCallback(async () => {
+    setLoadingPtaSets(true);
+    setErrorMessage(null);
+    try {
+      const list = await api.webCollector.listPtaProblemSets();
+      setPtaProblemSets(list);
+      if (list.length === 0) {
+        toast.warning('未获取到 PTA 题集，请先确认已在采集窗口登录 PTA');
+      } else {
+        toast.success(`已读取 ${list.length} 个 PTA 题集，选择后可直达采集`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '加载 PTA 题集列表失败');
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      setLoadingPtaSets(false);
+    }
+  }, []);
 
   const navigateToUrl = useCallback(async (targetUrl: string) => {
     const cleanUrl = targetUrl.trim();
@@ -264,8 +289,9 @@ export function useWebCollector({
     setErrorMessage(null);
     try {
       await api.webCollector.clearSession();
+      setPtaProblemSets([]);
       setClearSessionConfirmOpen(false);
-      toast.success('已清除学习通登录态，下次需要重新登录');
+      toast.success('已清除网页采集窗口登录态，下次需要重新登录');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err || '清除登录态失败');
       setErrorMessage(msg);
@@ -297,8 +323,12 @@ export function useWebCollector({
     lastExtract,
     clearSessionConfirmOpen,
     setClearSessionConfirmOpen,
+    ptaProblemSets,
+    loadingPtaSets,
     openCollector,
     openChaoxing,
+    openPta,
+    loadPtaProblemSets,
     navigateToUrl,
     runNavAction,
     extractCurrentPage,

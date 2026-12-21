@@ -151,9 +151,11 @@ export const commands = {
 	webCollectorNavAction: (action: WebCollectorNavAction, options?: InvokeOptions) => __TAURI_INVOKE<WebCollectorStatus>("web_collector_nav_action", { action }, options),
 	/**  从当前打开的伴随采集窗执行只读 DOM 提取，并自动将题目图片本地化落盘为 `qp-media://<sha256>.<ext>`。 */
 	webCollectorExtract: (options?: InvokeOptions) => __TAURI_INVOKE<WebCollectorExtractPayload>("web_collector_extract", undefined, options),
+	/**  读取当前已登录 PTA（拼题A）账号的题集列表，便于在采集面板一键跳转目标题集。 */
+	webCollectorListPtaProblemSets: (options?: InvokeOptions) => __TAURI_INVOKE<PtaProblemSetSummary[]>("web_collector_list_pta_problem_sets", undefined, options),
 	/**  清除伴随采集窗的独立登录态（Cookie / LocalStorage / 缓存）。 */
 	webCollectorClearSession: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("web_collector_clear_session", undefined, options),
-	/**  关闭伴随采集窗。 */
+	/**  关闭（隐藏）伴随采集窗，保留独立进程与持久化登录态以便下次秒开。 */
 	webCollectorClose: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("web_collector_close", undefined, options),
 };
 
@@ -631,6 +633,13 @@ export type Prompt = {
 	isDefault: boolean,
 	createdAt: string,
 	updatedAt: string,
+};
+
+export type PtaProblemSetSummary = {
+	id: string,
+	name: string,
+	problemSetType: string,
+	status: string,
 };
 
 export type PublicApiConfig = {
