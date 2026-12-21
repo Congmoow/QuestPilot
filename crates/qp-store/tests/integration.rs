@@ -2286,3 +2286,181 @@ async fn change_log_pruning_advances_min_seq_watermark_without_losing_recent_row
     assert!(kept.iter().all(|event| event.seq > wm_min));
     assert_eq!(kept.last().map(|event| event.seq), Some(wm_latest));
 }
+
+#[tokio::test]
+async fn bkt_auto_classify_replays_attempts_preserves_manual_edits_and_ranks_practiced_first() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "深度学习测试库".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    let stems = [
+        "CNN 卷积神经网络如何通过步幅与填充计算感受野尺寸？",
+        "增大 CNN 空洞卷积膨胀率可以扩大感受野而不损失分辨率。",
+        "Diffusion 扩散模型前向加噪过程逐步逼近高斯分布。",
+        "Stable Diffusion 潜空间扩散依赖 VAE 与 U-Net 去噪。",
+        "PyTorch 中每次 backward 之前需要调用 optimizer.zero_grad。",
+        "PyTorch 推理阶段需要调用 model.eval 关闭 Dropout。",
+    ];
+    let mut qids = Vec::new();
+    for stem in stems {
+        let q = app
+            .create_question(
+                bank.id,
+                CreateQuestionInput {
+                    r#type: "boolean".into(),
+                    content: stem.into(),
+                    options: None,
+                    answer: "正确".into(),
+                    analysis: None,
+                },
+            )
+            .await
+            .unwrap();
+        qids.push(q.id);
+    }
+
+    // 先写入历史作答：前两题答对，中间两题答错，后两题不作答
+    app.update_wrong_book_from_practice(
+        &[
+            WrongBookPracticeResult {
+                question_id: qids[0],
+                bank_id: bank.id,
+                is_correct: true,
+            },
+            WrongBookPracticeResult {
+                question_id: qids[1],
+                bank_id: bank.id,
+                is_correct: true,
+            },
+            WrongBookPracticeResult {
+                question_id: qids[2],
+                bank_id: bank.id,
+                is_correct: false,
+            },
+            WrongBookPracticeResult {
+                question_id: qids[3],
+                bank_id: bank.id,
+                is_correct: false,
+            },
+        ],
+        None,
+    )
+    .await
+    .unwrap();
+
+    // 1. 纯本地自动聚类并回算历史 BKT
+    let local_res = app.auto_classify_bank_local(bank.id, false).await.unwrap();
+    assert!(local_res.created_points >= 2);
+    assert_eq!(local_res.linked_questions, 6);
+    assert!(local_res.replayed_points >= 2);
+
+    let overview = app.get_bank_knowledge_overview(bank.id).await.unwrap();
+    assert_eq!(overview.total_questions, 6);
+    assert_eq!(overview.unlinked_questions, 0);
+    assert!(overview.auto_local_point_count >= 2);
+
+    // 2. 应用 AI 受控归类，替换旧的 auto_local
+    let ai_res = app
+        .apply_ai_knowledge_taxonomy(
+            bank.id,
+            vec![
+                qp_domain::AutoKnowledgeAssignment {
+                    kp_name: "CNN 与感受野".into(),
+                    question_ids: vec![qids[0], qids[1]],
+                },
+                qp_domain::AutoKnowledgeAssignment {
+                    kp_name: "Diffusion 扩散模型".into(),
+                    question_ids: vec![qids[2], qids[3]],
+                },
+                qp_domain::AutoKnowledgeAssignment {
+                    kp_name: "PyTorch 训练与推理".into(),
+                    question_ids: vec![qids[4], qids[5]],
+                },
+            ],
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(ai_res.created_points, 3);
+    assert_eq!(ai_res.linked_questions, 6);
+
+    // 3. 验证首页 BKT 排序：已练薄弱点（Diffusion）最前 -> 已练掌握点（CNN）其次 -> 未练习（PyTorch，evidence=0）排最后
+    let mastery = app.get_knowledge_mastery(Some(bank.id)).await.unwrap();
+    assert_eq!(mastery.len(), 3);
+    assert_eq!(mastery[0].name, "Diffusion 扩散模型");
+    assert_eq!(mastery[0].evidence_count, 2);
+    assert_eq!(mastery[1].name, "CNN 与感受野");
+    assert_eq!(mastery[1].evidence_count, 2);
+    assert!(mastery[1].p_mastered > mastery[0].p_mastered);
+    assert_eq!(mastery[2].name, "PyTorch 训练与推理");
+    assert_eq!(mastery[2].evidence_count, 0);
+
+    // 4. 手动重命名 + 手动绑定某题后，再次 AI 重新归纳绝不能覆盖人工修改
+    let renamed = app
+        .rename_knowledge_point(mastery[0].kp_id, "扩散模型核心".into())
+        .await
+        .unwrap();
+    assert_eq!(renamed.source, "manual");
+    app.link_question_knowledge_points(qids[2], vec![renamed.id])
+        .await
+        .unwrap();
+
+    let rerun = app
+        .apply_ai_knowledge_taxonomy(
+            bank.id,
+            vec![qp_domain::AutoKnowledgeAssignment {
+                kp_name: "AI 新分类".into(),
+                question_ids: vec![qids[2], qids[3]],
+            }],
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rerun.skipped_manual_questions, 1);
+
+    let links = app
+        .list_bank_question_knowledge_links(bank.id)
+        .await
+        .unwrap();
+    assert!(
+        links
+            .iter()
+            .any(|l| l.question_id == qids[2] && l.kp_id == renamed.id && l.source == "manual")
+    );
+    assert!(
+        !links
+            .iter()
+            .any(|l| l.question_id == qids[2] && l.kp_name == "AI 新分类")
+    );
+
+    // 5. 合并知识点并验证目标保留 manual 且历史作答合并回算
+    let ai_kp = app
+        .list_knowledge_points(bank.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|kp| kp.name == "AI 新分类")
+        .unwrap();
+    let merged = app
+        .merge_knowledge_points(ai_kp.id, renamed.id)
+        .await
+        .unwrap();
+    assert_eq!(merged.id, renamed.id);
+    assert_eq!(merged.source, "manual");
+    let after_merge = app.get_knowledge_mastery(Some(bank.id)).await.unwrap();
+    let merged_view = after_merge.iter().find(|m| m.kp_id == renamed.id).unwrap();
+    assert_eq!(merged_view.question_count, 2);
+    assert_eq!(merged_view.evidence_count, 2);
+
+    // 6. 自动 AI 归纳开关默认开启且可持久化关闭
+    assert!(app.get_auto_knowledge_ai_enabled().await.unwrap());
+    assert!(!app.set_auto_knowledge_ai_enabled(false).await.unwrap());
+    assert!(!app.get_auto_knowledge_ai_enabled().await.unwrap());
+}

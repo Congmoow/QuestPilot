@@ -876,6 +876,89 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
                     .await?,
             )
         }
+        "knowledge_point_rename" => {
+            let id: i64 = arg_required(args, "id")?;
+            let name: String = arg_required(args, "name")?;
+            to_json(
+                state
+                    .services()
+                    .await
+                    .rename_knowledge_point(id, name)
+                    .await?,
+            )
+        }
+        "knowledge_point_merge" => {
+            let source_id: i64 = arg_required(args, "sourceId")?;
+            let target_id: i64 = arg_required(args, "targetId")?;
+            to_json(
+                state
+                    .services()
+                    .await
+                    .merge_knowledge_points(source_id, target_id)
+                    .await?,
+            )
+        }
+        "knowledge_point_list_question_links" => {
+            let bank_id: i64 = arg_required(args, "bankId")?;
+            to_json(
+                state
+                    .services()
+                    .await
+                    .list_bank_question_knowledge_links(bank_id)
+                    .await?,
+            )
+        }
+        "knowledge_point_get_bank_overview" => {
+            let bank_id: i64 = arg_required(args, "bankId")?;
+            to_json(
+                state
+                    .services()
+                    .await
+                    .get_bank_knowledge_overview(bank_id)
+                    .await?,
+            )
+        }
+        "knowledge_point_auto_classify_local" => {
+            let bank_id: i64 = arg_required(args, "bankId")?;
+            let force_rebuild = arg_optional::<bool>(args, "forceRebuild")?.unwrap_or(false);
+            to_json(
+                state
+                    .services()
+                    .await
+                    .auto_classify_bank_local(bank_id, force_rebuild)
+                    .await?,
+            )
+        }
+        "knowledge_point_apply_ai_taxonomy" => {
+            let bank_id: i64 = arg_required(args, "bankId")?;
+            let assignments: Vec<qp_domain::AutoKnowledgeAssignment> =
+                arg_required(args, "assignments")?;
+            let replace_auto = arg_optional::<bool>(args, "replaceAuto")?.unwrap_or(true);
+            to_json(
+                state
+                    .services()
+                    .await
+                    .apply_ai_knowledge_taxonomy(bank_id, assignments, replace_auto)
+                    .await?,
+            )
+        }
+        "settings_get_auto_knowledge_ai_enabled" => to_json(
+            state
+                .services()
+                .await
+                .get_auto_knowledge_ai_enabled()
+                .await?,
+        ),
+        "settings_set_auto_knowledge_ai_enabled" => {
+            let enabled: bool = arg_required(args, "enabled")?;
+            to_json(
+                state
+                    .services()
+                    .await
+                    .set_auto_knowledge_ai_enabled(enabled)
+                    .await?,
+            )
+        }
 
         // ==================== AI、文档摄取、排版、语义模型与 MCP ====================
         "ai_parse_questions" => {

@@ -3,16 +3,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qp_domain::{
-    ApiConfig, AppError, ChangeEvent, ChatHistory, ChatHistoryInput, CreatePromptInput,
-    CreateQuestionBankInput, CreateQuestionInput, DailyActivityPoint, DashboardStats,
-    DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode, FsrsForecastDay,
-    FsrsOptimizationResult, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportError,
-    ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput,
+    AUTO_KNOWLEDGE_AI_ENABLED_KEY, ApiConfig, AppError, AutoKnowledgeAssignment,
+    AutoKnowledgeResult, BankKnowledgeOverview, ChangeEvent, ChatHistory, ChatHistoryInput,
+    CreatePromptInput, CreateQuestionBankInput, CreateQuestionInput, DailyActivityPoint,
+    DashboardStats, DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode,
+    FsrsForecastDay, FsrsOptimizationResult, FsrsParameters, FsrsRating, FsrsReviewOutcome,
+    ImportError, ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput,
     PracticeRecord, PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank,
-    QuestionRevision, SemanticDedupResult, SimilarQuestion, TypeDistribution,
-    WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
-    default_if_blank, normalize_description, optimize_fsrs_parameters, validate_bank_name,
-    validate_messages, validate_non_blank, validate_practice_counts, validate_theme,
+    QuestionKnowledgeLink, QuestionRevision, SemanticDedupResult, SimilarQuestion,
+    TypeDistribution, WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem,
+    WrongBookPracticeResult, default_if_blank, normalize_description, optimize_fsrs_parameters,
+    validate_bank_name, validate_messages, validate_non_blank, validate_practice_counts,
+    validate_theme,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1227,6 +1229,86 @@ impl AppServices {
         bank_id: Option<i64>,
     ) -> Result<Vec<KnowledgeMastery>, AppError> {
         Ok(KnowledgePort::get_knowledge_mastery(self.store.as_ref(), bank_id).await?)
+    }
+
+    pub async fn rename_knowledge_point(
+        &self,
+        id: i64,
+        name: String,
+    ) -> Result<KnowledgePoint, AppError> {
+        let clean = validate_non_blank(&name, ErrorCode::ValidationFailed, "知识点名称不能为空")?;
+        Ok(KnowledgePort::rename_knowledge_point(self.store.as_ref(), id, &clean).await?)
+    }
+
+    pub async fn merge_knowledge_points(
+        &self,
+        source_id: i64,
+        target_id: i64,
+    ) -> Result<KnowledgePoint, AppError> {
+        Ok(
+            KnowledgePort::merge_knowledge_points(self.store.as_ref(), source_id, target_id)
+                .await?,
+        )
+    }
+
+    pub async fn list_bank_question_knowledge_links(
+        &self,
+        bank_id: i64,
+    ) -> Result<Vec<QuestionKnowledgeLink>, AppError> {
+        Ok(KnowledgePort::list_bank_question_knowledge_links(self.store.as_ref(), bank_id).await?)
+    }
+
+    pub async fn get_bank_knowledge_overview(
+        &self,
+        bank_id: i64,
+    ) -> Result<BankKnowledgeOverview, AppError> {
+        Ok(KnowledgePort::get_bank_knowledge_overview(self.store.as_ref(), bank_id).await?)
+    }
+
+    pub async fn auto_classify_bank_local(
+        &self,
+        bank_id: i64,
+        force_rebuild: bool,
+    ) -> Result<AutoKnowledgeResult, AppError> {
+        Ok(
+            KnowledgePort::auto_classify_bank_local(self.store.as_ref(), bank_id, force_rebuild)
+                .await?,
+        )
+    }
+
+    pub async fn apply_ai_knowledge_taxonomy(
+        &self,
+        bank_id: i64,
+        assignments: Vec<AutoKnowledgeAssignment>,
+        replace_auto: bool,
+    ) -> Result<AutoKnowledgeResult, AppError> {
+        Ok(KnowledgePort::apply_ai_knowledge_taxonomy(
+            self.store.as_ref(),
+            bank_id,
+            &assignments,
+            replace_auto,
+        )
+        .await?)
+    }
+
+    pub async fn get_auto_knowledge_ai_enabled(&self) -> Result<bool, AppError> {
+        let raw =
+            SettingsPort::get_setting(self.store.as_ref(), AUTO_KNOWLEDGE_AI_ENABLED_KEY).await?;
+        Ok(raw
+            .as_deref()
+            .map(|v| {
+                !matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "false" | "0" | "off"
+                )
+            })
+            .unwrap_or(true))
+    }
+
+    pub async fn set_auto_knowledge_ai_enabled(&self, enabled: bool) -> Result<bool, AppError> {
+        let val = if enabled { "true" } else { "false" };
+        SettingsPort::set_setting(self.store.as_ref(), AUTO_KNOWLEDGE_AI_ENABLED_KEY, val).await?;
+        Ok(enabled)
     }
 
     pub async fn find_semantic_duplicates(

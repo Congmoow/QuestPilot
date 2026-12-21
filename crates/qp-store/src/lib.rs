@@ -1,4 +1,5 @@
 pub(crate) mod chat_attachments;
+pub(crate) mod knowledge_auto;
 pub mod legacy_electron;
 pub mod secrets;
 pub mod store;
