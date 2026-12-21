@@ -1,12 +1,12 @@
 use async_trait::async_trait;
 use qp_domain::{
-    ChangeEvent, ChatHistory, CreateQuestionInput, DailyActivityPoint, DashboardStats,
-    DbHealthStatus, DedupResult, DomainError, DueReviewItem, FsrsForecastDay,
-    FsrsOptimizationSample, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportResult,
-    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput, PracticeRecord,
-    PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionRevision,
-    SemanticDedupResult, SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem,
-    WrongBookPracticeResult,
+    AutoKnowledgeAssignment, AutoKnowledgeResult, BankKnowledgeOverview, ChangeEvent, ChatHistory,
+    CreateQuestionInput, DailyActivityPoint, DashboardStats, DbHealthStatus, DedupResult,
+    DomainError, DueReviewItem, FsrsForecastDay, FsrsOptimizationSample, FsrsParameters,
+    FsrsRating, FsrsReviewOutcome, ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog,
+    PracticeFinishInput, PracticeRecord, PracticeRecordInput, PracticeStats, Prompt, Question,
+    QuestionBank, QuestionKnowledgeLink, QuestionRevision, SemanticDedupResult, SimilarQuestion,
+    TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
 };
 use serde_json::Value;
 
@@ -278,6 +278,35 @@ pub trait KnowledgePort: Send + Sync {
         &self,
         bank_id: Option<i64>,
     ) -> Result<Vec<KnowledgeMastery>, DomainError>;
+    async fn rename_knowledge_point(
+        &self,
+        id: i64,
+        name: &str,
+    ) -> Result<KnowledgePoint, DomainError>;
+    async fn merge_knowledge_points(
+        &self,
+        source_id: i64,
+        target_id: i64,
+    ) -> Result<KnowledgePoint, DomainError>;
+    async fn list_bank_question_knowledge_links(
+        &self,
+        bank_id: i64,
+    ) -> Result<Vec<QuestionKnowledgeLink>, DomainError>;
+    async fn get_bank_knowledge_overview(
+        &self,
+        bank_id: i64,
+    ) -> Result<BankKnowledgeOverview, DomainError>;
+    async fn auto_classify_bank_local(
+        &self,
+        bank_id: i64,
+        force_rebuild: bool,
+    ) -> Result<AutoKnowledgeResult, DomainError>;
+    async fn apply_ai_knowledge_taxonomy(
+        &self,
+        bank_id: i64,
+        assignments: &[AutoKnowledgeAssignment],
+        replace_auto: bool,
+    ) -> Result<AutoKnowledgeResult, DomainError>;
 }
 
 #[async_trait]

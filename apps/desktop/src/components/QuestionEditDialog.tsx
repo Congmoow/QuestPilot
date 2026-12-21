@@ -9,7 +9,13 @@ import {
 } from './QuestionMediaStrip';
 import { ActionButton, AlertBanner, SelectInput, TextareaInput, TextInput } from './ui';
 import { countFillBlanks } from '../lib/fillBlank';
-import type { CreateQuestionInput, Question, QuestionOption, QuestionType } from '../api';
+import type {
+  CreateQuestionInput,
+  KnowledgePoint,
+  Question,
+  QuestionOption,
+  QuestionType,
+} from '../api';
 
 const typeOptions = [
   { value: 'single', label: '单选题' },
@@ -34,6 +40,9 @@ type QuestionEditDialogProps = {
   question: EditableQuestion | null;
   onSave: (data: CreateQuestionInput) => Promise<void>;
   loading?: boolean;
+  knowledgePoints?: KnowledgePoint[];
+  initialKnowledgePointIds?: number[];
+  onSaveKnowledgePoints?: (kpIds: number[]) => Promise<void>;
 };
 
 const buildInitialFillAnswers = (question: EditableQuestion | null): string[] => {
@@ -52,12 +61,18 @@ const QuestionEditForm = ({
   onSave,
   loading = false,
   onSubmittingChange,
+  knowledgePoints,
+  initialKnowledgePointIds,
+  onSaveKnowledgePoints,
 }: {
   onClose: () => void;
   question: EditableQuestion;
   onSave: (data: CreateQuestionInput) => Promise<void>;
   loading: boolean;
   onSubmittingChange: (value: boolean) => void;
+  knowledgePoints?: KnowledgePoint[];
+  initialKnowledgePointIds?: number[];
+  onSaveKnowledgePoints?: (kpIds: number[]) => Promise<void>;
 }) => {
   const [type, setType] = useState<QuestionType>(question.type || 'single');
   const [content, setContent] = useState(question.content || '');
@@ -67,6 +82,9 @@ const QuestionEditForm = ({
   const [answer, setAnswer] = useState(question.answer || '');
   const [fillAnswers, setFillAnswers] = useState<string[]>(() => buildInitialFillAnswers(question));
   const [analysis, setAnalysis] = useState(question.analysis || '');
+  const [selectedKpIds, setSelectedKpIds] = useState<number[]>(() =>
+    initialKnowledgePointIds ? [...initialKnowledgePointIds] : [],
+  );
   const [errors, setErrors] = useState<QuestionEditDialogErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const contentRef = useRef<HTMLTextAreaElement>(null);
@@ -167,6 +185,17 @@ const QuestionEditForm = ({
             .filter((id): id is string => Boolean(id))
             .sort()
             .join('|');
+        }
+      }
+
+      if (onSaveKnowledgePoints) {
+        const prevSorted = [...(initialKnowledgePointIds ?? [])].sort((a, b) => a - b);
+        const nextSorted = [...selectedKpIds].sort((a, b) => a - b);
+        const kpChanged =
+          prevSorted.length !== nextSorted.length ||
+          prevSorted.some((id, idx) => id !== nextSorted[idx]);
+        if (kpChanged) {
+          await onSaveKnowledgePoints(nextSorted);
         }
       }
 
@@ -492,6 +521,44 @@ const QuestionEditForm = ({
         <QuestionMediaStrip value={analysis} onChange={setAnalysis} />
       </div>
 
+      {knowledgePoints && knowledgePoints.length > 0 && onSaveKnowledgePoints && (
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-200">
+              所属知识点（可选）
+            </label>
+            <span className="text-[11px] text-gray-400 dark:text-gray-500">
+              手动修改后将优先保留，不会被自动归纳覆盖
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {knowledgePoints.map((kp) => {
+              const selected = selectedKpIds.includes(kp.id);
+              return (
+                <button
+                  key={kp.id}
+                  type="button"
+                  disabled={submitting || loading}
+                  onClick={() =>
+                    setSelectedKpIds((prev) =>
+                      prev.includes(kp.id) ? prev.filter((id) => id !== kp.id) : [...prev, kp.id],
+                    )
+                  }
+                  className={cn(
+                    'inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    selected
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-sky-400/70 dark:bg-sky-950/50 dark:text-sky-300'
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:bg-[#1a1a1a] dark:text-gray-300 dark:hover:border-gray-600',
+                  )}
+                >
+                  {kp.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex justify-end gap-3 border-t border-gray-100 pt-4 dark:border-gray-700">
         <ActionButton
           type="button"
@@ -519,10 +586,14 @@ const QuestionEditDialog = ({
   question,
   onSave,
   loading = false,
+  knowledgePoints,
+  initialKnowledgePointIds,
+  onSaveKnowledgePoints,
 }: QuestionEditDialogProps) => {
   const [submitting, setSubmitting] = useState(false);
+  const kpKey = initialKnowledgePointIds ? initialKnowledgePointIds.join(',') : '';
   const formKey = question
-    ? `${question.type}-${question.content}-${question.answer}-${question.analysis ?? ''}`
+    ? `${question.type}-${question.content}-${question.answer}-${question.analysis ?? ''}-${kpKey}`
     : 'empty';
 
   return (
@@ -540,6 +611,9 @@ const QuestionEditDialog = ({
           onSave={onSave}
           loading={loading}
           onSubmittingChange={setSubmitting}
+          knowledgePoints={knowledgePoints}
+          initialKnowledgePointIds={initialKnowledgePointIds}
+          onSaveKnowledgePoints={onSaveKnowledgePoints}
         />
       )}
     </Dialog>

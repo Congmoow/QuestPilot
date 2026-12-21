@@ -11,6 +11,8 @@ pub use dedup::{compute_bytes_hash, compute_content_hash, compute_text_hash, gro
 
 /// 错题本自动移出连续答对阈值在 `settings` 表中的唯一共享键名。
 pub const WRONG_BOOK_THRESHOLD_KEY: &str = "wrong_book_threshold";
+/// 后台自动使用 AI 归纳知识点的开关在 `settings` 表中的唯一共享键名（默认开启）。
+pub const AUTO_KNOWLEDGE_AI_ENABLED_KEY: &str = "auto_knowledge_ai_enabled";
 pub use error::{AppError, DomainError, ErrorCode};
 pub use grading::{
     AttemptAnswer, AttemptGrade, count_fill_blanks, grade_attempt, normalize_fill_answer,

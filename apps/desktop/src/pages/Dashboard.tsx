@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { EChartsCoreOption } from 'echarts/core';
 import {
@@ -10,6 +10,7 @@ import {
   Play,
   Radar,
   RefreshCw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   DuotoneBookBookmark,
@@ -39,6 +40,10 @@ import {
   useDashboard,
 } from '../features/dashboard/hooks/useDashboard';
 import { cn } from '../lib/utils';
+
+const KnowledgeManageDialog = lazy(
+  () => import('../features/knowledge/components/KnowledgeManageDialog'),
+);
 
 function formatIsoDate(date: Date): string {
   const y = date.getFullYear();
@@ -71,6 +76,15 @@ function truncateLabel(text: string, maxLen = 7): string {
   return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const Dashboard = () => {
   const navigate = useNavigate();
   const isDark = useIsDarkTheme();
@@ -88,6 +102,8 @@ const Dashboard = () => {
     trendBanks,
     selectedTypeBankId,
     setSelectedTypeBankId,
+    selectedKnowledgeBankId,
+    setSelectedKnowledgeBankId,
     typeDistribution,
     totalPracticeCount,
     practicedBankCount,
@@ -101,11 +117,13 @@ const Dashboard = () => {
     reviewForecast,
     activityHeatmap,
     knowledgeMastery,
+    refetchMastery,
     refetchAll,
   } = useDashboard();
 
   const [insightTab, setInsightTab] = useState<'auto' | 'daily' | 'mastery'>('auto');
   const [heatmapWindow, setHeatmapWindow] = useState<'auto' | '90d' | 'active'>('auto');
+  const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
 
   const [todayText] = useState(() =>
     new Date()
@@ -731,10 +749,27 @@ const Dashboard = () => {
         borderColor: tooltipBorder,
         textStyle: { color: tooltipText, fontSize: 12 },
         extraCssText: tooltipExtraCss,
+        formatter: () => {
+          const rows = items
+            .map((kp) => {
+              const pct = Math.round((kp.pMastered ?? 0.2) * 100);
+              const detail =
+                kp.evidenceCount > 0
+                  ? `<b>${pct}%</b>（${kp.evidenceCount}次 · ${kp.questionCount}题）`
+                  : `<span style="opacity:.65">未练习（${kp.questionCount}题）</span>`;
+              return `<div style="display:flex;justify-content:space-between;gap:12px"><span>${escapeHtml(kp.name)}</span><span>${detail}</span></div>`;
+            })
+            .join('');
+          return `<div><div style="font-weight:600;margin-bottom:4px">知识点掌握度（BKT）</div>${rows}</div>`;
+        },
       },
       radar: {
         radius: '68%',
-        indicator: items.map((kp) => ({ name: kp.name, max: 100 })),
+        indicator: items.map((kp) => ({
+          name:
+            kp.evidenceCount > 0 ? truncateLabel(kp.name, 7) : `${truncateLabel(kp.name, 5)}·未练`,
+          max: 100,
+        })),
         axisName: { color: tickColor, fontSize: 11 },
         splitLine: { lineStyle: { color: gridColor } },
         axisLine: { lineStyle: { color: gridColor } },
@@ -985,31 +1020,61 @@ const Dashboard = () => {
           }
           icon={Radar}
           action={
-            <div className="inline-flex rounded-lg border border-gray-200/80 bg-gray-100/70 p-0.5 text-[11px] dark:border-[#2a2a2a] dark:bg-[#1f1f1f]">
-              <button
-                type="button"
-                onClick={() => setInsightTab('daily')}
-                className={cn(
-                  'rounded-md px-2 py-0.5 font-medium transition-colors',
-                  resolvedInsightMode === 'daily'
-                    ? 'bg-white text-gray-900 shadow-xs dark:bg-[#2c2c2c] dark:text-gray-100'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200',
-                )}
-              >
-                正误分布
-              </button>
-              <button
-                type="button"
-                onClick={() => setInsightTab('mastery')}
-                className={cn(
-                  'rounded-md px-2 py-0.5 font-medium transition-colors',
-                  resolvedInsightMode === 'mastery'
-                    ? 'bg-white text-gray-900 shadow-xs dark:bg-[#2c2c2c] dark:text-gray-100'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200',
-                )}
-              >
-                BKT 掌握度
-              </button>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {resolvedInsightMode === 'mastery' && banks.length > 0 && (
+                <>
+                  <SelectInput
+                    value={selectedKnowledgeBankId ?? ''}
+                    onChange={(e) =>
+                      setSelectedKnowledgeBankId(e.target.value ? Number(e.target.value) : null)
+                    }
+                    aria-label="筛选知识点掌握度题库"
+                    className="h-7 min-h-7 w-28 px-2.5 text-[11px] sm:w-32"
+                  >
+                    <option value="">全部题库</option>
+                    {banks.map((bank) => (
+                      <option key={bank.id} value={bank.id}>
+                        {bank.name}
+                      </option>
+                    ))}
+                  </SelectInput>
+                  <button
+                    type="button"
+                    onClick={() => setKnowledgeDialogOpen(true)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200/80 bg-white px-2 text-[11px] font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900 dark:border-[#2e2e2e] dark:bg-[#1a1a1a] dark:text-gray-300 dark:hover:bg-[#242424] dark:hover:text-gray-100"
+                    data-testid="bkt-manage-btn"
+                  >
+                    <SlidersHorizontal size={12} />
+                    调整
+                  </button>
+                </>
+              )}
+              <div className="inline-flex rounded-lg border border-gray-200/80 bg-gray-100/70 p-0.5 text-[11px] dark:border-[#2a2a2a] dark:bg-[#1f1f1f]">
+                <button
+                  type="button"
+                  onClick={() => setInsightTab('daily')}
+                  className={cn(
+                    'rounded-md px-2 py-0.5 font-medium transition-colors',
+                    resolvedInsightMode === 'daily'
+                      ? 'bg-white text-gray-900 shadow-xs dark:bg-[#2c2c2c] dark:text-gray-100'
+                      : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200',
+                  )}
+                >
+                  正误分布
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInsightTab('mastery')}
+                  className={cn(
+                    'rounded-md px-2 py-0.5 font-medium transition-colors',
+                    resolvedInsightMode === 'mastery'
+                      ? 'bg-white text-gray-900 shadow-xs dark:bg-[#2c2c2c] dark:text-gray-100'
+                      : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200',
+                  )}
+                >
+                  BKT 掌握度
+                </button>
+              </div>
             </div>
           }
         >
@@ -1020,6 +1085,7 @@ const Dashboard = () => {
               <div className="flex h-[220px] flex-col justify-center space-y-3">
                 {knowledgeMastery.map((kp) => {
                   const pct = Math.round((kp.pMastered ?? 0.2) * 100);
+                  const practiced = kp.evidenceCount > 0;
                   return (
                     <div key={kp.kpId} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
@@ -1027,12 +1093,17 @@ const Dashboard = () => {
                           {kp.name}
                         </span>
                         <span className="tabular-nums text-gray-500 dark:text-gray-400">
-                          掌握度 {pct}% · {kp.evidenceCount} 次证据
+                          {practiced
+                            ? `掌握度 ${pct}% · ${kp.evidenceCount} 次作答`
+                            : `未练习 · ${kp.questionCount} 题`}
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-[#292929]">
                         <div
-                          className="h-full rounded-full bg-blue-500 transition-all"
+                          className={cn(
+                            'h-full rounded-full transition-all',
+                            practiced ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600',
+                          )}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -1041,8 +1112,17 @@ const Dashboard = () => {
                 })}
               </div>
             ) : (
-              <div className="flex h-[220px] items-center justify-center text-xs text-gray-400">
-                为题目关联知识点后，此处自动绘制 BKT 掌握度雷达图
+              <div className="flex h-[220px] flex-col items-center justify-center gap-2 text-center text-xs text-gray-400">
+                <span>暂无知识点数据，导入题目后将自动归纳</span>
+                {banks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setKnowledgeDialogOpen(true)}
+                    className="rounded-md border border-gray-200/80 px-2.5 py-1 text-[11px] font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900 dark:border-[#2e2e2e] dark:text-gray-300 dark:hover:bg-[#242424]"
+                  >
+                    打开知识点调整
+                  </button>
+                )}
               </div>
             )
           ) : recentDailyPoints.length === 0 ? (
@@ -1209,6 +1289,17 @@ const Dashboard = () => {
           </div>
         </ChartCard>
       </div>
+      <Suspense fallback={null}>
+        {knowledgeDialogOpen && (
+          <KnowledgeManageDialog
+            open={knowledgeDialogOpen}
+            onClose={() => setKnowledgeDialogOpen(false)}
+            banks={banks}
+            initialBankId={selectedKnowledgeBankId ?? selectedBankId}
+            onChanged={() => void refetchMastery()}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

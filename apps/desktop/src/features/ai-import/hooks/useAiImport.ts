@@ -35,6 +35,7 @@ import {
   type StructuredImportFormat,
 } from '../utils/tomlImport';
 import { mergeQuestionsWithDedup } from '../../web-collector/utils/normalizeExtracted';
+import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
 
 export type ImportMode = 'ai' | 'web';
 
@@ -630,6 +631,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
         void qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
         void qc.invalidateQueries({ queryKey: ['dashboard'] });
         void fetchBanks();
+        void syncBankKnowledgeInBackground(selectedBankId);
       } else if (errors.length > 0) {
         const errorMap = new Map<number, string>();
         errors.forEach((e: ParseError) => {

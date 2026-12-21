@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   getActivityHeatmap,
@@ -12,6 +12,7 @@ import api from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { queryKeys } from '../../../api/queryKeys';
 import { TYPE_CHART_COLORS, TYPE_CHART_COLORS_DARK } from '../../../lib/semanticColors';
+import { syncAllBanksKnowledgeInBackground } from '../../knowledge/autoClassify';
 
 const EMPTY_PRACTICE_RECORDS: Array<{
   id?: unknown;
@@ -59,6 +60,8 @@ export const useDashboard = () => {
   const [manualSelectedBankId, setSelectedBankId] = useState<number | null>(null);
   const [isBankManuallySelected, setIsBankManuallySelected] = useState(false);
   const [selectedTypeBankId, setSelectedTypeBankId] = useState<number | null>(null);
+  const [selectedKnowledgeBankId, setSelectedKnowledgeBankId] = useState<number | null>(null);
+  const lastAutoSyncSignatureRef = useRef('');
 
   const {
     data: dashboardStats,
@@ -168,9 +171,28 @@ export const useDashboard = () => {
   });
 
   const { data: knowledgeMastery = [], refetch: refetchMastery } = useQuery({
-    queryKey: queryKeys.dashboard.knowledgeMastery(null),
-    queryFn: () => getKnowledgeMastery(null).catch(() => []),
+    queryKey: queryKeys.dashboard.knowledgeMastery(selectedKnowledgeBankId),
+    queryFn: () => getKnowledgeMastery(selectedKnowledgeBankId).catch(() => []),
   });
+
+  const banksSyncSignature = useMemo(
+    () => banks.map((b) => `${b.id}:${b.questionCount ?? 0}`).join('|'),
+    [banks],
+  );
+
+  useEffect(() => {
+    if (!banksSyncSignature || banksSyncSignature === lastAutoSyncSignatureRef.current) return;
+    lastAutoSyncSignatureRef.current = banksSyncSignature;
+    let cancelled = false;
+    void syncAllBanksKnowledgeInBackground(banks).then((changed) => {
+      if (!cancelled && changed) {
+        void refetchMastery();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [banks, banksSyncSignature, refetchMastery]);
 
   const refetchAll = async () => {
     await Promise.all([
@@ -358,6 +380,8 @@ export const useDashboard = () => {
     trendBanks,
     selectedTypeBankId,
     setSelectedTypeBankId,
+    selectedKnowledgeBankId,
+    setSelectedKnowledgeBankId,
     typeDistribution: typeDistribution as Array<{ type: string; count: number }>,
     totalPracticeCount,
     practicedBankCount,
@@ -371,6 +395,7 @@ export const useDashboard = () => {
     reviewForecast,
     activityHeatmap,
     knowledgeMastery,
+    refetchMastery,
     refetchAll,
   };
 };

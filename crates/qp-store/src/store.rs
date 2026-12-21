@@ -8,13 +8,14 @@ use qp_app::{
     QuestionPort, ReviewPort, SemanticPort, SettingsPort, StatsPort, WrongBookPort,
 };
 use qp_domain::{
-    ChangeEvent, ChatHistory, CreateQuestionInput, DailyActivityPoint, DashboardStats,
-    DbChangedBatch, DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode,
-    FsrsForecastDay, FsrsOptimizationSample, FsrsParameters, FsrsRating, FsrsReviewOutcome,
-    ImportError, ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput,
-    PracticeRecord, PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank,
-    QuestionKind, QuestionRevision, ReviewCardState, ReviewState, SemanticDedupResult,
-    SimilarQuestion, TypeDistribution, WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem,
+    AutoKnowledgeAssignment, AutoKnowledgeResult, BankKnowledgeOverview, ChangeEvent, ChatHistory,
+    CreateQuestionInput, DailyActivityPoint, DashboardStats, DbChangedBatch, DbHealthStatus,
+    DedupResult, DomainError, DueReviewItem, ErrorCode, FsrsForecastDay, FsrsOptimizationSample,
+    FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportError, ImportResult, KnowledgeMastery,
+    KnowledgePoint, OperationLog, PracticeFinishInput, PracticeRecord, PracticeRecordInput,
+    PracticeStats, Prompt, Question, QuestionBank, QuestionKind, QuestionKnowledgeLink,
+    QuestionRevision, ReviewCardState, ReviewState, SemanticDedupResult, SimilarQuestion,
+    TypeDistribution, WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem,
     WrongBookPracticeResult, add_days_to_sqlite_utc, apply_practice_outcome, compute_content_hash,
     compute_text_hash, elapsed_days_between_utc, fsrs_retrievability, group_duplicates,
     schedule_fsrs_review, update_bkt_mastery,
@@ -37,7 +38,7 @@ const CHANGE_BROADCAST_CAPACITY: usize = 256;
 /// 在应用启动时打开一次并通过 `Arc<SqliteStore>` 注入全局状态，不再每次请求重开连接。
 #[derive(Clone)]
 pub struct SqliteStore {
-    pool: SqlitePool,
+    pub(crate) pool: SqlitePool,
     health: DbHealthStatus,
     change_tx: broadcast::Sender<DbChangedBatch>,
     embedder: Arc<StdRwLock<Arc<dyn EmbeddingProvider>>>,
@@ -132,7 +133,7 @@ impl SqliteStore {
         crate::upgrade::prune_change_log_with_cap(&self.pool, max_rows).await
     }
 
-    fn publish_changes(&self, events: Vec<ChangeEvent>) {
+    pub(crate) fn publish_changes(&self, events: Vec<ChangeEvent>) {
         if let Some(latest_seq) = events.last().map(|event| event.seq) {
             let _ = self.change_tx.send(DbChangedBatch {
                 latest_seq,
@@ -145,7 +146,7 @@ impl SqliteStore {
 
 // ── 辅助映射与内部记录 ────────────────────────────────────────────────────────
 
-async fn record_change_tx(
+pub(crate) async fn record_change_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     table_name: &str,
     pk: i64,
@@ -2930,7 +2931,7 @@ impl KnowledgePort for SqliteStore {
         bank_id: i64,
     ) -> Result<Vec<KnowledgePoint>, DomainError> {
         let rows = sqlx::query(
-            "SELECT id, bank_id, parent_id, name, created_at
+            "SELECT id, bank_id, parent_id, name, source, created_at
              FROM knowledge_points
              WHERE bank_id = ?1
              ORDER BY COALESCE(parent_id, 0) ASC, id ASC",
@@ -2947,6 +2948,7 @@ impl KnowledgePort for SqliteStore {
                 bank_id: r.get("bank_id"),
                 parent_id: r.get("parent_id"),
                 name: r.get("name"),
+                source: r.get("source"),
                 created_at: r.get("created_at"),
             })
             .collect())
@@ -3009,8 +3011,8 @@ impl KnowledgePort for SqliteStore {
         }
 
         let res = sqlx::query(
-            "INSERT INTO knowledge_points (bank_id, parent_id, name, created_at)
-             VALUES (?1, ?2, ?3, datetime('now'))",
+            "INSERT INTO knowledge_points (bank_id, parent_id, name, source, created_at)
+             VALUES (?1, ?2, ?3, 'manual', datetime('now'))",
         )
         .bind(bank_id)
         .bind(normalized_parent_id)
@@ -3047,6 +3049,7 @@ impl KnowledgePort for SqliteStore {
             bank_id,
             parent_id: parent_id.filter(|v| *v > 0),
             name: trimmed.to_string(),
+            source: "manual".to_string(),
             created_at,
         })
     }
@@ -3128,8 +3131,8 @@ impl KnowledgePort for SqliteStore {
 
         for kp_id in unique_ids {
             sqlx::query(
-                "INSERT INTO question_knowledge_points (question_id, kp_id)
-                 VALUES (?1, ?2)",
+                "INSERT INTO question_knowledge_points (question_id, kp_id, source)
+                 VALUES (?1, ?2, 'manual')",
             )
             .bind(question_id)
             .bind(kp_id)
@@ -3137,6 +3140,8 @@ impl KnowledgePort for SqliteStore {
             .await
             .map_err(|e| DomainError::Database(format!("绑定知识点关联失败: {e}")))?;
         }
+
+        crate::knowledge_auto::replay_bank_bkt_mastery_tx(&mut tx, question_bank_id).await?;
 
         let change = record_change_tx(&mut tx, "knowledge_points", question_id, "update").await?;
         tx.commit()
@@ -3152,7 +3157,7 @@ impl KnowledgePort for SqliteStore {
     ) -> Result<Vec<KnowledgeMastery>, DomainError> {
         let rows = if let Some(bid) = bank_id.filter(|v| *v > 0) {
             sqlx::query(
-                "SELECT kp.id AS kp_id, kp.bank_id, kp.name,
+                "SELECT kp.id AS kp_id, kp.bank_id, kp.name, kp.source,
                         COALESCE(ms.p_mastered, 0.2) AS p_mastered,
                         COALESCE(ms.evidence_count, 0) AS evidence_count,
                         COALESCE(ms.updated_at, kp.created_at) AS updated_at,
@@ -3163,14 +3168,18 @@ impl KnowledgePort for SqliteStore {
                  LEFT JOIN questions q ON q.id = qkp.question_id AND q.deleted_at IS NULL
                  WHERE kp.bank_id = ?1
                  GROUP BY kp.id
-                 ORDER BY p_mastered ASC, kp.id ASC",
+                 ORDER BY
+                   CASE WHEN COALESCE(ms.evidence_count, 0) > 0 THEN 0 ELSE 1 END ASC,
+                   COALESCE(ms.p_mastered, 0.2) ASC,
+                   COALESCE(ms.evidence_count, 0) DESC,
+                   kp.id ASC",
             )
             .bind(bid)
             .fetch_all(&self.pool)
             .await
         } else {
             sqlx::query(
-                "SELECT kp.id AS kp_id, kp.bank_id, kp.name,
+                "SELECT kp.id AS kp_id, kp.bank_id, kp.name, kp.source,
                         COALESCE(ms.p_mastered, 0.2) AS p_mastered,
                         COALESCE(ms.evidence_count, 0) AS evidence_count,
                         COALESCE(ms.updated_at, kp.created_at) AS updated_at,
@@ -3180,7 +3189,11 @@ impl KnowledgePort for SqliteStore {
                  LEFT JOIN question_knowledge_points qkp ON qkp.kp_id = kp.id
                  LEFT JOIN questions q ON q.id = qkp.question_id AND q.deleted_at IS NULL
                  GROUP BY kp.id
-                 ORDER BY p_mastered ASC, kp.id ASC",
+                 ORDER BY
+                   CASE WHEN COALESCE(ms.evidence_count, 0) > 0 THEN 0 ELSE 1 END ASC,
+                   COALESCE(ms.p_mastered, 0.2) ASC,
+                   COALESCE(ms.evidence_count, 0) DESC,
+                   kp.id ASC",
             )
             .fetch_all(&self.pool)
             .await
@@ -3193,12 +3206,62 @@ impl KnowledgePort for SqliteStore {
                 kp_id: r.get("kp_id"),
                 bank_id: r.get("bank_id"),
                 name: r.get("name"),
+                source: r.get("source"),
                 p_mastered: r.get("p_mastered"),
                 evidence_count: r.get("evidence_count"),
                 question_count: r.get("question_count"),
                 updated_at: r.get("updated_at"),
             })
             .collect())
+    }
+
+    async fn rename_knowledge_point(
+        &self,
+        id: i64,
+        name: &str,
+    ) -> Result<KnowledgePoint, DomainError> {
+        self.rename_knowledge_point_impl(id, name).await
+    }
+
+    async fn merge_knowledge_points(
+        &self,
+        source_id: i64,
+        target_id: i64,
+    ) -> Result<KnowledgePoint, DomainError> {
+        self.merge_knowledge_points_impl(source_id, target_id).await
+    }
+
+    async fn list_bank_question_knowledge_links(
+        &self,
+        bank_id: i64,
+    ) -> Result<Vec<QuestionKnowledgeLink>, DomainError> {
+        self.list_bank_question_knowledge_links_impl(bank_id).await
+    }
+
+    async fn get_bank_knowledge_overview(
+        &self,
+        bank_id: i64,
+    ) -> Result<BankKnowledgeOverview, DomainError> {
+        self.get_bank_knowledge_overview_impl(bank_id).await
+    }
+
+    async fn auto_classify_bank_local(
+        &self,
+        bank_id: i64,
+        force_rebuild: bool,
+    ) -> Result<AutoKnowledgeResult, DomainError> {
+        self.auto_classify_bank_local_impl(bank_id, force_rebuild)
+            .await
+    }
+
+    async fn apply_ai_knowledge_taxonomy(
+        &self,
+        bank_id: i64,
+        assignments: &[AutoKnowledgeAssignment],
+        replace_auto: bool,
+    ) -> Result<AutoKnowledgeResult, DomainError> {
+        self.apply_ai_knowledge_taxonomy_impl(bank_id, assignments, replace_auto)
+            .await
     }
 }
 
@@ -3581,7 +3644,7 @@ fn score_hybrid_lexical(terms: &HybridQueryTerms, haystack_lower: &str) -> f64 {
 impl SqliteStore {
     /// 懒加载并同步指定范围内的题目本地向量缓存（支持切换模型、维度或索引版本升级时自动批量重建）。
     /// 返回 `(question_id, stem_md, full_searchable_text, vector)`。
-    async fn ensure_embeddings(
+    pub(crate) async fn ensure_embeddings(
         &self,
         bank_id: Option<i64>,
         include_searchable_text: bool,

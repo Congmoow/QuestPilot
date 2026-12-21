@@ -414,10 +414,38 @@ function createInitialState(): BrowserDevState {
       },
     },
     knowledgePoints: [
-      { id: 1, bankId: 1, parentId: null, name: '排序与算法复杂度', createdAt: twoDaysAgo },
-      { id: 2, bankId: 1, parentId: null, name: '操作系统并发与死锁', createdAt: twoDaysAgo },
-      { id: 3, bankId: 1, parentId: null, name: '数据库索引与存储引擎', createdAt: twoDaysAgo },
-      { id: 4, bankId: 2, parentId: null, name: '极限与导数', createdAt: yesterday },
+      {
+        id: 1,
+        bankId: 1,
+        parentId: null,
+        name: '排序与算法复杂度',
+        source: 'manual',
+        createdAt: twoDaysAgo,
+      },
+      {
+        id: 2,
+        bankId: 1,
+        parentId: null,
+        name: '操作系统并发与死锁',
+        source: 'manual',
+        createdAt: twoDaysAgo,
+      },
+      {
+        id: 3,
+        bankId: 1,
+        parentId: null,
+        name: '数据库索引与存储引擎',
+        source: 'manual',
+        createdAt: twoDaysAgo,
+      },
+      {
+        id: 4,
+        bankId: 2,
+        parentId: null,
+        name: '极限与导数',
+        source: 'manual',
+        createdAt: yesterday,
+      },
     ],
     questionKnowledgeMap: {
       101: [1],
@@ -1222,6 +1250,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           bankId: Number(args.bankId),
           parentId: args.parentId != null ? Number(args.parentId) : null,
           name: String(args.name ?? '').trim(),
+          source: 'manual',
           createdAt: formatDateTime(0),
         };
         state.knowledgePoints.push(created);
@@ -1229,9 +1258,41 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         emitDbChanged('knowledge_points', created.id, 'insert');
         return created;
       }
+      case 'knowledge_point_rename': {
+        const id = Number(args.id);
+        const name = String(args.name ?? '').trim();
+        const found = state.knowledgePoints.find((kp) => kp.id === id);
+        if (!found) throw new Error('知识点不存在');
+        found.name = name;
+        found.source = 'manual';
+        persist();
+        emitDbChanged('knowledge_points', id, 'update');
+        return found;
+      }
+      case 'knowledge_point_merge': {
+        const sourceId = Number(args.sourceId);
+        const targetId = Number(args.targetId);
+        const target = state.knowledgePoints.find((kp) => kp.id === targetId);
+        if (!target) throw new Error('目标知识点不存在');
+        for (const [qIdStr, kpIds] of Object.entries(state.questionKnowledgeMap)) {
+          if (kpIds.includes(sourceId)) {
+            state.questionKnowledgeMap[Number(qIdStr)] = Array.from(
+              new Set([...kpIds.filter((x) => x !== sourceId), targetId]),
+            );
+          }
+        }
+        target.source = 'manual';
+        state.knowledgePoints = state.knowledgePoints.filter((kp) => kp.id !== sourceId);
+        persist();
+        emitDbChanged('knowledge_points', targetId, 'update');
+        return target;
+      }
       case 'knowledge_point_delete': {
         const id = Number(args.id);
         state.knowledgePoints = state.knowledgePoints.filter((kp) => kp.id !== id);
+        for (const [qIdStr, kpIds] of Object.entries(state.questionKnowledgeMap)) {
+          state.questionKnowledgeMap[Number(qIdStr)] = kpIds.filter((x) => x !== id);
+        }
         persist();
         emitDbChanged('knowledge_points', id, 'delete');
         return { success: true };
@@ -1243,6 +1304,123 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         persist();
         emitDbChanged('knowledge_points', qId, 'update');
         return { success: true };
+      }
+      case 'knowledge_point_list_question_links': {
+        const bankId = Number(args.bankId);
+        const bankKps = new Map(
+          state.knowledgePoints.filter((kp) => kp.bankId === bankId).map((kp) => [kp.id, kp]),
+        );
+        const links: Array<{ questionId: number; kpId: number; kpName: string; source: string }> =
+          [];
+        for (const [qIdStr, kpIds] of Object.entries(state.questionKnowledgeMap)) {
+          for (const kpId of kpIds) {
+            const kp = bankKps.get(kpId);
+            if (kp) {
+              links.push({
+                questionId: Number(qIdStr),
+                kpId,
+                kpName: kp.name,
+                source: kp.source || 'manual',
+              });
+            }
+          }
+        }
+        return links;
+      }
+      case 'knowledge_point_get_bank_overview': {
+        const bankId = Number(args.bankId);
+        const bankQs = state.questions.filter((q) => q.bankId === bankId && !q.deletedAt);
+        const bankKps = state.knowledgePoints.filter((kp) => kp.bankId === bankId);
+        const bankKpIds = new Set(bankKps.map((kp) => kp.id));
+        const linked = bankQs.filter((q) =>
+          (state.questionKnowledgeMap[q.id] ?? []).some((id) => bankKpIds.has(id)),
+        ).length;
+        return {
+          bankId,
+          totalQuestions: bankQs.length,
+          linkedQuestions: linked,
+          unlinkedQuestions: Math.max(0, bankQs.length - linked),
+          manualPointCount: bankKps.filter((kp) => kp.source === 'manual').length,
+          autoAiPointCount: bankKps.filter((kp) => kp.source === 'auto_ai').length,
+          autoLocalPointCount: bankKps.filter((kp) => kp.source === 'auto_local').length,
+        };
+      }
+      case 'knowledge_point_auto_classify_local': {
+        const bankId = Number(args.bankId);
+        const bankQs = state.questions.filter((q) => q.bankId === bankId && !q.deletedAt);
+        let bankKps = state.knowledgePoints.filter((kp) => kp.bankId === bankId);
+        let createdPoints = 0;
+        if (bankKps.length === 0 && bankQs.length > 0) {
+          const kp: KnowledgePoint = {
+            id: state.nextId++,
+            bankId,
+            parentId: null,
+            name: '核心专题',
+            source: 'auto_local',
+            createdAt: formatDateTime(0),
+          };
+          state.knowledgePoints.push(kp);
+          bankKps = [kp];
+          createdPoints = 1;
+        }
+        let linked = 0;
+        for (const q of bankQs) {
+          if (!state.questionKnowledgeMap[q.id]?.length && bankKps[0]) {
+            state.questionKnowledgeMap[q.id] = [bankKps[0].id];
+            linked += 1;
+          }
+        }
+        persist();
+        emitDbChanged('knowledge_points', bankId, 'update');
+        return {
+          bankId,
+          mode: 'auto_local',
+          createdPoints,
+          linkedQuestions: linked,
+          skippedManualQuestions: 0,
+          replayedPoints: bankKps.length,
+        };
+      }
+      case 'knowledge_point_apply_ai_taxonomy': {
+        const bankId = Number(args.bankId);
+        const assignments = Array.isArray(args.assignments)
+          ? (args.assignments as Array<{ kpName: string; questionIds: number[] }>)
+          : [];
+        let createdPoints = 0;
+        let linkedQuestions = 0;
+        for (const item of assignments) {
+          const name = String(item.kpName || '').trim();
+          if (!name) continue;
+          let kp = state.knowledgePoints.find(
+            (x) => x.bankId === bankId && x.name.toLowerCase() === name.toLowerCase(),
+          );
+          if (!kp) {
+            kp = {
+              id: state.nextId++,
+              bankId,
+              parentId: null,
+              name,
+              source: 'auto_ai',
+              createdAt: formatDateTime(0),
+            };
+            state.knowledgePoints.push(kp);
+            createdPoints += 1;
+          }
+          for (const qId of item.questionIds ?? []) {
+            state.questionKnowledgeMap[qId] = [kp.id];
+            linkedQuestions += 1;
+          }
+        }
+        persist();
+        emitDbChanged('knowledge_points', bankId, 'update');
+        return {
+          bankId,
+          mode: 'auto_ai',
+          createdPoints,
+          linkedQuestions,
+          skippedManualQuestions: 0,
+          replayedPoints: state.knowledgePoints.filter((k) => k.bankId === bankId).length,
+        };
       }
       case 'knowledge_point_get_mastery': {
         const bankId = args.bankId != null ? Number(args.bankId) : null;
@@ -1256,6 +1434,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
               kpId: kp.id,
               bankId: kp.bankId,
               name: kp.name,
+              source: kp.source || 'manual',
               pMastered: Number((0.55 + ((idx * 13) % 35) / 100).toFixed(2)),
               evidenceCount: Math.max(1, linkedCount * 2),
               questionCount: Math.max(1, linkedCount),
@@ -1264,6 +1443,10 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           });
         return mastery;
       }
+      case 'settings_get_auto_knowledge_ai_enabled':
+        return true;
+      case 'settings_set_auto_knowledge_ai_enabled':
+        return Boolean(args.enabled);
 
       // ==================== 设置、配置与草稿 ====================
       case 'settings_get_theme':

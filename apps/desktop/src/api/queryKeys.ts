@@ -33,6 +33,8 @@ export const queryKeys = {
   },
   knowledge: {
     list: (bankId: number) => ['knowledge', 'list', bankId] as const,
+    questionLinks: (bankId: number) => ['knowledge', 'questionLinks', bankId] as const,
+    overview: (bankId: number) => ['knowledge', 'overview', bankId] as const,
   },
   mcp: {
     status: () => ['mcp', 'status'] as const,
@@ -53,6 +55,7 @@ export const queryKeys = {
   },
   settings: {
     wrongBookThreshold: () => ['settings', 'wrongBookThreshold'] as const,
+    autoKnowledgeAiEnabled: () => ['settings', 'autoKnowledgeAiEnabled'] as const,
     apiConfig: () => ['settings', 'apiConfig'] as const,
     apiProfiles: () => ['settings', 'apiProfiles'] as const,
   },

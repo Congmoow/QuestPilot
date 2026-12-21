@@ -119,6 +119,14 @@ export const commands = {
 	knowledgePointDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("knowledge_point_delete", { id }, options),
 	knowledgePointLinkQuestion: (questionId: number, kpIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("knowledge_point_link_question", { questionId, kpIds }, options),
 	knowledgePointGetMastery: (bankId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgeMastery[]>("knowledge_point_get_mastery", { bankId }, options),
+	knowledgePointRename: (id: number, name: string, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgePoint>("knowledge_point_rename", { id, name }, options),
+	knowledgePointMerge: (sourceId: number, targetId: number, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgePoint>("knowledge_point_merge", { sourceId, targetId }, options),
+	knowledgePointListQuestionLinks: (bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<QuestionKnowledgeLink[]>("knowledge_point_list_question_links", { bankId }, options),
+	knowledgePointGetBankOverview: (bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<BankKnowledgeOverview>("knowledge_point_get_bank_overview", { bankId }, options),
+	knowledgePointAutoClassifyLocal: (bankId: number, forceRebuild: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AutoKnowledgeResult>("knowledge_point_auto_classify_local", { bankId, forceRebuild }, options),
+	knowledgePointApplyAiTaxonomy: (bankId: number, assignments: AutoKnowledgeAssignment[], replaceAuto: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AutoKnowledgeResult>("knowledge_point_apply_ai_taxonomy", { bankId, assignments, replaceAuto }, options),
+	settingsGetAutoKnowledgeAiEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("settings_get_auto_knowledge_ai_enabled", undefined, options),
+	settingsSetAutoKnowledgeAiEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("settings_set_auto_knowledge_ai_enabled", { enabled }, options),
 	questionFindSemanticDuplicates: (bankId: number, threshold: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SemanticDedupResult>("question_find_semantic_duplicates", { bankId, threshold }, options),
 	questionFindSimilar: (questionId: number, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SimilarQuestion[]>("question_find_similar", { questionId, limit }, options),
 	questionSearchSemantic: (bankId: number | null, query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SimilarQuestion[]>("question_search_semantic", { bankId, query, limit }, options),
@@ -338,6 +346,33 @@ export type AppError = {
 	details?: Value | null,
 };
 
+/**  AI 受控知识点归类的单组映射结果。 */
+export type AutoKnowledgeAssignment = {
+	kpName: string,
+	questionIds: number[],
+};
+
+/**  自动知识点归纳执行结果摘要。 */
+export type AutoKnowledgeResult = {
+	bankId: number,
+	mode: string,
+	createdPoints: number,
+	linkedQuestions: number,
+	skippedManualQuestions: number,
+	replayedPoints: number,
+};
+
+/**  题库知识点覆盖概览（供后台静默归纳协调器判断触发策略）。 */
+export type BankKnowledgeOverview = {
+	bankId: number,
+	totalQuestions: number,
+	linkedQuestions: number,
+	unlinkedQuestions: number,
+	manualPointCount: number,
+	autoAiPointCount: number,
+	autoLocalPointCount: number,
+};
+
 export type ChangeEvent = {
 	seq: number,
 	tableName: string,
@@ -517,6 +552,8 @@ export type KnowledgeMastery = {
 	kpId: number,
 	bankId: number,
 	name: string,
+	/**  来源标记：`auto_local` | `auto_ai` | `manual` */
+	source: string,
 	pMastered: number | null,
 	evidenceCount: number,
 	questionCount: number,
@@ -529,6 +566,8 @@ export type KnowledgePoint = {
 	bankId: number,
 	parentId: number | null,
 	name: string,
+	/**  来源标记：`auto_local` | `auto_ai` | `manual` */
+	source: string,
 	createdAt: string,
 };
 
@@ -687,6 +726,14 @@ export type QuestionBank = {
 
 /**  强类型题型载荷，杜绝非法组合状态。 */
 export type QuestionKind = { kind: "single"; options: QuestionOption[]; answerId: string } | { kind: "multiple"; options: QuestionOption[]; answerIds: string[] } | { kind: "boolean"; answer: boolean } | { kind: "fill"; blanks: FillBlankSpec[] } | { kind: "short"; referenceAnswer: string; rubric?: string | null };
+
+/**  题目与知识点的归属关联视图。 */
+export type QuestionKnowledgeLink = {
+	questionId: number,
+	kpId: number,
+	kpName: string,
+	source: string,
+};
 
 export type QuestionOption = {
 	id: string,

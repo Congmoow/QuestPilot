@@ -50,6 +50,9 @@ import type {
   AiToolStudyDiagnosis,
   ApiConfig,
   ApiConnectionResult,
+  AutoKnowledgeAssignment,
+  AutoKnowledgeResult,
+  BankKnowledgeOverview,
   ChangeEvent,
   ChatHistory,
   CreateQuestionBankInput,
@@ -87,6 +90,7 @@ import type {
   QueryOptions,
   Question,
   QuestionBank,
+  QuestionKnowledgeLink,
   QuestionRevision,
   SaveApiProfileInput,
   SavedMediaAsset,
@@ -113,7 +117,14 @@ import type {
   WrongBookPracticeResult,
 } from './types';
 
-export type { WebCollectorRawOption, WebCollectorRawQuestion } from './types';
+export type {
+  AutoKnowledgeAssignment,
+  AutoKnowledgeResult,
+  BankKnowledgeOverview,
+  QuestionKnowledgeLink,
+  WebCollectorRawOption,
+  WebCollectorRawQuestion,
+} from './types';
 
 export type {
   AiChatContextOptions,
@@ -812,6 +823,50 @@ export const getKnowledgeMastery = async (bankId?: number | null): Promise<Knowl
   return commands.knowledgePointGetMastery(bankId ?? null);
 };
 
+export const renameKnowledgePoint = async (id: number, name: string): Promise<KnowledgePoint> => {
+  return commands.knowledgePointRename(id, name);
+};
+
+export const mergeKnowledgePoints = async (
+  sourceId: number,
+  targetId: number,
+): Promise<KnowledgePoint> => {
+  return commands.knowledgePointMerge(sourceId, targetId);
+};
+
+export const listBankQuestionKnowledgeLinks = async (
+  bankId: number,
+): Promise<QuestionKnowledgeLink[]> => {
+  return commands.knowledgePointListQuestionLinks(bankId);
+};
+
+export const getBankKnowledgeOverview = async (bankId: number): Promise<BankKnowledgeOverview> => {
+  return commands.knowledgePointGetBankOverview(bankId);
+};
+
+export const autoClassifyBankLocal = async (
+  bankId: number,
+  forceRebuild = false,
+): Promise<AutoKnowledgeResult> => {
+  return commands.knowledgePointAutoClassifyLocal(bankId, forceRebuild);
+};
+
+export const applyAiKnowledgeTaxonomy = async (
+  bankId: number,
+  assignments: AutoKnowledgeAssignment[],
+  replaceAuto = true,
+): Promise<AutoKnowledgeResult> => {
+  return commands.knowledgePointApplyAiTaxonomy(bankId, assignments, replaceAuto);
+};
+
+export const getAutoKnowledgeAiEnabled = async (): Promise<boolean> => {
+  return commands.settingsGetAutoKnowledgeAiEnabled();
+};
+
+export const setAutoKnowledgeAiEnabled = async (enabled: boolean): Promise<boolean> => {
+  return commands.settingsSetAutoKnowledgeAiEnabled(enabled);
+};
+
 export const findSemanticDuplicates = async (
   bankId: number,
   threshold = 0.72,
@@ -1054,6 +1109,8 @@ export default {
     testApiConnection,
     getWrongBookThreshold,
     setWrongBookThreshold,
+    getAutoKnowledgeAiEnabled,
+    setAutoKnowledgeAiEnabled,
   },
   migration: {
     getRuntimeName,
@@ -1120,7 +1177,13 @@ export default {
     list: listKnowledgePoints,
     create: createKnowledgePoint,
     delete: deleteKnowledgePoint,
+    rename: renameKnowledgePoint,
+    merge: mergeKnowledgePoints,
     linkQuestion: linkQuestionKnowledgePoints,
+    listQuestionLinks: listBankQuestionKnowledgeLinks,
+    getBankOverview: getBankKnowledgeOverview,
+    autoClassifyLocal: autoClassifyBankLocal,
+    applyAiTaxonomy: applyAiKnowledgeTaxonomy,
     getMastery: getKnowledgeMastery,
   },
   semantic: {

@@ -1,7 +1,8 @@
 use qp_domain::{
-    AppError, DailyActivityPoint, DueReviewItem, FsrsForecastDay, FsrsOptimizationResult,
-    FsrsRating, FsrsReviewOutcome, KnowledgeMastery, KnowledgePoint, SemanticDedupResult,
-    SimilarQuestion,
+    AppError, AutoKnowledgeAssignment, AutoKnowledgeResult, BankKnowledgeOverview,
+    DailyActivityPoint, DueReviewItem, FsrsForecastDay, FsrsOptimizationResult, FsrsRating,
+    FsrsReviewOutcome, KnowledgeMastery, KnowledgePoint, QuestionKnowledgeLink,
+    SemanticDedupResult, SimilarQuestion,
 };
 use tauri::State;
 
@@ -134,6 +135,118 @@ pub async fn knowledge_point_get_mastery(
     bank_id: Option<i64>,
 ) -> Result<Vec<KnowledgeMastery>, AppError> {
     state.services().await.get_knowledge_mastery(bank_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn knowledge_point_rename(
+    state: State<'_, AppState>,
+    id: i64,
+    name: String,
+) -> Result<KnowledgePoint, AppError> {
+    state
+        .services()
+        .await
+        .rename_knowledge_point(id, name)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn knowledge_point_merge(
+    state: State<'_, AppState>,
+    source_id: i64,
+    target_id: i64,
+) -> Result<KnowledgePoint, AppError> {
+    state
+        .services()
+        .await
+        .merge_knowledge_points(source_id, target_id)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn knowledge_point_list_question_links(
+    state: State<'_, AppState>,
+    bank_id: i64,
+) -> Result<Vec<QuestionKnowledgeLink>, AppError> {
+    state
+        .services()
+        .await
+        .list_bank_question_knowledge_links(bank_id)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn knowledge_point_get_bank_overview(
+    state: State<'_, AppState>,
+    bank_id: i64,
+) -> Result<BankKnowledgeOverview, AppError> {
+    state
+        .services()
+        .await
+        .get_bank_knowledge_overview(bank_id)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn knowledge_point_auto_classify_local(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    force_rebuild: Option<bool>,
+) -> Result<AutoKnowledgeResult, AppError> {
+    state
+        .services()
+        .await
+        .auto_classify_bank_local(bank_id, force_rebuild.unwrap_or(false))
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, assignments), err)]
+pub async fn knowledge_point_apply_ai_taxonomy(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    assignments: Vec<AutoKnowledgeAssignment>,
+    replace_auto: Option<bool>,
+) -> Result<AutoKnowledgeResult, AppError> {
+    state
+        .services()
+        .await
+        .apply_ai_knowledge_taxonomy(bank_id, assignments, replace_auto.unwrap_or(true))
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_auto_knowledge_ai_enabled(
+    state: State<'_, AppState>,
+) -> Result<bool, AppError> {
+    state.services().await.get_auto_knowledge_ai_enabled().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_auto_knowledge_ai_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    state
+        .services()
+        .await
+        .set_auto_knowledge_ai_enabled(enabled)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]

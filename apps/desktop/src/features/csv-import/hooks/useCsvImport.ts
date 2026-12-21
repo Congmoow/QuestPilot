@@ -16,6 +16,7 @@ import { queryKeys } from '../../../api/queryKeys';
 import type { ImportResult, ParseResult, QuestionBank } from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { isBatchImportDocumentPath, isBatchImportSupportedPath } from '../../../lib/documentUpload';
+import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
 
 type UploadStatus = 'idle' | 'uploading' | 'parsing' | 'parsed' | 'importing' | 'success' | 'error';
 
@@ -201,6 +202,9 @@ export const useCsvImport = () => {
       void qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void fetchBanks();
+      if (result.success > 0) {
+        void syncBankKnowledgeInBackground(selectedBankId);
+      }
       if (result.failed === 0) {
         toast.success(`成功导入 ${result.success} 道题目`);
       } else {

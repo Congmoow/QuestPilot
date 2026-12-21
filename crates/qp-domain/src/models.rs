@@ -283,6 +283,8 @@ pub struct KnowledgePoint {
     pub bank_id: i64,
     pub parent_id: Option<i64>,
     pub name: String,
+    /// 来源标记：`auto_local` | `auto_ai` | `manual`
+    pub source: String,
     pub created_at: String,
 }
 
@@ -293,10 +295,55 @@ pub struct KnowledgeMastery {
     pub kp_id: i64,
     pub bank_id: i64,
     pub name: String,
+    /// 来源标记：`auto_local` | `auto_ai` | `manual`
+    pub source: String,
     pub p_mastered: f64,
     pub evidence_count: i64,
     pub question_count: i64,
     pub updated_at: String,
+}
+
+/// 题目与知识点的归属关联视图。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionKnowledgeLink {
+    pub question_id: i64,
+    pub kp_id: i64,
+    pub kp_name: String,
+    pub source: String,
+}
+
+/// AI 受控知识点归类的单组映射结果。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoKnowledgeAssignment {
+    pub kp_name: String,
+    pub question_ids: Vec<i64>,
+}
+
+/// 自动知识点归纳执行结果摘要。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoKnowledgeResult {
+    pub bank_id: i64,
+    pub mode: String,
+    pub created_points: i64,
+    pub linked_questions: i64,
+    pub skipped_manual_questions: i64,
+    pub replayed_points: i64,
+}
+
+/// 题库知识点覆盖概览（供后台静默归纳协调器判断触发策略）。
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BankKnowledgeOverview {
+    pub bank_id: i64,
+    pub total_questions: i64,
+    pub linked_questions: i64,
+    pub unlinked_questions: i64,
+    pub manual_point_count: i64,
+    pub auto_ai_point_count: i64,
+    pub auto_local_point_count: i64,
 }
 
 /// 语义相似重复题分组。
