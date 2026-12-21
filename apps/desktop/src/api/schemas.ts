@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PublicApiConfig, ReviewState } from '@questpilot/bindings';
 
 // ==================== 基础枚举 ====================
 
@@ -48,14 +49,16 @@ export const QuestionBankSchema = z.object({
 
 // ==================== API 配置 ====================
 
-export const ApiConfigSchema = z.object({
+export const PublicApiConfigSchema = z.object({
   apiKey: z.string(),
   apiKeyPreview: z.string(),
   hasApiKey: z.boolean(),
   apiUrl: z.string(),
   modelId: z.string(),
   provider: z.string(),
-});
+}) satisfies z.ZodType<PublicApiConfig>;
+
+export const ApiConfigSchema = PublicApiConfigSchema;
 
 // ==================== AI 解析结果 ====================
 
@@ -154,7 +157,7 @@ export const ReviewStateSchema = z.object({
   state: z.enum(['new', 'learning', 'review', 'relearning']),
   dueAt: z.string(),
   lastReviewAt: z.string().nullable(),
-});
+}) satisfies z.ZodType<ReviewState>;
 
 export const DueReviewItemSchema = z.object({
   question: QuestionSchema,

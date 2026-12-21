@@ -20,12 +20,13 @@
 | 发布阻塞   | 在恢复发布或切换默认运行时前必须解决。               |
 | 不适用     | 当前运行时或当前阶段不要求覆盖。                     |
 
-## 当前正式测试入口
+## 当前正式测试入口（Monorepo / `pnpm`）
 
-- `npm test`：运行 `tests/unit` 下的 Vitest 单元测试与前端契约测试。
-- `npm run test:api-contract`：仅运行桌面 API 归一化契约测试。
-- `npm run test:e2e`：运行 `tests/e2e` 下的 Playwright 端到端测试。
-- `npm run test:rust`：运行 Tauri / Rust 测试；Rust 集成测试继续放在 `src-tauri/tests`。
+- `pnpm run test:unit`（或 `pnpm test`）：运行 `apps/desktop/tests/unit` 下的 Vitest 单元测试与契约测试。
+- `pnpm run test:api-contract`：运行桌面 API 契约测试。
+- `pnpm run test:e2e`：运行仓库根目录 `tests/e2e` 下的 Playwright 端到端测试。
+- `pnpm run test:rust`：运行 `cargo test --workspace`（覆盖 `crates/*` 与 `apps/desktop/src-tauri`）。
+- `pnpm run bindings:check`：校验 `packages/bindings/src/index.ts` 与 Rust `tauri-specta` 契约无漂移。
 
 Electron 已不再作为维护运行时，Electron legacy 测试不进入正式测试体系。
 
@@ -106,11 +107,11 @@ Tauri 替换 Electron 前的剩余收口项：
 
 完整闸门见 `docs/architecture/release-gate.md`。本节仅保留运行时验收入口。
 
-- `npm run test:api-contract`
-- `npm test`
-- `npm run test:e2e`
-- `npm run build`
-- `npm run test:rust`
+- `pnpm run test:api-contract`
+- `pnpm run test:unit`
+- `pnpm run test:e2e`
+- `pnpm run build && pnpm run size-check`
+- `pnpm run test:rust`
 - Tauri dev 或预览真实窗口验收
 - 真实 API 接入验收（Tauri 已由用户人工通过）
 - CSV 保存对话框验收（Tauri 已由用户人工通过）

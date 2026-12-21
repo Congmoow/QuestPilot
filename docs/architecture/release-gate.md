@@ -1,7 +1,7 @@
 # 发布前架构闸门
 
-记录日期：2026-05-25<br>
-分支：`codex/architecture-stabilization`
+记录日期：2026-12-21（基线版本 `2.0.0-beta.3`，Monorepo + `pnpm` + Tauri 2 + `crates/*`）<br>
+早期历史记录源自 2026-05-25 分支 `codex/architecture-stabilization`。
 
 ## 结论
 
@@ -29,7 +29,7 @@ Tauri 已作为后续开发主线推进，并已完成阶段 2-6 的架构治理
 | 阶段 4：API Key 展示边界 | 已验证 | `cargo test` 覆盖 Tauri API Key 脱敏契约。 |
 | 阶段 5：双运行时验收记录 | 已验证到开发准入 | `docs/architecture/runtime-acceptance.md` 固化双运行时差异、已测流程和未测流程。 |
 | 阶段 5.5：Tauri 主线化准入 | 已验证到继续推进 | `docs/architecture/tauri-mainline-readiness.md` 曾记录 `Tauri-continue-validation`；阶段 7.2 已补记用户人工验收并清零发布 P0。 |
-| 阶段 6：模块拆分与维护边界 | 已验证 | `src-tauri/src/database/*.rs` 已按类型、校验、迁移、schema、旧库迁移和查询辅助拆分；`cargo test` 与 `npm run build` 通过。 |
+| 阶段 6：模块拆分与维护边界 | 已验证 | 存储层已演进至独立 workspace crate `crates/qp-store`（`sqlx` + 嵌入式迁移），命令层收口在 `apps/desktop/src-tauri/src/commands/`；`cargo test --workspace` 与 `pnpm run build` 通过。 |
 
 ## 发布阻塞项
 
@@ -59,15 +59,15 @@ Tauri 已作为后续开发主线推进，并已完成阶段 2-6 的架构治理
 
 | 命令 | 目的 | 当前阶段 7 状态 |
 | --- | --- | --- |
-| `npm run test:api-contract` | 验证前端桌面 API 归一化契约。 | 已作为阶段 6/7 自动化验证项。 |
-| `npm run test:smoke:tauri` | 复跑 Tauri 发布 smoke harness，覆盖文件选择取消/成功、设置页数据迁移基础流和窗口控制 IPC 可观测检查。 | 作为阶段 7.3 自动化 smoke 验证项；不能替代真实系统文件对话框、真实窗口拖拽和打包产物人工验收。 |
-| `cargo test` | 验证 Tauri Rust 单元、集成测试、迁移版本语义和 API Key 脱敏。 | 已作为阶段 6/7 自动化验证项。 |
-| `cargo fmt -- --check` | 验证 Tauri Rust 格式。 | 已作为阶段 6/7 自动化验证项。 |
-| `npm run build` | 验证前端生产构建。 | 已作为阶段 6/7 自动化验证项。 |
-| `npm run tauri:info` | 记录 Tauri 环境。 | 发布前建议重跑；若命令不退出，记录为环境输出而非完整通过。 |
-| `npm run tauri:dev` 或预览级 smoke | 验证 Tauri 真实窗口核心流程。 | 待人工/运行时验收。 |
-| `npm run tauri:build` | 验证 Tauri 打包产物。 | 2026-05-25 通过，生成 `QuestPilot_1.6.7_x64-setup.exe` 和 release exe。 |
-| GitHub Actions `Build and Release` | 验证 tag 或手动发布使用 Tauri 打包链路。 | 已切换为 `npm run tauri:build`，上传 `src-tauri/target/release/bundle/nsis/*.exe`。 |
+| `pnpm run test:api-contract` | 验证前端桌面 API 归一化与 bindings 契约。 | 已作为自动化验证项。 |
+| `pnpm run test:e2e`（含 `pnpm run test:smoke:tauri`） | 运行根目录下 `tests/e2e/` 全部 Playwright 端到端与发布 smoke 用例。 | 自动化验证项；不能替代真实系统文件对话框、真实窗口拖拽和打包产物人工验收。 |
+| `pnpm run test:rust`（`cargo test --workspace --locked`） | 验证 Rust 全工作区单元、集成测试、迁移语义与 bindings 导出一致性。 | 已作为 CI 必过门禁。 |
+| `cargo fmt --all -- --check` & `cargo clippy --workspace --all-targets --locked -- -D warnings` | 验证全工作区 Rust 格式与零告警静态检查。 | 已作为 CI 必过门禁。 |
+| `pnpm run build` & `pnpm run size-check` | 验证前端生产构建与包体预算（首屏 JS ≤ 250 KB gzip）。 | 已作为 CI 必过门禁。 |
+| `pnpm run tauri:info` | 记录 Tauri 环境。 | 发布前建议重跑。 |
+| `pnpm run tauri:dev` | 验证 Tauri 真实窗口核心流程。 | 人工/运行时验收入口。 |
+| `pnpm run tauri:build` | 验证 Tauri 打包产物（当前版本 `2.0.0-beta.3`）。 | 发布前构建验收。 |
+| GitHub Actions `Build and Release` | 验证 tag 或手动发布使用 Tauri 打包链路。 | 位于 `.github/workflows/release.yml`，上传 `apps/desktop/src-tauri/target/release/bundle/nsis/*.exe` 及 `SHA256SUMS.txt`。 |
 
 ## 阶段 7.1 P0 收口记录
 

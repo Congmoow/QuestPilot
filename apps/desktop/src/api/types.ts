@@ -17,12 +17,14 @@ import type {
   AiToolStudyDiagnosis,
   AiToolWeakKnowledgePoint,
   AiToolWrongItem,
+  ApiConfig,
   AppError,
   AutoKnowledgeAssignment,
   AutoKnowledgeResult,
   BankKnowledgeOverview,
   ChangeEvent,
   CreatePromptInput,
+  CreateQuestionBankInput,
   DailyActivityPoint,
   DbChangedBatch,
   DbHealthStatus,
@@ -48,7 +50,9 @@ import type {
   PracticeRecordInput as BindingPracticeRecordInput,
   PracticeStats as BindingPracticeStats,
   PreparedAiChatContext,
+  Prompt as BindingPrompt,
   PtaProblemSetSummary,
+  PublicApiConfig,
   PublicApiProfile,
   QuestionKind,
   QuestionKnowledgeLink,
@@ -81,6 +85,7 @@ import type {
   WebCollectorRawQuestion,
   WebCollectorStatus,
   WrongBookCount,
+  WrongBookItem as BindingWrongBookItem,
   WrongBookPracticeResult as BindingWrongBookPracticeResult,
 } from '@questpilot/bindings';
 import type {
@@ -89,7 +94,6 @@ import type {
   QuestionBankSchema,
   QuestionOptionSchema,
   QuestionSchema,
-  ApiConfigSchema,
   AiParseResultSchema,
 } from './schemas';
 
@@ -110,12 +114,14 @@ export type {
   AiToolStudyDiagnosis,
   AiToolWeakKnowledgePoint,
   AiToolWrongItem,
+  ApiConfig,
   AppError,
   AutoKnowledgeAssignment,
   AutoKnowledgeResult,
   BankKnowledgeOverview,
   ChangeEvent,
   CreatePromptInput,
+  CreateQuestionBankInput,
   DailyActivityPoint,
   DbChangedBatch,
   DbHealthStatus,
@@ -132,6 +138,7 @@ export type {
   McpServerStatus,
   PreparedAiChatContext,
   PtaProblemSetSummary,
+  PublicApiConfig,
   PublicApiProfile,
   QuestionKind,
   QuestionKnowledgeLink,
@@ -165,19 +172,13 @@ export type {
   WrongBookCount,
 };
 
-export interface DueReviewItem {
+export type DueReviewItem = Omit<BindingDueReviewItem, 'question'> & {
   question: Question;
-  reviewState: ReviewState;
-  retrievability: number | null;
-}
+};
 
-export interface SimilarQuestion {
+export type SimilarQuestion = Omit<BindingSimilarQuestion, 'question'> & {
   question: Question;
-  similarity: number | null;
-}
-
-export type _BindingDueReviewCompat = BindingDueReviewItem;
-export type _BindingSimilarCompat = BindingSimilarQuestion;
+};
 
 export type LocaleCode = 'zh-CN' | 'en';
 export type QuestionType = z.infer<typeof QuestionTypeSchema>;
@@ -185,7 +186,6 @@ export type ThemeType = z.infer<typeof ThemeTypeSchema>;
 export type QuestionBank = z.infer<typeof QuestionBankSchema>;
 export type QuestionOption = z.infer<typeof QuestionOptionSchema>;
 export type Question = z.infer<typeof QuestionSchema>;
-export type ApiConfig = z.infer<typeof ApiConfigSchema>;
 export type AiParseResult = z.infer<typeof AiParseResultSchema>;
 
 export type OperationLog = BindingOperationLog;
@@ -201,11 +201,6 @@ export type LegacyDatabaseStatus = BindingLegacyDatabaseStatus;
 export type LegacyDatabaseReplaceResult = Omit<BindingLegacyDatabaseReplaceResult, 'sourcePath'> & {
   sourcePath?: string;
 };
-
-export interface CreateQuestionBankInput {
-  name: string;
-  description?: string | null;
-}
 
 export interface CreateQuestionInput {
   bankId?: number;
@@ -302,14 +297,9 @@ export interface AiChatResult {
   contextSummary?: AiStudyContextSummary;
 }
 
-export interface Prompt {
-  id: number;
-  name: string;
-  content: string;
+export type Prompt = Omit<BindingPrompt, 'isDefault'> & {
   isDefault?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+};
 
 export interface ChatHistory {
   id: number;
@@ -320,12 +310,6 @@ export interface ChatHistory {
   updatedAt: string;
 }
 
-export interface WrongBookItem {
-  questionId: number;
-  bankId: number;
-  wrongCount: number;
-  correctCount: number;
-  addedAt: string;
-  lastWrongAt: string;
+export type WrongBookItem = Omit<BindingWrongBookItem, 'question'> & {
   question: Question;
-}
+};

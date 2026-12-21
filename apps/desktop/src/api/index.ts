@@ -86,6 +86,7 @@ import type {
   PreparedAiChatContext,
   Prompt,
   PtaProblemSetSummary,
+  PublicApiConfig,
   PublicApiProfile,
   QueryOptions,
   Question,
@@ -182,6 +183,7 @@ export type {
   PreparedAiChatContext,
   Prompt,
   PtaProblemSetSummary,
+  PublicApiConfig,
   PublicApiProfile,
   QueryOptions,
   Question,
@@ -489,14 +491,12 @@ export const clearDraft = async (): Promise<SuccessResult> => {
 
 // ==================== 设置扩展 API ====================
 
-export const getApiConfig = async (): Promise<ApiConfig> => {
+export const getApiConfig = async (): Promise<PublicApiConfig> => {
   const raw = await commands.settingsGetApiConfig();
   return safeValidate(ApiConfigSchema, raw, 'getApiConfig');
 };
 
-export const setApiConfig = async (
-  config: Pick<ApiConfig, 'apiKey' | 'apiUrl' | 'modelId' | 'provider'>,
-): Promise<SuccessResult> => {
+export const setApiConfig = async (config: ApiConfig): Promise<SuccessResult> => {
   return commands.settingsSetApiConfig(config);
 };
 
@@ -508,7 +508,7 @@ export const saveApiProfile = async (input: SaveApiProfileInput): Promise<Public
   return commands.settingsSaveApiProfile(input);
 };
 
-export const activateApiProfile = async (profileId: string): Promise<ApiConfig> => {
+export const activateApiProfile = async (profileId: string): Promise<PublicApiConfig> => {
   const raw = await commands.settingsActivateApiProfile(profileId);
   return safeValidate(ApiConfigSchema, raw, 'activateApiProfile');
 };
