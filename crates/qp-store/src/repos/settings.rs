@@ -32,12 +32,7 @@ impl SettingsPort for SettingsRepo {
     }
 
     async fn delete_setting(&self, key: &str) -> Result<(), DomainError> {
-        sqlx::query("DELETE FROM settings WHERE key = ?1")
-            .bind(key)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| DomainError::Database(format!("删除设置 {key} 失败: {e}")))?;
-        Ok(())
+        self.apply_settings_batch(&[], &[key]).await
     }
 
     async fn apply_settings_batch(

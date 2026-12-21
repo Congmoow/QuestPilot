@@ -41,13 +41,12 @@ use crate::commands::ai_proxy::{
     AiProxyStreamEvent, AiProxyStreamRequest, get_runtime_target_with_state,
     prepare_chat_context_with_state, stream_ai_proxy_with_state,
 };
-use crate::commands::question::{PaginatedQuestions, total_pages};
 use crate::commands::settings::TestApiConfigInput;
 use crate::commands::typeset::TypesetExportOptions;
-use crate::commands::wrong_book::PaginatedWrongBookItems;
 use crate::commands::{
-    FileSaveResult, SnapshotResult, SuccessResult, ai_cmd, ai_tools, ingest, media, semantic_model,
-    settings, typeset,
+    FileSaveResult, SuccessResult, ai_cmd, ai_tools, draft, ingest, mcp, media, practice,
+    prompt_chat, question, question_bank, review, semantic_model, settings, stats, typeset,
+    wrong_book,
 };
 use crate::state::AppState;
 
@@ -362,21 +361,21 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         // ==================== 题库管理 ====================
         "question_bank_create" => {
             let data: CreateQuestionBankInput = arg_required(args, "data")?;
-            to_json(state.services().await.create_bank(data).await?)
+            to_json(question_bank::create_with_state(state, data).await?)
         }
-        "question_bank_get_all" => to_json(state.services().await.list_banks().await?),
+        "question_bank_get_all" => to_json(question_bank::get_all_with_state(state).await?),
         "question_bank_get_by_id" => {
             let id: i64 = arg_required(args, "id")?;
-            to_json(state.services().await.get_bank(id).await?)
+            to_json(question_bank::get_by_id_with_state(state, id).await?)
         }
         "question_bank_update" => {
             let id: i64 = arg_required(args, "id")?;
             let data: CreateQuestionBankInput = arg_required(args, "data")?;
-            to_json(state.services().await.update_bank(id, data).await?)
+            to_json(question_bank::update_with_state(state, id, data).await?)
         }
         "question_bank_delete" => {
             let id: i64 = arg_required(args, "id")?;
-            state.services().await.delete_bank(id).await?;
+            question_bank::delete_with_state(state, id).await?;
             Ok(Value::Null)
         }
 
@@ -384,193 +383,118 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         "question_create" => {
             let data: CreateQuestionInput = arg_required(args, "data")?;
             let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .create_question(bank_id, data)
-                    .await?,
-            )
+            to_json(question::create_with_state(state, data, bank_id).await?)
         }
         "question_create_batch" | "csv_import" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let questions: Vec<CreateQuestionInput> = arg_required(args, "questions")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .import_questions(bank_id, questions)
-                    .await?,
-            )
+            to_json(question::create_batch_with_state(state, bank_id, questions).await?)
         }
         "question_get_by_bank_id" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
-            let page = arg_optional::<u32>(args, "page")?.unwrap_or(1).max(1);
-            let page_size = arg_optional::<u32>(args, "pageSize")?
-                .unwrap_or(20)
-                .clamp(1, 1000);
+            let page = arg_optional::<u32>(args, "page")?;
+            let page_size = arg_optional::<u32>(args, "pageSize")?;
             let question_type = arg_optional::<String>(args, "questionType")?;
-            let offset = (page - 1) * page_size;
-            let (data, total) = state
-                .services()
-                .await
-                .get_questions_paginated(bank_id, offset, page_size, question_type)
-                .await?;
-            to_json(PaginatedQuestions {
-                data,
-                total,
-                page,
-                page_size,
-                total_pages: total_pages(total, page_size),
-            })
+            to_json(
+                question::get_by_bank_id_with_state(state, bank_id, page, page_size, question_type)
+                    .await?,
+            )
         }
         "question_get_random" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let limit = arg_optional::<u32>(args, "limit")?;
             let question_type = arg_optional::<String>(args, "questionType")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_random_questions(bank_id, limit, question_type)
-                    .await?,
-            )
+            to_json(question::get_random_with_state(state, bank_id, limit, question_type).await?)
         }
         "question_get_by_id" => {
             let id: i64 = arg_required(args, "id")?;
-            to_json(state.services().await.get_question_by_id(id).await?)
+            to_json(question::get_by_id_with_state(state, id).await?)
         }
         "question_update" => {
             let id: i64 = arg_required(args, "id")?;
             let data: CreateQuestionInput = arg_required(args, "data")?;
-            to_json(state.services().await.update_question(id, data).await?)
+            to_json(question::update_with_state(state, id, data).await?)
         }
         "question_delete" => {
             let ids: Vec<i64> = arg_required(args, "ids")?;
-            state.services().await.delete_questions(&ids).await?;
+            question::delete_with_state(state, ids).await?;
             Ok(Value::Null)
         }
         "question_restore" => {
             let ids: Vec<i64> = arg_required(args, "ids")?;
-            to_json(state.services().await.restore_questions(&ids).await?)
+            to_json(question::restore_with_state(state, ids).await?)
         }
         "question_list_trash" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(state.services().await.list_trash_questions(bank_id).await?)
+            to_json(question::list_trash_with_state(state, bank_id).await?)
         }
         "question_list_revisions" => {
             let question_id: i64 = arg_required(args, "questionId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .list_question_revisions(question_id)
-                    .await?,
-            )
+            to_json(question::list_revisions_with_state(state, question_id).await?)
         }
         "question_search" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let keyword: String = arg_required(args, "keyword")?;
-            let page = arg_optional::<u32>(args, "page")?.unwrap_or(1).max(1);
-            let page_size = arg_optional::<u32>(args, "pageSize")?
-                .unwrap_or(20)
-                .clamp(1, 1000);
+            let page = arg_optional::<u32>(args, "page")?;
+            let page_size = arg_optional::<u32>(args, "pageSize")?;
             let question_type = arg_optional::<String>(args, "questionType")?;
-            let offset = (page - 1) * page_size;
-            let (data, total) = state
-                .services()
-                .await
-                .search_questions_paginated(bank_id, keyword, offset, page_size, question_type)
-                .await?;
-            to_json(PaginatedQuestions {
-                data,
-                total,
-                page,
-                page_size,
-                total_pages: total_pages(total, page_size),
-            })
+            to_json(
+                question::search_with_state(
+                    state,
+                    bank_id,
+                    keyword,
+                    page,
+                    page_size,
+                    question_type,
+                )
+                .await?,
+            )
         }
         "question_find_duplicates" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(state.services().await.find_duplicates(bank_id).await?)
+            to_json(question::find_duplicates_with_state(state, bank_id).await?)
         }
         "question_find_semantic_duplicates" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let threshold = arg_optional::<f64>(args, "threshold")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .find_semantic_duplicates(bank_id, threshold)
-                    .await?,
-            )
+            to_json(review::find_semantic_duplicates_with_state(state, bank_id, threshold).await?)
         }
         "question_find_similar" => {
             let question_id: i64 = arg_required(args, "questionId")?;
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .find_similar_questions(question_id, limit)
-                    .await?,
-            )
+            to_json(review::find_similar_with_state(state, question_id, limit).await?)
         }
         "question_search_semantic" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
             let query: String = arg_required(args, "query")?;
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .search_questions_semantic(bank_id, query, limit)
-                    .await?,
-            )
+            to_json(review::search_semantic_with_state(state, bank_id, query, limit).await?)
         }
 
         // ==================== 统计与数据库维护 ====================
-        "stats_get_dashboard" => to_json(state.services().await.get_dashboard().await?),
+        "stats_get_dashboard" => to_json(stats::get_dashboard_with_state(state).await?),
         "stats_get_operation_logs" => {
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(state.services().await.get_operation_logs(limit).await?)
+            to_json(stats::get_operation_logs_with_state(state, limit).await?)
         }
         "stats_get_type_distribution" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_type_distribution(bank_id)
-                    .await?,
-            )
+            to_json(stats::get_type_distribution_with_state(state, bank_id).await?)
         }
         "stats_get_activity_heatmap" => {
             let days = arg_optional::<u32>(args, "days")?;
-            to_json(state.services().await.get_activity_heatmap(days).await?)
+            to_json(review::get_activity_heatmap_with_state(state, days).await?)
         }
-        "db_health_status" => to_json(state.services().await.db_health().await?),
+        "db_health_status" => to_json(stats::db_health_status_with_state(state).await?),
         "db_list_changes_since" => {
             let since_seq: i64 = arg_required(args, "sinceSeq")?;
-            let limit = arg_optional::<u32>(args, "limit")?.unwrap_or(200);
-            to_json(
-                state
-                    .services()
-                    .await
-                    .list_changes_since(since_seq, limit)
-                    .await?,
-            )
+            let limit = arg_optional::<u32>(args, "limit")?;
+            to_json(stats::db_list_changes_since_with_state(state, since_seq, limit).await?)
         }
         "db_subscribe_changes" => Ok(Value::Null),
         "db_create_snapshot" => {
             let target_path: String = arg_required(args, "targetPath")?;
-            let safe_target = state.verify_snapshot_target(&target_path)?;
-            let safe_str = safe_target.to_string_lossy().into_owned();
-            state.services().await.create_snapshot(&safe_str).await?;
-            to_json(SnapshotResult {
-                success: true,
-                path: safe_str,
-            })
+            to_json(stats::db_create_snapshot_with_state(state, target_path).await?)
         }
 
         // ==================== 设置、配置、草稿与迁移 ====================
@@ -650,314 +574,174 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         }
         "draft_save" => {
             let data: Value = arg_required(args, "data")?;
-            state.services().await.save_draft(data).await?;
-            to_json(SuccessResult::ok())
+            to_json(draft::save_with_state(state, data).await?)
         }
-        "draft_load" => to_json(state.services().await.load_draft().await?),
-        "draft_clear" => {
-            state.services().await.clear_draft().await?;
-            to_json(SuccessResult::ok())
-        }
+        "draft_load" => to_json(draft::load_with_state(state).await?),
+        "draft_clear" => to_json(draft::clear_with_state(state).await?),
 
         // ==================== Prompt 与聊天历史 ====================
-        "prompt_get_all" => to_json(state.services().await.list_prompts().await?),
+        "prompt_get_all" => to_json(prompt_chat::prompt_get_all_with_state(state).await?),
         "prompt_get_by_id" => {
             let id: i64 = arg_required(args, "id")?;
-            to_json(state.services().await.get_prompt(id).await?)
+            to_json(prompt_chat::prompt_get_by_id_with_state(state, id).await?)
         }
         "prompt_create" => {
             let data: CreatePromptInput = arg_required(args, "data")?;
-            to_json(state.services().await.create_prompt(data).await?)
+            to_json(prompt_chat::prompt_create_with_state(state, data).await?)
         }
         "prompt_update" => {
             let id: i64 = arg_required(args, "id")?;
             let data: CreatePromptInput = arg_required(args, "data")?;
-            to_json(state.services().await.update_prompt(id, data).await?)
+            to_json(prompt_chat::prompt_update_with_state(state, id, data).await?)
         }
         "prompt_delete" => {
             let id: i64 = arg_required(args, "id")?;
-            state.services().await.delete_prompt(id).await?;
-            to_json(SuccessResult::ok())
+            to_json(prompt_chat::prompt_delete_with_state(state, id).await?)
         }
         "chat_history_save" => {
             let data: ChatHistoryInput = arg_required(args, "data")?;
-            to_json(state.services().await.save_chat_history(data).await?)
+            to_json(prompt_chat::chat_history_save_with_state(state, data).await?)
         }
         "chat_history_update" => {
             let id: i64 = arg_required(args, "id")?;
             let messages: Value = arg_required(args, "messages")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .update_chat_history(id, messages)
-                    .await?,
-            )
+            to_json(prompt_chat::chat_history_update_with_state(state, id, messages).await?)
         }
         "chat_history_get_all" => {
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(state.services().await.list_chat_history(limit).await?)
+            to_json(prompt_chat::chat_history_get_all_with_state(state, limit).await?)
         }
         "chat_history_get_by_id" => {
             let id: i64 = arg_required(args, "id")?;
-            to_json(state.services().await.get_chat_history(id).await?)
+            to_json(prompt_chat::chat_history_get_by_id_with_state(state, id).await?)
         }
         "chat_history_delete" => {
             let id: i64 = arg_required(args, "id")?;
-            state.services().await.delete_chat_history(id).await?;
-            to_json(SuccessResult::ok())
+            to_json(prompt_chat::chat_history_delete_with_state(state, id).await?)
         }
 
         // ==================== 练习、错题本、FSRS 与知识点 ====================
         "practice_save_record" => {
             let record: PracticeRecordInput = arg_required(args, "record")?;
-            state.services().await.save_practice_record(record).await?;
-            to_json(SuccessResult::ok())
+            to_json(practice::save_record_with_state(state, record).await?)
         }
         "practice_finish_session" => {
             let input: PracticeFinishInput = arg_required(args, "input")?;
-            state
-                .services()
-                .await
-                .finish_practice_session(input)
-                .await?;
-            to_json(SuccessResult::ok())
+            to_json(practice::finish_session_with_state(state, input).await?)
         }
         "practice_get_records" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_practice_records(bank_id, limit)
-                    .await?,
-            )
+            to_json(practice::get_records_with_state(state, bank_id, limit).await?)
         }
-        "practice_get_all_stats" => to_json(state.services().await.get_all_practice_stats().await?),
+        "practice_get_all_stats" => to_json(practice::get_all_stats_with_state(state).await?),
         "wrong_book_get_counts_by_bank" => {
-            to_json(state.services().await.get_wrong_book_counts().await?)
+            to_json(wrong_book::get_counts_by_bank_with_state(state).await?)
         }
         "wrong_book_get_items" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let page = arg_optional::<u32>(args, "page")?.unwrap_or(1).max(1);
-            let page_size = arg_optional::<u32>(args, "pageSize")?
-                .unwrap_or(20)
-                .clamp(1, 1000);
-            let offset = (page - 1) * page_size;
-            let (data, total) = state
-                .services()
-                .await
-                .get_wrong_book_items(bank_id, offset, page_size)
-                .await?;
-            to_json(PaginatedWrongBookItems {
-                data,
-                total,
-                page,
-                page_size,
-                total_pages: total_pages(total, page_size),
-            })
+            let page = arg_optional::<u32>(args, "page")?;
+            let page_size = arg_optional::<u32>(args, "pageSize")?;
+            to_json(wrong_book::get_items_with_state(state, bank_id, page, page_size).await?)
         }
         "wrong_book_get_random_questions" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_wrong_book_random(bank_id, limit)
-                    .await?,
-            )
+            to_json(wrong_book::get_random_questions_with_state(state, bank_id, limit).await?)
         }
         "wrong_book_update_from_practice" => {
             let results: Vec<WrongBookPracticeResult> = arg_required(args, "results")?;
             let threshold = arg_optional::<i64>(args, "threshold")?;
-            state
-                .services()
-                .await
-                .update_wrong_book_from_practice(&results, threshold)
-                .await?;
-            to_json(SuccessResult::ok())
+            to_json(wrong_book::update_from_practice_with_state(state, results, threshold).await?)
         }
         "wrong_book_remove_item" => {
             let question_id: i64 = arg_required(args, "questionId")?;
-            state
-                .services()
-                .await
-                .remove_wrong_book_item(question_id)
-                .await?;
-            to_json(SuccessResult::ok())
+            to_json(wrong_book::remove_item_with_state(state, question_id).await?)
         }
         "wrong_book_clear" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
-            state.services().await.clear_wrong_book(bank_id).await?;
-            to_json(SuccessResult::ok())
+            to_json(wrong_book::clear_with_state(state, bank_id).await?)
         }
         "review_get_due_queue" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
             let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_due_review_queue(bank_id, limit)
-                    .await?,
-            )
+            to_json(review::get_due_queue_with_state(state, bank_id, limit).await?)
         }
         "review_submit_rating" => {
             let question_id: i64 = arg_required(args, "questionId")?;
             let rating: FsrsRating = arg_required(args, "rating")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .submit_review_rating(question_id, rating)
-                    .await?,
-            )
+            to_json(review::submit_rating_with_state(state, question_id, rating).await?)
         }
         "review_get_forecast" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
             let days = arg_optional::<u32>(args, "days")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_review_forecast(bank_id, days)
-                    .await?,
-            )
+            to_json(review::get_forecast_with_state(state, bank_id, days).await?)
         }
         "review_optimize_parameters" => {
-            to_json(state.services().await.optimize_fsrs_parameters().await?)
+            to_json(review::optimize_parameters_with_state(state).await?)
         }
         "knowledge_point_list" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .list_knowledge_points(bank_id)
-                    .await?,
-            )
+            to_json(review::kp_list_with_state(state, bank_id).await?)
         }
         "knowledge_point_create" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let name: String = arg_required(args, "name")?;
             let parent_id = arg_optional::<i64>(args, "parentId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .create_knowledge_point(bank_id, name, parent_id)
-                    .await?,
-            )
+            to_json(review::kp_create_with_state(state, bank_id, name, parent_id).await?)
         }
         "knowledge_point_delete" => {
             let id: i64 = arg_required(args, "id")?;
-            state.services().await.delete_knowledge_point(id).await?;
-            to_json(SuccessResult::ok())
+            to_json(review::kp_delete_with_state(state, id).await?)
         }
         "knowledge_point_link_question" => {
             let question_id: i64 = arg_required(args, "questionId")?;
             let kp_ids: Vec<i64> = arg_required(args, "kpIds")?;
-            state
-                .services()
-                .await
-                .link_question_knowledge_points(question_id, kp_ids)
-                .await?;
-            to_json(SuccessResult::ok())
+            to_json(review::kp_link_question_with_state(state, question_id, kp_ids).await?)
         }
         "knowledge_point_get_mastery" => {
             let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_knowledge_mastery(bank_id)
-                    .await?,
-            )
+            to_json(review::kp_get_mastery_with_state(state, bank_id).await?)
         }
         "knowledge_point_rename" => {
             let id: i64 = arg_required(args, "id")?;
             let name: String = arg_required(args, "name")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .rename_knowledge_point(id, name)
-                    .await?,
-            )
+            to_json(review::kp_rename_with_state(state, id, name).await?)
         }
         "knowledge_point_merge" => {
             let source_id: i64 = arg_required(args, "sourceId")?;
             let target_id: i64 = arg_required(args, "targetId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .merge_knowledge_points(source_id, target_id)
-                    .await?,
-            )
+            to_json(review::kp_merge_with_state(state, source_id, target_id).await?)
         }
         "knowledge_point_list_question_links" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .list_bank_question_knowledge_links(bank_id)
-                    .await?,
-            )
+            to_json(review::kp_list_question_links_with_state(state, bank_id).await?)
         }
         "knowledge_point_get_bank_overview" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .get_bank_knowledge_overview(bank_id)
-                    .await?,
-            )
+            to_json(review::kp_get_bank_overview_with_state(state, bank_id).await?)
         }
         "knowledge_point_auto_classify_local" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
-            let force_rebuild = arg_optional::<bool>(args, "forceRebuild")?.unwrap_or(false);
-            to_json(
-                state
-                    .services()
-                    .await
-                    .auto_classify_bank_local(bank_id, force_rebuild)
-                    .await?,
-            )
+            let force_rebuild = arg_optional::<bool>(args, "forceRebuild")?;
+            to_json(review::kp_auto_classify_local_with_state(state, bank_id, force_rebuild).await?)
         }
         "knowledge_point_apply_ai_taxonomy" => {
             let bank_id: i64 = arg_required(args, "bankId")?;
             let assignments: Vec<qp_domain::AutoKnowledgeAssignment> =
                 arg_required(args, "assignments")?;
-            let replace_auto = arg_optional::<bool>(args, "replaceAuto")?.unwrap_or(true);
+            let replace_auto = arg_optional::<bool>(args, "replaceAuto")?;
             to_json(
-                state
-                    .services()
-                    .await
-                    .apply_ai_knowledge_taxonomy(bank_id, assignments, replace_auto)
+                review::kp_apply_ai_taxonomy_with_state(state, bank_id, assignments, replace_auto)
                     .await?,
             )
         }
-        "settings_get_auto_knowledge_ai_enabled" => to_json(
-            state
-                .services()
-                .await
-                .get_auto_knowledge_ai_enabled()
-                .await?,
-        ),
+        "settings_get_auto_knowledge_ai_enabled" => {
+            to_json(review::get_auto_knowledge_ai_enabled_with_state(state).await?)
+        }
         "settings_set_auto_knowledge_ai_enabled" => {
             let enabled: bool = arg_required(args, "enabled")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .set_auto_knowledge_ai_enabled(enabled)
-                    .await?,
-            )
+            to_json(review::set_auto_knowledge_ai_enabled_with_state(state, enabled).await?)
         }
 
         // ==================== AI、文档摄取、排版、语义模型与 MCP ====================
@@ -1068,13 +852,13 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
             to_json(semantic_model::set_backend_with_state(state, backend).await?)
         }
         "semantic_model_delete" => to_json(semantic_model::delete_model_with_state(state).await?),
-        "mcp_get_status" => to_json(state.mcp_status().await),
+        "mcp_get_status" => to_json(mcp::get_status_with_state(state).await),
         "mcp_start" => {
             let port = arg_optional::<u16>(args, "port")?;
-            to_json(state.mcp_start(port).await?)
+            to_json(mcp::start_with_state(state, port).await?)
         }
-        "mcp_stop" => to_json(state.mcp_stop().await),
-        "mcp_rotate_token" => to_json(state.mcp_rotate_token().await),
+        "mcp_stop" => to_json(mcp::stop_with_state(state).await),
+        "mcp_rotate_token" => to_json(mcp::rotate_token_with_state(state).await),
 
         // ==================== 本地题目图片媒体库 ====================
         "media_save_image_base64" => {

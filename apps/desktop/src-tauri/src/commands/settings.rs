@@ -213,7 +213,8 @@ pub async fn test_api_connection_with_state(
         None => services.get_api_config_internal().await?,
     };
     let effective = resolve_test_api_config(saved, config)?;
-    crate::ai::test_connection(&ai_config_from_domain(effective))
+    let provider = effective.provider.clone();
+    crate::ai::test_connection_with_provider(&ai_config_from_domain(effective), provider.as_str())
         .await
         .map_err(AppError::ai)
 }

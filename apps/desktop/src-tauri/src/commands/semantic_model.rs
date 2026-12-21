@@ -132,17 +132,13 @@ fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<bool, String> {
 }
 
 pub async fn build_status_with_state(state: &AppState) -> SemanticModelStatus {
-    let store = state.current_store().await;
-    let embedder = store.current_embedder();
-    let model_id = embedder.model_id().to_string();
-    let dimension = embedder.dimension() as u32;
+    let (model_id, dim) = state.semantic_embedder_info().await;
+    let dimension = dim as u32;
     let loaded = model_id == BGE_SMALL_ZH_MODEL_ID;
     let model_dir = state.semantic_model_dir();
     let (downloaded, disk_size_bytes) = inspect_model_dir(&model_dir);
 
-    let persisted = store
-        .ports()
-        .settings
+    let persisted = state
         .get_setting(SETTING_SEMANTIC_BACKEND)
         .await
         .ok()
@@ -380,11 +376,8 @@ pub async fn semantic_model_download(
 
     let embedder = load_local_bert_embedder(model_dir.clone()).await?;
 
-    let store = state.current_store().await;
-    store.set_embedder(embedder);
-    let _ = store
-        .ports()
-        .settings
+    state.set_semantic_embedder(embedder).await;
+    let _ = state
         .set_setting(SETTING_SEMANTIC_BACKEND, BGE_SMALL_ZH_BACKEND_KEY)
         .await;
 
@@ -405,13 +398,12 @@ pub async fn set_backend_with_state(
     state: &AppState,
     backend: String,
 ) -> Result<SemanticModelStatus, AppError> {
-    let store = state.current_store().await;
     match backend.trim() {
         NGRAM_BACKEND_KEY => {
-            store.set_embedder(Arc::new(LocalNgramEmbedder::default()));
-            store
-                .ports()
-                .settings
+            state
+                .set_semantic_embedder(Arc::new(LocalNgramEmbedder::default()))
+                .await;
+            state
                 .set_setting(SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
                 .await?;
             Ok(build_status_with_state(state).await)
@@ -426,10 +418,8 @@ pub async fn set_backend_with_state(
             }
             let embedder = load_local_bert_embedder(model_dir).await?;
 
-            store.set_embedder(embedder);
-            store
-                .ports()
-                .settings
+            state.set_semantic_embedder(embedder).await;
+            state
                 .set_setting(SETTING_SEMANTIC_BACKEND, BGE_SMALL_ZH_BACKEND_KEY)
                 .await?;
             Ok(build_status_with_state(state).await)
@@ -450,12 +440,11 @@ pub async fn semantic_model_set_backend(
 
 pub async fn delete_model_with_state(state: &AppState) -> Result<SemanticModelStatus, AppError> {
     let _ = state.abort_semantic_download();
-    let store = state.current_store().await;
     // 先切换回轻量 n-gram 释放内存中的 mmap 句柄，避免 Windows 文件锁阻止删除 model.safetensors
-    store.set_embedder(Arc::new(LocalNgramEmbedder::default()));
-    store
-        .ports()
-        .settings
+    state
+        .set_semantic_embedder(Arc::new(LocalNgramEmbedder::default()))
+        .await;
+    state
         .set_setting(SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
         .await?;
 

@@ -1,9 +1,9 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use qp_app::{AppServices, SecretStore};
 use qp_domain::{AppError, DbChangedBatch};
+use qp_embed::EmbeddingProvider;
 use qp_mcp::{LocalMcpManager, McpServerStatus, ServicesProvider};
 use qp_store::{
     KeyringSecretStore, LegacyDatabaseReplaceResult, SqliteStore,
@@ -11,7 +11,9 @@ use qp_store::{
 };
 use tokio::sync::{RwLock, broadcast, oneshot};
 
-use crate::commands::updater::VerifiedUpdateRelease;
+use crate::host_services::{
+    ProxyAbortRegistry, SemanticDownloadController, UpdateSession, VerifiedUpdateRelease,
+};
 use crate::security::AuthorizedPathRegistry;
 
 const CHANGE_BROADCAST_CAPACITY: usize = 256;
@@ -24,9 +26,9 @@ pub struct AppState {
     change_tx: broadcast::Sender<DbChangedBatch>,
     paths: AuthorizedPathRegistry,
     mcp: LocalMcpManager,
-    ai_proxy_aborts: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
-    semantic_download_abort: Arc<Mutex<Option<oneshot::Sender<()>>>>,
-    last_checked_update: Arc<Mutex<Option<VerifiedUpdateRelease>>>,
+    ai_proxy_aborts: ProxyAbortRegistry,
+    semantic_download: SemanticDownloadController,
+    update_session: UpdateSession,
 }
 
 impl AppState {
@@ -58,9 +60,9 @@ impl AppState {
             change_tx,
             paths: AuthorizedPathRegistry::new(snapshot_dir),
             mcp: LocalMcpManager::new(),
-            ai_proxy_aborts: Arc::new(Mutex::new(HashMap::new())),
-            semantic_download_abort: Arc::new(Mutex::new(None)),
-            last_checked_update: Arc::new(Mutex::new(None)),
+            ai_proxy_aborts: ProxyAbortRegistry::new(),
+            semantic_download: SemanticDownloadController::new(),
+            update_session: UpdateSession::new(),
         };
 
         // 启动时显式执行历史明文密钥与单套配置迁移，保证后续纯读路径无副作用
@@ -74,9 +76,7 @@ impl AppState {
         }
 
         // 若用户曾按需下载并启用了本地 BGE 语义模型，则在后台懒加载以免拖慢窗口冷启动
-        let desired_backend = store_arc
-            .ports()
-            .settings
+        let desired_backend = state
             .get_setting("semantic_embed_backend")
             .await
             .ok()
@@ -133,29 +133,49 @@ impl AppState {
         AppServices::from_ports(store.ports(), self.secrets.clone())
     }
 
-    pub fn store_slot(&self) -> Arc<RwLock<Arc<SqliteStore>>> {
-        self.store.clone()
+    /// 返回可在异步后台任务（如 MCP 服务器、实时变更流补齐）中动态获取最新 `AppServices` 的提供者闭包。
+    pub fn services_provider(&self) -> ServicesProvider {
+        let store_ref = self.store.clone();
+        let secrets_ref = self.secrets.clone();
+        Arc::new(move || {
+            let store_lock = store_ref.clone();
+            let secrets = secrets_ref.clone();
+            Box::pin(async move {
+                let store = store_lock.read().await.clone();
+                AppServices::from_ports(store.ports(), secrets)
+            })
+        })
     }
 
-    pub fn secrets_handle(&self) -> Arc<dyn SecretStore> {
-        self.secrets.clone()
+    /// 读取当前激活的语义向量引擎 `(model_id, dimension)`（不向命令层暴露 `SqliteStore`）。
+    pub async fn semantic_embedder_info(&self) -> (String, usize) {
+        let embedder = self.store.read().await.current_embedder();
+        (embedder.model_id().to_string(), embedder.dimension())
+    }
+
+    /// 热切换当前语义向量引擎实现（不向命令层暴露 `SqliteStore`）。
+    pub async fn set_semantic_embedder(&self, embedder: Arc<dyn EmbeddingProvider>) {
+        self.store.read().await.set_embedder(embedder);
+    }
+
+    /// 读取指定 `settings` 键的值（经端口访问）。
+    pub async fn get_setting(&self, key: &str) -> Result<Option<String>, AppError> {
+        let store = self.store.read().await.clone();
+        Ok(store.ports().settings.get_setting(key).await?)
+    }
+
+    /// 写入指定 `settings` 键的值（经端口事务提交并触发变更广播）。
+    pub async fn set_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
+        let store = self.store.read().await.clone();
+        Ok(store.ports().settings.set_setting(key, value).await?)
     }
 
     pub fn set_last_checked_update(&self, verified: Option<VerifiedUpdateRelease>) {
-        if let Ok(mut slot) = self.last_checked_update.lock() {
-            *slot = verified;
-        }
+        self.update_session.set(verified);
     }
 
     pub fn last_checked_update(&self) -> Option<VerifiedUpdateRelease> {
-        self.last_checked_update
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone())
-    }
-
-    pub async fn current_store(&self) -> Arc<SqliteStore> {
-        self.store.read().await.clone()
+        self.update_session.get()
     }
 
     pub fn db_path(&self) -> &Path {
@@ -180,33 +200,15 @@ impl AppState {
     }
 
     pub fn register_semantic_download_abort(&self) -> oneshot::Receiver<()> {
-        let (tx, rx) = oneshot::channel();
-        if let Ok(mut slot) = self.semantic_download_abort.lock()
-            && let Some(prev) = slot.replace(tx)
-        {
-            let _ = prev.send(());
-        }
-        rx
+        self.semantic_download.register()
     }
 
     pub fn clear_semantic_download_abort(&self) {
-        if let Ok(mut slot) = self.semantic_download_abort.lock() {
-            slot.take();
-        }
+        self.semantic_download.clear();
     }
 
     pub fn abort_semantic_download(&self) -> bool {
-        let sender = self
-            .semantic_download_abort
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        if let Some(tx) = sender {
-            let _ = tx.send(());
-            true
-        } else {
-            false
-        }
+        self.semantic_download.abort()
     }
 
     pub async fn mcp_status(&self) -> McpServerStatus {
@@ -214,16 +216,7 @@ impl AppState {
     }
 
     pub async fn mcp_start(&self, port: Option<u16>) -> Result<McpServerStatus, AppError> {
-        let store_ref = self.store.clone();
-        let secrets_ref = self.secrets.clone();
-        let provider: ServicesProvider = Arc::new(move || {
-            let store_lock = store_ref.clone();
-            let secrets = secrets_ref.clone();
-            Box::pin(async move {
-                let store = store_lock.read().await.clone();
-                AppServices::from_ports(store.ports(), secrets)
-            })
-        });
+        let provider = self.services_provider();
         self.mcp
             .start(port, provider)
             .await
@@ -264,35 +257,17 @@ impl AppState {
 
     /// 注册一个正在进行的 AI 流式代理请求，返回用于监听取消信号的 `oneshot::Receiver`。
     pub fn register_ai_proxy_abort(&self, request_id: String) -> oneshot::Receiver<()> {
-        let (tx, rx) = oneshot::channel();
-        if let Ok(mut map) = self.ai_proxy_aborts.lock()
-            && let Some(prev) = map.insert(request_id, tx)
-        {
-            let _ = prev.send(());
-        }
-        rx
+        self.ai_proxy_aborts.register(request_id)
     }
 
     /// 注销已结束的 AI 流式代理请求，释放取消句柄。
     pub fn unregister_ai_proxy_abort(&self, request_id: &str) {
-        if let Ok(mut map) = self.ai_proxy_aborts.lock() {
-            map.remove(request_id);
-        }
+        self.ai_proxy_aborts.unregister(request_id);
     }
 
     /// 主动取消指定的 AI 流式代理请求，返回是否存在并已触发取消。
     pub fn abort_ai_proxy_request(&self, request_id: &str) -> bool {
-        let sender = self
-            .ai_proxy_aborts
-            .lock()
-            .ok()
-            .and_then(|mut map| map.remove(request_id));
-        if let Some(tx) = sender {
-            let _ = tx.send(());
-            true
-        } else {
-            false
-        }
+        self.ai_proxy_aborts.abort(request_id)
     }
 
     /// 原子替换旧库：先在关闭连接池前完成候选库预校验，再持写锁切换并保留原向量模型；
@@ -303,7 +278,6 @@ impl AppState {
         candidates: &[PathBuf],
         confirmation: &str,
     ) -> Result<LegacyDatabaseReplaceResult, AppError> {
-        // 1. 关闭当前连接池前先做只读候选校验，避免无效请求中断正常连接池
         validate_legacy_replace_candidate(legacy_path, candidates, confirmation).await?;
 
         let mut guard = self.store.write().await;
@@ -338,30 +312,27 @@ impl AppState {
                     )))
                 }
             },
-            Err(err) => {
-                // 替换未成功时尝试重新打开原库保持应用可用，若重开失败则显式报错提示重启
-                match SqliteStore::open(&self.db_path).await {
-                    Ok(reopened) => {
-                        *guard = Arc::new(
-                            reopened
-                                .with_change_sender(self.change_tx.clone())
-                                .with_embedder(previous_embedder),
-                        );
-                        Err(err.into())
-                    }
-                    Err(reopen_err) => {
-                        tracing::error!(
-                            replace_error = %err,
-                            reopen_error = %reopen_err,
-                            path = %self.db_path.display(),
-                            "数据库替换失败且原库重开失败，需要重启应用"
-                        );
-                        Err(AppError::config(format!(
-                            "数据库替换失败（{err}），且恢复原连接失败，请重启应用：{reopen_err}"
-                        )))
-                    }
+            Err(err) => match SqliteStore::open(&self.db_path).await {
+                Ok(reopened) => {
+                    *guard = Arc::new(
+                        reopened
+                            .with_change_sender(self.change_tx.clone())
+                            .with_embedder(previous_embedder),
+                    );
+                    Err(err.into())
                 }
-            }
+                Err(reopen_err) => {
+                    tracing::error!(
+                        replace_error = %err,
+                        reopen_error = %reopen_err,
+                        path = %self.db_path.display(),
+                        "数据库替换失败且原库重开失败，需要重启应用"
+                    );
+                    Err(AppError::config(format!(
+                        "数据库替换失败（{err}），且恢复原连接失败，请重启应用：{reopen_err}"
+                    )))
+                }
+            },
         }
     }
 }

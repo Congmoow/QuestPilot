@@ -80,7 +80,9 @@ pub async fn get_runtime_target_with_state(state: &AppState) -> Result<AiRuntime
     if config.api_key.trim().is_empty() {
         return Err(AppError::ai("请先在系统设置中配置 API Key"));
     }
-    let provider = ai::detect_provider(config.api_url.as_str()).to_string();
+    let provider = ai::resolve_provider(config.provider.as_str(), config.api_url.as_str())
+        .as_str()
+        .to_string();
     Ok(AiRuntimeTarget {
         provider,
         api_url: config.api_url,
@@ -110,46 +112,25 @@ pub async fn prepare_chat_context_with_state(
         return Err(AppError::ai("请先在系统设置中配置 API Key"));
     }
 
-    let custom_prompt = match prompt_id {
-        Some(pid) => services
-            .get_prompt(pid)
-            .await
-            .ok()
-            .flatten()
-            .map(|p| p.content),
-        None => None,
-    };
-
-    let effective_options = context_options.unwrap_or_default();
-    let latest_user_query = messages.iter().rev().find(|m| m.role == "user").map(|m| {
-        let trimmed = m.content.trim();
-        if !trimmed.is_empty() {
-            trimmed.to_string()
-        } else if let Some(first_file) = m.files.as_ref().and_then(|files| files.first()) {
-            format!(
-                "{} {}",
-                first_file.name,
-                first_file.content.chars().take(120).collect::<String>()
-            )
-        } else {
-            String::new()
-        }
-    });
-
-    let built_context = services
-        .build_ai_study_context(latest_user_query.as_deref(), &effective_options)
-        .await?;
-    let study_prompt = (!built_context.prompt_block.trim().is_empty())
-        .then_some(built_context.prompt_block.as_str());
-    let system_prompt =
-        ai::compose_chat_system_prompt(config.model_id.as_str(), custom_prompt, study_prompt);
+    let prepared =
+        ai::chat::prepare_chat_study_context(&services, &messages, prompt_id, context_options)
+            .await?;
+    let study_prompt = (!prepared.built_context.prompt_block.trim().is_empty())
+        .then_some(prepared.built_context.prompt_block.as_str());
+    let system_prompt = ai::compose_chat_system_prompt(
+        config.model_id.as_str(),
+        prepared.custom_prompt,
+        study_prompt,
+    );
 
     Ok(PreparedAiChatContext {
-        provider: ai::detect_provider(config.api_url.as_str()).to_string(),
+        provider: ai::resolve_provider(config.provider.as_str(), config.api_url.as_str())
+            .as_str()
+            .to_string(),
         api_url: config.api_url,
         model_id: ai::default_model(config.model_id.as_str()),
         system_prompt,
-        context_summary: built_context.summary,
+        context_summary: prepared.built_context.summary,
     })
 }
 
@@ -195,7 +176,7 @@ where
         return Err(AppError::ai("请先在系统设置中配置 API Key"));
     }
 
-    let provider = ai::detect_provider(config.api_url.as_str());
+    let provider = ai::resolve_provider(config.provider.as_str(), config.api_url.as_str()).as_str();
     let target_url = validate_proxy_target_url(request.url.as_str(), config.api_url.as_str())?;
     let method = parse_proxy_method(request.method.as_str())?;
     let headers = build_proxy_headers(provider, config.api_key.as_str(), &request.headers)?;
@@ -359,30 +340,7 @@ pub(crate) fn build_proxy_headers(
         map.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     }
 
-    match provider {
-        "anthropic" => {
-            let val = HeaderValue::from_str(api_key.trim())
-                .map_err(|_| AppError::config("Anthropic API Key 包含非法请求头字符"))?;
-            map.insert(HeaderName::from_static("x-api-key"), val);
-            if !map.contains_key("anthropic-version") {
-                map.insert(
-                    HeaderName::from_static("anthropic-version"),
-                    HeaderValue::from_static("2023-06-01"),
-                );
-            }
-        }
-        "gemini" => {
-            let val = HeaderValue::from_str(api_key.trim())
-                .map_err(|_| AppError::config("Gemini API Key 包含非法请求头字符"))?;
-            map.insert(HeaderName::from_static("x-goog-api-key"), val);
-        }
-        _ => {
-            let bearer = format!("Bearer {}", api_key.trim());
-            let val = HeaderValue::from_str(&bearer)
-                .map_err(|_| AppError::config("API Key 包含非法请求头字符"))?;
-            map.insert(HeaderName::from_static("authorization"), val);
-        }
-    }
+    ai::protocol_for_name(provider).apply_auth_headers(api_key, &mut map)?;
 
     Ok(map)
 }

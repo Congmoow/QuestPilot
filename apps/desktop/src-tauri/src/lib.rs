@@ -4,6 +4,7 @@ pub mod csv_tools;
 #[cfg(feature = "dev-bridge")]
 pub mod dev_bridge;
 pub mod error;
+pub mod host_services;
 pub mod http_client;
 pub mod security;
 pub mod state;

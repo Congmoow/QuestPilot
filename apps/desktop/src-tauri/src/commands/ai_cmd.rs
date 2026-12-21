@@ -12,9 +12,14 @@ pub async fn parse_questions_with_state(
     content: String,
 ) -> Result<serde_json::Value, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
-    ai::parse_questions_with_ai(&ai_config_from_domain(config), content.as_str())
-        .await
-        .map_err(AppError::ai)
+    let provider = config.provider.clone();
+    ai::parse_questions_with_ai_provider(
+        &ai_config_from_domain(config),
+        provider.as_str(),
+        content.as_str(),
+    )
+    .await
+    .map_err(AppError::ai)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -33,8 +38,10 @@ pub async fn parse_questions_from_images_with_state(
     extra_text: Option<String>,
 ) -> Result<serde_json::Value, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
-    ai::parse_questions_from_images(
+    let provider = config.provider.clone();
+    ai::parse_questions_from_images_provider(
         &ai_config_from_domain(config),
+        provider.as_str(),
         &images,
         extra_text.as_deref(),
     )
@@ -58,7 +65,8 @@ pub async fn grade_answer_with_state(
     input: ai::AiGradeAnswerInput,
 ) -> Result<ai::AiGradeAnswerResult, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
-    ai::grade_answer_with_ai(&ai_config_from_domain(config), &input)
+    let provider = config.provider.clone();
+    ai::grade_answer_with_ai_provider(&ai_config_from_domain(config), provider.as_str(), &input)
         .await
         .map_err(AppError::ai)
 }
@@ -81,48 +89,25 @@ pub async fn chat_with_state(
 ) -> Result<serde_json::Value, AppError> {
     let services = state.services().await;
     let config = services.get_api_config_internal().await?;
-    let custom_prompt = match prompt_id {
-        Some(pid) => services
-            .get_prompt(pid)
-            .await
-            .ok()
-            .flatten()
-            .map(|p| p.content),
-        None => None,
-    };
+    let provider = config.provider.clone();
+    let prepared =
+        ai::chat::prepare_chat_study_context(&services, &messages, prompt_id, context_options)
+            .await?;
+    let study_prompt = (!prepared.built_context.prompt_block.trim().is_empty())
+        .then_some(prepared.built_context.prompt_block.as_str());
 
-    let effective_options = context_options.unwrap_or_default();
-    let latest_user_query_owned = messages.iter().rev().find(|m| m.role == "user").map(|m| {
-        let trimmed = m.content.trim();
-        if !trimmed.is_empty() {
-            trimmed.to_string()
-        } else if let Some(first_file) = m.files.as_ref().and_then(|files| files.first()) {
-            format!(
-                "{} {}",
-                first_file.name,
-                first_file.content.chars().take(120).collect::<String>()
-            )
-        } else {
-            String::new()
-        }
-    });
-    let built_context = services
-        .build_ai_study_context(latest_user_query_owned.as_deref(), &effective_options)
-        .await?;
-    let study_prompt = (!built_context.prompt_block.trim().is_empty())
-        .then_some(built_context.prompt_block.as_str());
-
-    let mut response = ai::chat_with_ai(
+    let mut response = ai::chat_with_ai_provider(
         &ai_config_from_domain(config),
+        provider.as_str(),
         messages,
-        custom_prompt,
+        prepared.custom_prompt,
         study_prompt,
     )
     .await
     .map_err(AppError::ai)?;
 
     if let Some(obj) = response.as_object_mut()
-        && let Ok(summary_val) = serde_json::to_value(&built_context.summary)
+        && let Ok(summary_val) = serde_json::to_value(&prepared.built_context.summary)
     {
         obj.insert("contextSummary".to_string(), summary_val);
     }
@@ -148,8 +133,10 @@ pub async fn import_questions_direct_with_state(
     bank_id: i64,
 ) -> Result<AiImportResult, AppError> {
     let services = state.services().await;
-    let ai_config = ai_config_from_domain(services.get_api_config_internal().await?);
-    let ai_result = ai::parse_questions_with_ai(&ai_config, &content)
+    let config = services.get_api_config_internal().await?;
+    let provider = config.provider.clone();
+    let ai_config = ai_config_from_domain(config);
+    let ai_result = ai::parse_questions_with_ai_provider(&ai_config, provider.as_str(), &content)
         .await
         .map_err(AppError::ai)?;
     let (questions, chunk_errors, parsed_count) = AppServices::extract_ai_response(ai_result);

@@ -8,11 +8,60 @@ use crate::state::AppState;
 
 use super::SnapshotResult;
 
+pub(crate) async fn get_dashboard_with_state(state: &AppState) -> Result<DashboardStats, AppError> {
+    state.services().await.get_dashboard().await
+}
+
+pub(crate) async fn get_operation_logs_with_state(
+    state: &AppState,
+    limit: Option<u32>,
+) -> Result<Vec<OperationLog>, AppError> {
+    state.services().await.get_operation_logs(limit).await
+}
+
+pub(crate) async fn get_type_distribution_with_state(
+    state: &AppState,
+    bank_id: Option<i64>,
+) -> Result<Vec<TypeDistribution>, AppError> {
+    state.services().await.get_type_distribution(bank_id).await
+}
+
+pub(crate) async fn db_health_status_with_state(
+    state: &AppState,
+) -> Result<DbHealthStatus, AppError> {
+    state.services().await.db_health().await
+}
+
+pub(crate) async fn db_list_changes_since_with_state(
+    state: &AppState,
+    since_seq: i64,
+    limit: Option<u32>,
+) -> Result<Vec<ChangeEvent>, AppError> {
+    state
+        .services()
+        .await
+        .list_changes_since(since_seq, limit.unwrap_or(200))
+        .await
+}
+
+pub(crate) async fn db_create_snapshot_with_state(
+    state: &AppState,
+    target_path: String,
+) -> Result<SnapshotResult, AppError> {
+    let safe_target = state.verify_snapshot_target(&target_path)?;
+    let safe_str = safe_target.to_string_lossy().into_owned();
+    state.services().await.create_snapshot(&safe_str).await?;
+    Ok(SnapshotResult {
+        success: true,
+        path: safe_str,
+    })
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
 pub async fn stats_get_dashboard(state: State<'_, AppState>) -> Result<DashboardStats, AppError> {
-    state.services().await.get_dashboard().await
+    get_dashboard_with_state(state.inner()).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -22,7 +71,7 @@ pub async fn stats_get_operation_logs(
     state: State<'_, AppState>,
     limit: Option<u32>,
 ) -> Result<Vec<OperationLog>, AppError> {
-    state.services().await.get_operation_logs(limit).await
+    get_operation_logs_with_state(state.inner(), limit).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -32,14 +81,14 @@ pub async fn stats_get_type_distribution(
     state: State<'_, AppState>,
     bank_id: Option<i64>,
 ) -> Result<Vec<TypeDistribution>, AppError> {
-    state.services().await.get_type_distribution(bank_id).await
+    get_type_distribution_with_state(state.inner(), bank_id).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
 pub async fn db_health_status(state: State<'_, AppState>) -> Result<DbHealthStatus, AppError> {
-    state.services().await.db_health().await
+    db_health_status_with_state(state.inner()).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -50,11 +99,7 @@ pub async fn db_list_changes_since(
     since_seq: i64,
     limit: Option<u32>,
 ) -> Result<Vec<ChangeEvent>, AppError> {
-    state
-        .services()
-        .await
-        .list_changes_since(since_seq, limit.unwrap_or(200))
-        .await
+    db_list_changes_since_with_state(state.inner(), since_seq, limit).await
 }
 
 async fn sync_changes_since(
@@ -99,10 +144,8 @@ pub async fn db_subscribe_changes(
     on_change: Channel<DbChangedBatch>,
 ) -> Result<(), AppError> {
     let mut rx = state.subscribe_changes();
-    let store_slot = state.store_slot();
-    let secrets = state.secrets_handle();
-    let initial_store = store_slot.read().await.clone();
-    let initial_services = qp_app::AppServices::from_ports(initial_store.ports(), secrets.clone());
+    let services_provider = state.services_provider();
+    let initial_services = services_provider().await;
     let mut last_sent_seq = since_seq.unwrap_or(0);
 
     if let Some(cursor) = since_seq {
@@ -145,9 +188,7 @@ pub async fn db_subscribe_changes(
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "实时变更流滞后，执行增量补齐");
-                    let live_store = store_slot.read().await.clone();
-                    let live_services =
-                        qp_app::AppServices::from_ports(live_store.ports(), secrets.clone());
+                    let live_services = services_provider().await;
                     match sync_changes_since(&live_services, last_sent_seq, &on_change).await {
                         Ok((next_seq, alive)) => {
                             last_sent_seq = next_seq;
@@ -176,11 +217,5 @@ pub async fn db_create_snapshot(
     state: State<'_, AppState>,
     target_path: String,
 ) -> Result<SnapshotResult, AppError> {
-    let authorized = state.verify_snapshot_target(&target_path)?;
-    let path_str = authorized.to_string_lossy().to_string();
-    state.services().await.create_snapshot(&path_str).await?;
-    Ok(SnapshotResult {
-        success: true,
-        path: path_str,
-    })
+    db_create_snapshot_with_state(state.inner(), target_path).await
 }

@@ -26,13 +26,11 @@ pub async fn ingest_select_file(
     window: WebviewWindow,
 ) -> Result<Option<String>, AppError> {
     let selected = tokio::task::spawn_blocking(move || {
+        let exts = qp_ingest::supported_document_extensions();
         let file_path = window
             .dialog()
             .file()
-            .add_filter(
-                "Word / PDF / Excel 题库文档",
-                &["docx", "doc", "pdf", "xlsx", "xlsm", "xls", "xlsb", "ods"],
-            )
+            .add_filter("Word / PDF / Excel 题库文档", &exts)
             .blocking_pick_file();
         Ok::<Option<String>, AppError>(file_path.map(|path| path.to_string()))
     })

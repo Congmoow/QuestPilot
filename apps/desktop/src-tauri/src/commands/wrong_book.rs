@@ -30,20 +30,14 @@ fn paginated_wrong_book_items(
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn wrong_book_get_counts_by_bank(
-    state: State<'_, AppState>,
+pub(crate) async fn get_counts_by_bank_with_state(
+    state: &AppState,
 ) -> Result<Vec<WrongBookCount>, AppError> {
     state.services().await.get_wrong_book_counts().await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn wrong_book_get_items(
-    state: State<'_, AppState>,
+pub(crate) async fn get_items_with_state(
+    state: &AppState,
     bank_id: Option<i64>,
     page: Option<u32>,
     page_size: Option<u32>,
@@ -59,11 +53,8 @@ pub async fn wrong_book_get_items(
     Ok(paginated_wrong_book_items(data, total, page, page_size))
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn wrong_book_get_random_questions(
-    state: State<'_, AppState>,
+pub(crate) async fn get_random_questions_with_state(
+    state: &AppState,
     bank_id: Option<i64>,
     limit: Option<u32>,
 ) -> Result<Vec<Question>, AppError> {
@@ -74,11 +65,8 @@ pub async fn wrong_book_get_random_questions(
         .await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn wrong_book_update_from_practice(
-    state: State<'_, AppState>,
+pub(crate) async fn update_from_practice_with_state(
+    state: &AppState,
     results: Vec<WrongBookPracticeResult>,
     threshold: Option<i64>,
 ) -> Result<SuccessResult, AppError> {
@@ -90,11 +78,8 @@ pub async fn wrong_book_update_from_practice(
     Ok(SuccessResult::ok())
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn wrong_book_remove_item(
-    state: State<'_, AppState>,
+pub(crate) async fn remove_item_with_state(
+    state: &AppState,
     question_id: i64,
 ) -> Result<SuccessResult, AppError> {
     state
@@ -105,6 +90,67 @@ pub async fn wrong_book_remove_item(
     Ok(SuccessResult::ok())
 }
 
+pub(crate) async fn clear_with_state(
+    state: &AppState,
+    bank_id: Option<i64>,
+) -> Result<SuccessResult, AppError> {
+    state.services().await.clear_wrong_book(bank_id).await?;
+    Ok(SuccessResult::ok())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn wrong_book_get_counts_by_bank(
+    state: State<'_, AppState>,
+) -> Result<Vec<WrongBookCount>, AppError> {
+    get_counts_by_bank_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn wrong_book_get_items(
+    state: State<'_, AppState>,
+    bank_id: Option<i64>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> Result<PaginatedWrongBookItems, AppError> {
+    get_items_with_state(state.inner(), bank_id, page, page_size).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn wrong_book_get_random_questions(
+    state: State<'_, AppState>,
+    bank_id: Option<i64>,
+    limit: Option<u32>,
+) -> Result<Vec<Question>, AppError> {
+    get_random_questions_with_state(state.inner(), bank_id, limit).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn wrong_book_update_from_practice(
+    state: State<'_, AppState>,
+    results: Vec<WrongBookPracticeResult>,
+    threshold: Option<i64>,
+) -> Result<SuccessResult, AppError> {
+    update_from_practice_with_state(state.inner(), results, threshold).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn wrong_book_remove_item(
+    state: State<'_, AppState>,
+    question_id: i64,
+) -> Result<SuccessResult, AppError> {
+    remove_item_with_state(state.inner(), question_id).await
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
@@ -112,6 +158,5 @@ pub async fn wrong_book_clear(
     state: State<'_, AppState>,
     bank_id: Option<i64>,
 ) -> Result<SuccessResult, AppError> {
-    state.services().await.clear_wrong_book(bank_id).await?;
-    Ok(SuccessResult::ok())
+    clear_with_state(state.inner(), bank_id).await
 }

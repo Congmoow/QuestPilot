@@ -38,22 +38,16 @@ fn paginated_questions(
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_create(
-    state: State<'_, AppState>,
+pub(crate) async fn create_with_state(
+    state: &AppState,
     data: CreateQuestionInput,
     bank_id: i64,
 ) -> Result<Question, AppError> {
     state.services().await.create_question(bank_id, data).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state, questions), err)]
-pub async fn question_create_batch(
-    state: State<'_, AppState>,
+pub(crate) async fn create_batch_with_state(
+    state: &AppState,
     bank_id: i64,
     questions: Vec<CreateQuestionInput>,
 ) -> Result<ImportResult, AppError> {
@@ -64,11 +58,8 @@ pub async fn question_create_batch(
         .await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_get_by_bank_id(
-    state: State<'_, AppState>,
+pub(crate) async fn get_by_bank_id_with_state(
+    state: &AppState,
     bank_id: i64,
     page: Option<u32>,
     page_size: Option<u32>,
@@ -85,11 +76,8 @@ pub async fn question_get_by_bank_id(
     Ok(paginated_questions(data, total, page, page_size))
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_get_random(
-    state: State<'_, AppState>,
+pub(crate) async fn get_random_with_state(
+    state: &AppState,
     bank_id: i64,
     limit: Option<u32>,
     question_type: Option<String>,
@@ -101,56 +89,38 @@ pub async fn question_get_random(
         .await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_get_by_id(
-    state: State<'_, AppState>,
+pub(crate) async fn get_by_id_with_state(
+    state: &AppState,
     id: i64,
 ) -> Result<Option<Question>, AppError> {
     state.services().await.get_question_by_id(id).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_update(
-    state: State<'_, AppState>,
+pub(crate) async fn update_with_state(
+    state: &AppState,
     id: i64,
     data: CreateQuestionInput,
 ) -> Result<Option<Question>, AppError> {
     state.services().await.update_question(id, data).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_delete(state: State<'_, AppState>, ids: Vec<i64>) -> Result<(), AppError> {
+pub(crate) async fn delete_with_state(state: &AppState, ids: Vec<i64>) -> Result<(), AppError> {
     state.services().await.delete_questions(&ids).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_restore(state: State<'_, AppState>, ids: Vec<i64>) -> Result<u64, AppError> {
+pub(crate) async fn restore_with_state(state: &AppState, ids: Vec<i64>) -> Result<u64, AppError> {
     state.services().await.restore_questions(&ids).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_list_trash(
-    state: State<'_, AppState>,
+pub(crate) async fn list_trash_with_state(
+    state: &AppState,
     bank_id: Option<i64>,
 ) -> Result<Vec<Question>, AppError> {
     state.services().await.list_trash_questions(bank_id).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_list_revisions(
-    state: State<'_, AppState>,
+pub(crate) async fn list_revisions_with_state(
+    state: &AppState,
     question_id: i64,
 ) -> Result<Vec<QuestionRevision>, AppError> {
     state
@@ -160,11 +130,8 @@ pub async fn question_list_revisions(
         .await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn question_search(
-    state: State<'_, AppState>,
+pub(crate) async fn search_with_state(
+    state: &AppState,
     bank_id: i64,
     keyword: String,
     page: Option<u32>,
@@ -182,6 +149,137 @@ pub async fn question_search(
     Ok(paginated_questions(data, total, page, page_size))
 }
 
+pub(crate) async fn find_duplicates_with_state(
+    state: &AppState,
+    bank_id: i64,
+) -> Result<DedupResult, AppError> {
+    state.services().await.find_duplicates(bank_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_create(
+    state: State<'_, AppState>,
+    data: CreateQuestionInput,
+    bank_id: i64,
+) -> Result<Question, AppError> {
+    create_with_state(state.inner(), data, bank_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, questions), err)]
+pub async fn question_create_batch(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    questions: Vec<CreateQuestionInput>,
+) -> Result<ImportResult, AppError> {
+    create_batch_with_state(state.inner(), bank_id, questions).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_get_by_bank_id(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    page: Option<u32>,
+    page_size: Option<u32>,
+    question_type: Option<String>,
+) -> Result<PaginatedQuestions, AppError> {
+    get_by_bank_id_with_state(state.inner(), bank_id, page, page_size, question_type).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_get_random(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    limit: Option<u32>,
+    question_type: Option<String>,
+) -> Result<Vec<Question>, AppError> {
+    get_random_with_state(state.inner(), bank_id, limit, question_type).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_get_by_id(
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<Option<Question>, AppError> {
+    get_by_id_with_state(state.inner(), id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_update(
+    state: State<'_, AppState>,
+    id: i64,
+    data: CreateQuestionInput,
+) -> Result<Option<Question>, AppError> {
+    update_with_state(state.inner(), id, data).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_delete(state: State<'_, AppState>, ids: Vec<i64>) -> Result<(), AppError> {
+    delete_with_state(state.inner(), ids).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_restore(state: State<'_, AppState>, ids: Vec<i64>) -> Result<u64, AppError> {
+    restore_with_state(state.inner(), ids).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_list_trash(
+    state: State<'_, AppState>,
+    bank_id: Option<i64>,
+) -> Result<Vec<Question>, AppError> {
+    list_trash_with_state(state.inner(), bank_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_list_revisions(
+    state: State<'_, AppState>,
+    question_id: i64,
+) -> Result<Vec<QuestionRevision>, AppError> {
+    list_revisions_with_state(state.inner(), question_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_search(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    keyword: String,
+    page: Option<u32>,
+    page_size: Option<u32>,
+    question_type: Option<String>,
+) -> Result<PaginatedQuestions, AppError> {
+    search_with_state(
+        state.inner(),
+        bank_id,
+        keyword,
+        page,
+        page_size,
+        question_type,
+    )
+    .await
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
@@ -189,5 +287,5 @@ pub async fn question_find_duplicates(
     state: State<'_, AppState>,
     bank_id: i64,
 ) -> Result<DedupResult, AppError> {
-    state.services().await.find_duplicates(bank_id).await
+    find_duplicates_with_state(state.inner(), bank_id).await
 }

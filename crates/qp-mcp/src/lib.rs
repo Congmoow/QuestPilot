@@ -347,6 +347,170 @@ async fn handle_connection(
     let _ = write_json_response(&mut stream, "200 OK", response).await;
 }
 
+type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
+type ToolExecutor = for<'a> fn(&'a AppServices, &'a Value) -> ToolFuture<'a>;
+
+/// 只读 MCP 工具单源注册表条目（同时驱动 `tools/list` 元数据与 `tools/call` 分派）。
+struct McpToolSpec {
+    name: &'static str,
+    description: &'static str,
+    input_schema: fn() -> Value,
+    execute: ToolExecutor,
+}
+
+fn tool_arg_bank_id(args: &Value) -> Option<i64> {
+    args.get("bankId").and_then(Value::as_i64)
+}
+
+fn tool_arg_limit(args: &Value) -> Option<u32> {
+    args.get("limit")
+        .and_then(Value::as_u64)
+        .map(|v| v.min(100) as u32)
+}
+
+fn schema_list_banks() -> Value {
+    json!({ "type": "object", "properties": {} })
+}
+
+fn exec_list_banks<'a>(
+    app: &'a AppServices,
+    _args: &'a Value,
+) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let banks = app.list_banks().await.map_err(|e| e.message)?;
+        Ok(json!({ "banks": banks }))
+    })
+}
+
+fn schema_search_questions() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "query": { "type": "string", "description": "搜索关键词或自然语言问题" },
+            "bankId": { "type": "integer", "description": "可选题库 ID" },
+            "limit": { "type": "integer", "description": "返回数量上限，默认 10" }
+        },
+        "required": ["query"]
+    })
+}
+
+fn exec_search_questions<'a>(
+    app: &'a AppServices,
+    args: &'a Value,
+) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let query = args
+            .get("query")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if query.is_empty() {
+            return Err("参数 query 不能为空".into());
+        }
+        let hits = app
+            .search_questions_hybrid(tool_arg_bank_id(args), query, tool_arg_limit(args))
+            .await
+            .map_err(|e| e.message)?;
+        Ok(json!({ "results": hits }))
+    })
+}
+
+fn schema_bank_limit() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "bankId": { "type": "integer" },
+            "limit": { "type": "integer" }
+        }
+    })
+}
+
+fn exec_get_due_reviews<'a>(
+    app: &'a AppServices,
+    args: &'a Value,
+) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let items = app
+            .get_due_review_queue(tool_arg_bank_id(args), tool_arg_limit(args))
+            .await
+            .map_err(|e| e.message)?;
+        Ok(json!({ "dueReviews": items }))
+    })
+}
+
+fn exec_get_wrong_book<'a>(
+    app: &'a AppServices,
+    args: &'a Value,
+) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let (items, total) = app
+            .get_wrong_book_items(
+                tool_arg_bank_id(args),
+                0,
+                tool_arg_limit(args).unwrap_or(20),
+            )
+            .await
+            .map_err(|e| e.message)?;
+        Ok(json!({ "total": total, "items": items }))
+    })
+}
+
+fn schema_bank_only() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "bankId": { "type": "integer" }
+        }
+    })
+}
+
+fn exec_get_knowledge_mastery<'a>(
+    app: &'a AppServices,
+    args: &'a Value,
+) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let mastery = app
+            .get_knowledge_mastery(tool_arg_bank_id(args))
+            .await
+            .map_err(|e| e.message)?;
+        Ok(json!({ "mastery": mastery }))
+    })
+}
+
+const MCP_TOOLS: &[McpToolSpec] = &[
+    McpToolSpec {
+        name: "list_banks",
+        description: "列出本地 QuestPilot 全部题库及题目数量（只读）",
+        input_schema: schema_list_banks,
+        execute: exec_list_banks,
+    },
+    McpToolSpec {
+        name: "search_questions",
+        description: "使用本地语义向量与全文索引检索题目（只读）",
+        input_schema: schema_search_questions,
+        execute: exec_search_questions,
+    },
+    McpToolSpec {
+        name: "get_due_reviews",
+        description: "查询 FSRS-5 到期待复习题目队列（只读）",
+        input_schema: schema_bank_limit,
+        execute: exec_get_due_reviews,
+    },
+    McpToolSpec {
+        name: "get_wrong_book",
+        description: "分页查询错题本条目（只读）",
+        input_schema: schema_bank_limit,
+        execute: exec_get_wrong_book,
+    },
+    McpToolSpec {
+        name: "get_knowledge_mastery",
+        description: "查询知识点 BKT 掌握度分布（只读）",
+        input_schema: schema_bank_only,
+        execute: exec_get_knowledge_mastery,
+    },
+];
+
 async fn dispatch_jsonrpc(
     id: Value,
     method: &str,
@@ -366,64 +530,23 @@ async fn dispatch_jsonrpc(
                 }
             }
         }),
-        "tools/list" => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {
-                "tools": [
-                    {
-                        "name": "list_banks",
-                        "description": "列出本地 QuestPilot 全部题库及题目数量（只读）",
-                        "inputSchema": { "type": "object", "properties": {} }
-                    },
-                    {
-                        "name": "search_questions",
-                        "description": "使用本地语义向量与全文索引检索题目（只读）",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "query": { "type": "string", "description": "搜索关键词或自然语言问题" },
-                                "bankId": { "type": "integer", "description": "可选题库 ID" },
-                                "limit": { "type": "integer", "description": "返回数量上限，默认 10" }
-                            },
-                            "required": ["query"]
-                        }
-                    },
-                    {
-                        "name": "get_due_reviews",
-                        "description": "查询 FSRS-5 到期待复习题目队列（只读）",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "bankId": { "type": "integer" },
-                                "limit": { "type": "integer" }
-                            }
-                        }
-                    },
-                    {
-                        "name": "get_wrong_book",
-                        "description": "分页查询错题本条目（只读）",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "bankId": { "type": "integer" },
-                                "limit": { "type": "integer" }
-                            }
-                        }
-                    },
-                    {
-                        "name": "get_knowledge_mastery",
-                        "description": "查询知识点 BKT 掌握度分布（只读）",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "bankId": { "type": "integer" }
-                            }
-                        }
-                    }
-                ]
-            }
-        }),
+        "tools/list" => {
+            let tools: Vec<Value> = MCP_TOOLS
+                .iter()
+                .map(|spec| {
+                    json!({
+                        "name": spec.name,
+                        "description": spec.description,
+                        "inputSchema": (spec.input_schema)()
+                    })
+                })
+                .collect();
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "tools": tools }
+            })
+        }
         "tools/call" => {
             let name = params
                 .get("name")
@@ -461,56 +584,10 @@ async fn dispatch_jsonrpc(
 }
 
 async fn execute_tool(app: &AppServices, name: &str, args: &Value) -> Result<Value, String> {
-    let bank_id = args.get("bankId").and_then(Value::as_i64);
-    let limit = args
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|v| v.min(100) as u32);
-
-    match name {
-        "list_banks" => {
-            let banks = app.list_banks().await.map_err(|e| e.message)?;
-            Ok(json!({ "banks": banks }))
-        }
-        "search_questions" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            if query.is_empty() {
-                return Err("参数 query 不能为空".into());
-            }
-            let hits = app
-                .search_questions_semantic(bank_id, query, limit)
-                .await
-                .map_err(|e| e.message)?;
-            Ok(json!({ "results": hits }))
-        }
-        "get_due_reviews" => {
-            let items = app
-                .get_due_review_queue(bank_id, limit)
-                .await
-                .map_err(|e| e.message)?;
-            Ok(json!({ "dueReviews": items }))
-        }
-        "get_wrong_book" => {
-            let (items, total) = app
-                .get_wrong_book_items(bank_id, 0, limit.unwrap_or(20))
-                .await
-                .map_err(|e| e.message)?;
-            Ok(json!({ "total": total, "items": items }))
-        }
-        "get_knowledge_mastery" => {
-            let mastery = app
-                .get_knowledge_mastery(bank_id)
-                .await
-                .map_err(|e| e.message)?;
-            Ok(json!({ "mastery": mastery }))
-        }
-        _ => Err(format!("未知的只读 MCP 工具: {name}")),
-    }
+    let Some(spec) = MCP_TOOLS.iter().find(|t| t.name == name) else {
+        return Err(format!("未知的只读 MCP 工具: {name}"));
+    };
+    (spec.execute)(app, args).await
 }
 
 #[cfg(test)]

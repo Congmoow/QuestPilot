@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 use url::Url;
 
+pub use crate::host_services::VerifiedUpdateRelease;
 use crate::state::AppState;
 
 const GITHUB_OWNER_REPO: &str = "Congmoow/QuestPilot";
@@ -20,15 +21,6 @@ const DOWNLOAD_TIMEOUT_SECS: u64 = 300;
 const MAX_INSTALLER_BYTES: u64 = 300 * 1024 * 1024;
 const MAX_CHECKSUM_FILE_BYTES: usize = 64 * 1024;
 const MAX_UPDATE_REDIRECTS: usize = 5;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedUpdateRelease {
-    pub version: String,
-    pub asset_url: String,
-    pub asset_name: String,
-    pub asset_size: Option<u64>,
-    pub expected_sha256: String,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

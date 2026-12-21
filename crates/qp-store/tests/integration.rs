@@ -2496,3 +2496,118 @@ async fn bkt_auto_classify_replays_attempts_preserves_manual_edits_and_ranks_pra
     assert!(!app.set_auto_knowledge_ai_enabled(false).await.unwrap());
     assert!(!app.get_auto_knowledge_ai_enabled().await.unwrap());
 }
+
+#[tokio::test]
+async fn change_log_covers_all_ui_subscribed_tables_including_delete_setting() {
+    use std::collections::HashSet;
+
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
+
+    // 1. banks
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "变更日志覆盖库".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+
+    // 2. questions
+    let question = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "所有变更都应写入 change_log".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    // 3. knowledge_points
+    let kp = app
+        .create_knowledge_point(bank.id, "可观测性".into(), None)
+        .await
+        .unwrap();
+    app.link_question_knowledge_points(question.id, vec![kp.id])
+        .await
+        .unwrap();
+
+    // 4. practice_sessions + review_states + mastery_states
+    app.finish_practice_session(qp_domain::PracticeFinishInput {
+        bank_id: Some(bank.id),
+        mode: "practice".into(),
+        results: vec![WrongBookPracticeResult {
+            question_id: question.id,
+            bank_id: bank.id,
+            is_correct: false,
+        }],
+        threshold: Some(3),
+    })
+    .await
+    .unwrap();
+
+    // 5. ai_prompts
+    let _prompt = app
+        .create_prompt(qp_domain::CreatePromptInput {
+            name: "测试模板".into(),
+            content: "提示内容".into(),
+        })
+        .await
+        .unwrap();
+
+    // 6. chat_threads
+    let _chat = app
+        .save_chat_history(qp_domain::ChatHistoryInput {
+            title: Some("测试会话".into()),
+            messages: json!([{ "role": "user", "content": "hi" }]),
+            prompt_id: None,
+        })
+        .await
+        .unwrap();
+
+    // 7. settings（含 delete_setting 必须同样产出 change_log）
+    store
+        .ports()
+        .settings
+        .set_setting("change_log_probe", "v1")
+        .await
+        .unwrap();
+    let seq_before_delete = app.change_log_watermark().await.unwrap().1;
+    store
+        .ports()
+        .settings
+        .delete_setting("change_log_probe")
+        .await
+        .unwrap();
+    let after_delete = app.list_changes_since(seq_before_delete, 20).await.unwrap();
+    assert!(
+        after_delete
+            .iter()
+            .any(|evt| evt.table_name == "settings" && evt.op == "update"),
+        "delete_setting must emit a settings change_log entry, got: {after_delete:?}"
+    );
+
+    let all_events = app.list_changes_since(0, 500).await.unwrap();
+    let observed_tables: HashSet<&str> = all_events.iter().map(|e| e.table_name.as_str()).collect();
+    for expected in [
+        "banks",
+        "questions",
+        "practice_sessions",
+        "review_states",
+        "knowledge_points",
+        "mastery_states",
+        "ai_prompts",
+        "chat_threads",
+        "settings",
+    ] {
+        assert!(
+            observed_tables.contains(expected),
+            "missing change_log entry for table `{expected}`; observed={observed_tables:?}"
+        );
+    }
+}

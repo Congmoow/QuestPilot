@@ -58,6 +58,99 @@ pub struct DocumentExtractResult {
     pub warnings: Vec<String>,
 }
 
+/// 统一文档格式注册表条目（单源驱动文档提取、题库解析与宿主文件弹窗过滤器）。
+#[derive(Debug, Clone, Copy)]
+pub struct DocumentFormatSpec {
+    pub extension: &'static str,
+    pub family: &'static str,
+    pub extract: fn(&[u8], &str) -> Result<DocumentExtractResult, String>,
+    pub parse: fn(&[u8], &str) -> Result<IngestParseResult, String>,
+}
+
+fn extract_docx_adapter(bytes: &[u8], _ext: &str) -> Result<DocumentExtractResult, String> {
+    extract_docx_bytes(bytes)
+}
+
+fn parse_docx_adapter(bytes: &[u8], _ext: &str) -> Result<IngestParseResult, String> {
+    parse_docx_bytes(bytes)
+}
+
+fn extract_doc_adapter(bytes: &[u8], _ext: &str) -> Result<DocumentExtractResult, String> {
+    extract_doc_bytes(bytes)
+}
+
+fn parse_doc_adapter(bytes: &[u8], _ext: &str) -> Result<IngestParseResult, String> {
+    parse_doc_bytes(bytes)
+}
+
+fn extract_pdf_adapter(bytes: &[u8], _ext: &str) -> Result<DocumentExtractResult, String> {
+    extract_pdf_bytes(bytes)
+}
+
+fn parse_pdf_adapter(bytes: &[u8], _ext: &str) -> Result<IngestParseResult, String> {
+    parse_pdf_bytes(bytes)
+}
+
+pub const DOCUMENT_FORMATS: &[DocumentFormatSpec] = &[
+    DocumentFormatSpec {
+        extension: "docx",
+        family: "word",
+        extract: extract_docx_adapter,
+        parse: parse_docx_adapter,
+    },
+    DocumentFormatSpec {
+        extension: "doc",
+        family: "word",
+        extract: extract_doc_adapter,
+        parse: parse_doc_adapter,
+    },
+    DocumentFormatSpec {
+        extension: "pdf",
+        family: "pdf",
+        extract: extract_pdf_adapter,
+        parse: parse_pdf_adapter,
+    },
+    DocumentFormatSpec {
+        extension: "xlsx",
+        family: "spreadsheet",
+        extract: extract_spreadsheet_bytes,
+        parse: parse_spreadsheet_bytes,
+    },
+    DocumentFormatSpec {
+        extension: "xlsm",
+        family: "spreadsheet",
+        extract: extract_spreadsheet_bytes,
+        parse: parse_spreadsheet_bytes,
+    },
+    DocumentFormatSpec {
+        extension: "xls",
+        family: "spreadsheet",
+        extract: extract_spreadsheet_bytes,
+        parse: parse_spreadsheet_bytes,
+    },
+    DocumentFormatSpec {
+        extension: "xlsb",
+        family: "spreadsheet",
+        extract: extract_spreadsheet_bytes,
+        parse: parse_spreadsheet_bytes,
+    },
+    DocumentFormatSpec {
+        extension: "ods",
+        family: "spreadsheet",
+        extract: extract_spreadsheet_bytes,
+        parse: parse_spreadsheet_bytes,
+    },
+];
+
+/// 返回全部受支持文档扩展名列表（供 Tauri 文件选择对话框等消费端单源复用）。
+pub fn supported_document_extensions() -> Vec<&'static str> {
+    DOCUMENT_FORMATS.iter().map(|spec| spec.extension).collect()
+}
+
+fn find_format_spec(ext: &str) -> Option<&'static DocumentFormatSpec> {
+    DOCUMENT_FORMATS.iter().find(|spec| spec.extension == ext)
+}
+
 /// 根据文件名与内存字节流自动提取文档内容（支持 Word / PDF / Excel 及纯文本编码回退）。
 pub fn extract_document_bytes(
     file_name: &str,
@@ -69,12 +162,10 @@ pub fn extract_document_bytes(
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
-    match ext.as_str() {
-        "docx" => extract_docx_bytes(bytes),
-        "doc" => extract_doc_bytes(bytes),
-        "pdf" => extract_pdf_bytes(bytes),
-        "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => extract_spreadsheet_bytes(bytes, &ext),
-        _ => extract_plain_text_bytes(bytes, &ext),
+    if let Some(spec) = find_format_spec(&ext) {
+        (spec.extract)(bytes, &ext)
+    } else {
+        extract_plain_text_bytes(bytes, &ext)
     }
 }
 
@@ -96,14 +187,13 @@ pub fn parse_document_bytes(file_name: &str, bytes: &[u8]) -> Result<IngestParse
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
-    match ext.as_str() {
-        "docx" => parse_docx_bytes(bytes),
-        "doc" => parse_doc_bytes(bytes),
-        "pdf" => parse_pdf_bytes(bytes),
-        "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => parse_spreadsheet_bytes(bytes, &ext),
-        _ => Err(format!(
-            "不支持的文档扩展名 .{ext}，仅支持 Word (.docx/.doc)、PDF (.pdf) 与 Excel (.xlsx/.xls/.xlsb/.ods)"
-        )),
+    if let Some(spec) = find_format_spec(&ext) {
+        (spec.parse)(bytes, &ext)
+    } else {
+        Err(format!(
+            "不支持的文档扩展名 .{ext}，仅支持 {}",
+            supported_document_extensions().join(" / ")
+        ))
     }
 }
 
