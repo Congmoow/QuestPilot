@@ -338,6 +338,7 @@ describe('tauri-specta 驱动的 API 门面', () => {
       questions: [
         { type: 'single', content: '题干', answer: 'A', options: [{ id: 'A', text: '选项' }] },
       ],
+      chunkErrors: [],
     };
     invokeMock.mockResolvedValueOnce(validResult);
 

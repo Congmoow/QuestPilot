@@ -250,7 +250,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
       content,
       reasoning: '',
       aborted: false,
-      contextSummary: legacy.contextSummary,
+      contextSummary: legacy.contextSummary ?? undefined,
       toolTraces: [],
     };
   }

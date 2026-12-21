@@ -44,13 +44,13 @@ export const commands = {
 	settingsSaveApiProfile: (input: SaveApiProfileInput, options?: InvokeOptions) => __TAURI_INVOKE<PublicApiProfile>("settings_save_api_profile", { input }, options),
 	settingsActivateApiProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PublicApiConfig>("settings_activate_api_profile", { profileId }, options),
 	settingsDeleteApiProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PublicApiProfile[]>("settings_delete_api_profile", { profileId }, options),
-	settingsTestApiConnection: (config: TestApiConfigInput | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("settings_test_api_connection", { config }, options),
+	settingsTestApiConnection: (config: TestApiConfigInput | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiConnectionResult>("settings_test_api_connection", { config }, options),
 	migrationGetLegacyStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LegacyDatabaseStatus>("migration_get_legacy_status", undefined, options),
 	migrationBackupAndReplaceFromLegacy: (legacyPath: string, confirmation: string, options?: InvokeOptions) => __TAURI_INVOKE<LegacyDatabaseReplaceResult>("migration_backup_and_replace_from_legacy", { legacyPath, confirmation }, options),
-	aiParseQuestions: (content: string, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_parse_questions", { content }, options),
-	aiParseQuestionsFromImages: (images: AiImageInput[], extraText: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_parse_questions_from_images", { images, extraText }, options),
+	aiParseQuestions: (content: string, options?: InvokeOptions) => __TAURI_INVOKE<AiParseResult>("ai_parse_questions", { content }, options),
+	aiParseQuestionsFromImages: (images: AiImageInput[], extraText: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiParseResult>("ai_parse_questions_from_images", { images, extraText }, options),
 	aiGradeAnswer: (input: AiGradeAnswerInput, options?: InvokeOptions) => __TAURI_INVOKE<AiGradeAnswerResult>("ai_grade_answer", { input }, options),
-	aiChat: (messages: AiMessage[], promptId: number | null, contextOptions: AiChatContextOptions | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("ai_chat", { messages, promptId, contextOptions }, options),
+	aiChat: (messages: AiMessage[], promptId: number | null, contextOptions: AiChatContextOptions | null, options?: InvokeOptions) => __TAURI_INVOKE<AiChatResult>("ai_chat", { messages, promptId, contextOptions }, options),
 	aiImportQuestionsDirect: (content: string, bankId: number, options?: InvokeOptions) => __TAURI_INVOKE<AiImportResult>("ai_import_questions_direct", { content, bankId }, options),
 	/**  返回当前激活 API 配置的非敏感运行目标（不含 API Key），供前端 AI SDK 构造 Provider。 */
 	aiGetRuntimeTarget: (options?: InvokeOptions) => __TAURI_INVOKE<AiRuntimeTarget>("ai_get_runtime_target", undefined, options),
@@ -186,6 +186,13 @@ export type AiChatContextOptions = {
 	toolsEnabled?: boolean | null,
 };
 
+export type AiChatResult = {
+	success: boolean,
+	message?: string | null,
+	content: string,
+	contextSummary?: AiStudyContextSummary | null,
+};
+
 export type AiFileAttachment = {
 	name: string,
 	content: string,
@@ -229,6 +236,22 @@ export type AiMessage = {
 	content: string,
 	images?: AiImageInput[] | null,
 	files?: AiFileAttachment[] | null,
+};
+
+export type AiParseChunkError = {
+	chunkIndex: number,
+	message: string,
+};
+
+export type AiParseChunkStats = {
+	total: number,
+	success: number,
+};
+
+export type AiParseResult = {
+	questions: CreateQuestionInput[],
+	chunkErrors: AiParseChunkError[],
+	chunks?: AiParseChunkStats | null,
 };
 
 export type AiProxyStreamEvent = { type: "response"; status: number; headers: { [key in string]: string } } | { type: "chunk"; data: string } | { type: "end" } | { type: "error"; message: string };
@@ -332,6 +355,11 @@ export type ApiConfig = {
 	apiUrl: string,
 	modelId: string,
 	provider: string,
+};
+
+export type ApiConnectionResult = {
+	success: boolean,
+	message?: string | null,
 };
 
 /**

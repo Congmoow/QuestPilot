@@ -1,5 +1,6 @@
 //! AI 文本与图片 OCR 题目解析请求构造、JSON 提取与字段规范化。
 
+use qp_domain::CreateQuestionInput;
 use serde_json::{Value, json};
 
 use crate::ai::chunking::split_markdown_into_chunks;
@@ -8,7 +9,9 @@ use crate::ai::protocol::{
     MAX_OUTPUT_TOKENS, build_provider_request_with_provider, enrich_vision_error,
     normalize_image_payload, protocol_for_name, send_request, send_request_with_timeout,
 };
-use crate::ai::{AiConfig, AiImageInput, AiRequest};
+use crate::ai::{
+    AiConfig, AiImageInput, AiParseChunkError, AiParseChunkStats, AiParseResult, AiRequest,
+};
 
 const JSON_ERROR_PREVIEW_LENGTH: usize = 500;
 const DEFAULT_MAX_CHARS_PER_CHUNK: usize = 3000;
@@ -324,6 +327,43 @@ pub fn normalize_ai_parse_result(result: Value) -> Value {
         object.insert("questions".to_string(), Value::Array(questions));
     }
     output
+}
+
+/// 将归一化后的 JSON 解析结果转换为强类型 `AiParseResult`，
+/// 对单个格式不完整的题目条目安全跳过（与 `AppServices::extract_ai_response` 保持一致）。
+pub fn parse_result_from_value(value: Value) -> AiParseResult {
+    let questions = value
+        .get("questions")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .cloned()
+                .filter_map(|q| serde_json::from_value::<CreateQuestionInput>(q).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let chunk_errors = value
+        .get("chunkErrors")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .cloned()
+                .filter_map(|e| serde_json::from_value::<AiParseChunkError>(e).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let chunks = value
+        .get("chunks")
+        .cloned()
+        .and_then(|c| serde_json::from_value::<AiParseChunkStats>(c).ok());
+
+    AiParseResult {
+        questions,
+        chunk_errors,
+        chunks,
+    }
 }
 
 fn extract_json_candidates(content: &str) -> Vec<String> {

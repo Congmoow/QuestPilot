@@ -555,7 +555,7 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         }
         "settings_test_api_connection" => {
             let config = arg_optional::<TestApiConfigInput>(args, "config")?;
-            settings::test_api_connection_with_state(state, config).await
+            to_json(settings::test_api_connection_with_state(state, config).await?)
         }
         "migration_get_legacy_status" => {
             let target_path = state.db_path();
@@ -747,12 +747,14 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         // ==================== AI、文档摄取、排版、语义模型与 MCP ====================
         "ai_parse_questions" => {
             let content: String = arg_required(args, "content")?;
-            ai_cmd::parse_questions_with_state(state, content).await
+            to_json(ai_cmd::parse_questions_with_state(state, content).await?)
         }
         "ai_parse_questions_from_images" => {
             let images: Vec<ai::AiImageInput> = arg_required(args, "images")?;
             let extra_text = arg_optional::<String>(args, "extraText")?;
-            ai_cmd::parse_questions_from_images_with_state(state, images, extra_text).await
+            to_json(
+                ai_cmd::parse_questions_from_images_with_state(state, images, extra_text).await?,
+            )
         }
         "ai_grade_answer" => {
             let input: ai::AiGradeAnswerInput = arg_required(args, "input")?;
@@ -762,7 +764,7 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
             let messages: Vec<ai::AiMessage> = arg_required(args, "messages")?;
             let prompt_id = arg_optional::<i64>(args, "promptId")?;
             let context_options = arg_optional::<AiChatContextOptions>(args, "contextOptions")?;
-            ai_cmd::chat_with_state(state, messages, prompt_id, context_options).await
+            to_json(ai_cmd::chat_with_state(state, messages, prompt_id, context_options).await?)
         }
         "ai_import_questions_direct" => {
             let content: String = arg_required(args, "content")?;

@@ -1,14 +1,19 @@
 import type { z } from 'zod';
 import type {
   AiChatContextOptions,
+  AiChatResult,
   AiFileAttachment,
   AiGradeAnswerInput,
   AiGradeAnswerResult,
   AiImageInput,
   AiMessage as BindingAiMessage,
+  AiParseChunkError,
+  AiParseChunkStats,
+  AiParseResult as BindingAiParseResult,
   AiProxyStreamEvent,
   AiProxyStreamRequest,
   AiRuntimeTarget,
+  AiStudyContextSummary,
   AiToolBankOutlinePage,
   AiToolQuestionItem,
   AiToolQuestionOutlineItem,
@@ -18,6 +23,7 @@ import type {
   AiToolWeakKnowledgePoint,
   AiToolWrongItem,
   ApiConfig,
+  ApiConnectionResult,
   AppError,
   AutoKnowledgeAssignment,
   AutoKnowledgeResult,
@@ -94,18 +100,21 @@ import type {
   QuestionBankSchema,
   QuestionOptionSchema,
   QuestionSchema,
-  AiParseResultSchema,
 } from './schemas';
 
 export type {
   AiChatContextOptions,
+  AiChatResult,
   AiFileAttachment,
   AiGradeAnswerInput,
   AiGradeAnswerResult,
   AiImageInput,
+  AiParseChunkError,
+  AiParseChunkStats,
   AiProxyStreamEvent,
   AiProxyStreamRequest,
   AiRuntimeTarget,
+  AiStudyContextSummary,
   AiToolBankOutlinePage,
   AiToolQuestionItem,
   AiToolQuestionOutlineItem,
@@ -115,6 +124,7 @@ export type {
   AiToolWeakKnowledgePoint,
   AiToolWrongItem,
   ApiConfig,
+  ApiConnectionResult,
   AppError,
   AutoKnowledgeAssignment,
   AutoKnowledgeResult,
@@ -186,7 +196,9 @@ export type ThemeType = z.infer<typeof ThemeTypeSchema>;
 export type QuestionBank = z.infer<typeof QuestionBankSchema>;
 export type QuestionOption = z.infer<typeof QuestionOptionSchema>;
 export type Question = z.infer<typeof QuestionSchema>;
-export type AiParseResult = z.infer<typeof AiParseResultSchema>;
+export type AiParseResult = Omit<BindingAiParseResult, 'questions'> & {
+  questions: CreateQuestionInput[];
+};
 
 export type OperationLog = BindingOperationLog;
 export type AiMessage = BindingAiMessage;
@@ -273,28 +285,6 @@ export interface SaveDialogResult {
   canceled: boolean;
   filePath?: string;
   count?: number;
-}
-
-export interface ApiConnectionResult {
-  success: boolean;
-  message?: string;
-}
-
-export interface AiStudyContextSummary {
-  enabled: boolean;
-  bankCount: number;
-  totalQuestions: number;
-  wrongCount: number;
-  dueReviewCount: number;
-  matchedQuestionCount: number;
-  focusedBankName?: string | null;
-}
-
-export interface AiChatResult {
-  success: boolean;
-  message?: string;
-  content: string;
-  contextSummary?: AiStudyContextSummary;
 }
 
 export type Prompt = Omit<BindingPrompt, 'isDefault'> & {

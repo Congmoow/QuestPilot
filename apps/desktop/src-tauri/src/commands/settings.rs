@@ -198,10 +198,19 @@ pub fn resolve_test_api_config(
     Ok(effective)
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiConnectionResult {
+    pub success: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub message: Option<String>,
+}
+
 pub async fn test_api_connection_with_state(
     state: &AppState,
     config: Option<TestApiConfigInput>,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<ApiConnectionResult, AppError> {
     let services = state.services().await;
     let saved = match config
         .as_ref()
@@ -214,9 +223,14 @@ pub async fn test_api_connection_with_state(
     };
     let effective = resolve_test_api_config(saved, config)?;
     let provider = effective.provider.clone();
-    crate::ai::test_connection_with_provider(&ai_config_from_domain(effective), provider.as_str())
-        .await
-        .map_err(AppError::ai)
+    let raw = crate::ai::test_connection_with_provider(
+        &ai_config_from_domain(effective),
+        provider.as_str(),
+    )
+    .await
+    .map_err(AppError::ai)?;
+    serde_json::from_value::<ApiConnectionResult>(raw)
+        .map_err(|err| AppError::ai(format!("解析连接测试响应失败: {err}")))
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -225,7 +239,7 @@ pub async fn test_api_connection_with_state(
 pub async fn settings_test_api_connection(
     state: State<'_, AppState>,
     config: Option<TestApiConfigInput>,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<ApiConnectionResult, AppError> {
     test_api_connection_with_state(state.inner(), config).await
 }
 

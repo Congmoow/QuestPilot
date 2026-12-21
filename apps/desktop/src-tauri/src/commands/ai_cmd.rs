@@ -1,5 +1,6 @@
-use qp_app::{AiChatContextOptions, AiImportResult, AppServices};
+use qp_app::{AiChatContextOptions, AiImportResult, AiStudyContextSummary, AppServices};
 use qp_domain::AppError;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::ai;
@@ -7,19 +8,33 @@ use crate::state::AppState;
 
 use super::ai_config_from_domain;
 
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatResult {
+    pub success: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub message: Option<String>,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub context_summary: Option<AiStudyContextSummary>,
+}
+
 pub async fn parse_questions_with_state(
     state: &AppState,
     content: String,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<ai::AiParseResult, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
     let provider = config.provider.clone();
-    ai::parse_questions_with_ai_provider(
+    let raw = ai::parse_questions_with_ai_provider(
         &ai_config_from_domain(config),
         provider.as_str(),
         content.as_str(),
     )
     .await
-    .map_err(AppError::ai)
+    .map_err(AppError::ai)?;
+    Ok(ai::parse_result_from_value(raw))
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -28,7 +43,7 @@ pub async fn parse_questions_with_state(
 pub async fn ai_parse_questions(
     state: State<'_, AppState>,
     content: String,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<ai::AiParseResult, AppError> {
     parse_questions_with_state(state.inner(), content).await
 }
 
@@ -36,17 +51,18 @@ pub async fn parse_questions_from_images_with_state(
     state: &AppState,
     images: Vec<ai::AiImageInput>,
     extra_text: Option<String>,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<ai::AiParseResult, AppError> {
     let config = state.services().await.get_api_config_internal().await?;
     let provider = config.provider.clone();
-    ai::parse_questions_from_images_provider(
+    let raw = ai::parse_questions_from_images_provider(
         &ai_config_from_domain(config),
         provider.as_str(),
         &images,
         extra_text.as_deref(),
     )
     .await
-    .map_err(AppError::ai)
+    .map_err(AppError::ai)?;
+    Ok(ai::parse_result_from_value(raw))
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -56,7 +72,7 @@ pub async fn ai_parse_questions_from_images(
     state: State<'_, AppState>,
     images: Vec<ai::AiImageInput>,
     extra_text: Option<String>,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<ai::AiParseResult, AppError> {
     parse_questions_from_images_with_state(state.inner(), images, extra_text).await
 }
 
@@ -86,7 +102,7 @@ pub async fn chat_with_state(
     messages: Vec<ai::AiMessage>,
     prompt_id: Option<i64>,
     context_options: Option<AiChatContextOptions>,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<AiChatResult, AppError> {
     let services = state.services().await;
     let config = services.get_api_config_internal().await?;
     let provider = config.provider.clone();
@@ -96,7 +112,7 @@ pub async fn chat_with_state(
     let study_prompt = (!prepared.built_context.prompt_block.trim().is_empty())
         .then_some(prepared.built_context.prompt_block.as_str());
 
-    let mut response = ai::chat_with_ai_provider(
+    let response = ai::chat_with_ai_provider(
         &ai_config_from_domain(config),
         provider.as_str(),
         messages,
@@ -106,13 +122,11 @@ pub async fn chat_with_state(
     .await
     .map_err(AppError::ai)?;
 
-    if let Some(obj) = response.as_object_mut()
-        && let Ok(summary_val) = serde_json::to_value(&prepared.built_context.summary)
-    {
-        obj.insert("contextSummary".to_string(), summary_val);
-    }
+    let mut result = serde_json::from_value::<AiChatResult>(response)
+        .map_err(|err| AppError::ai(format!("解析对话响应失败: {err}")))?;
+    result.context_summary = Some(prepared.built_context.summary);
 
-    Ok(response)
+    Ok(result)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -123,7 +137,7 @@ pub async fn ai_chat(
     messages: Vec<ai::AiMessage>,
     prompt_id: Option<i64>,
     context_options: Option<AiChatContextOptions>,
-) -> Result<serde_json::Value, AppError> {
+) -> Result<AiChatResult, AppError> {
     chat_with_state(state.inner(), messages, prompt_id, context_options).await
 }
 

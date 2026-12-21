@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import type { PublicApiConfig, ReviewState } from '@questpilot/bindings';
+import type {
+  AiChatResult,
+  AiParseChunkError,
+  AiParseChunkStats,
+  AiStudyContextSummary,
+  ApiConnectionResult,
+  PublicApiConfig,
+  ReviewState,
+} from '@questpilot/bindings';
 
 // ==================== 基础枚举 ====================
 
@@ -62,10 +70,20 @@ export const ApiConfigSchema = PublicApiConfigSchema;
 
 // ==================== AI 解析结果 ====================
 
+export const AiParseChunkErrorSchema = z.object({
+  chunkIndex: z.number(),
+  message: z.string(),
+}) satisfies z.ZodType<AiParseChunkError>;
+
+export const AiParseChunkStatsSchema = z.object({
+  total: z.number(),
+  success: z.number(),
+}) satisfies z.ZodType<AiParseChunkStats>;
+
 export const AiParseResultSchema = z.object({
   questions: z.array(CreateQuestionInputSchema),
-  chunkErrors: z.array(z.unknown()).optional(),
-  chunks: z.unknown().optional(),
+  chunkErrors: z.array(AiParseChunkErrorSchema),
+  chunks: AiParseChunkStatsSchema.nullable().optional(),
 });
 
 // ==================== 分页结果 ====================
@@ -117,8 +135,8 @@ export const DraftDataSchema = z.object({
 
 export const ApiConnectionResultSchema = z.object({
   success: z.boolean(),
-  message: z.string().optional(),
-});
+  message: z.string().nullable().optional(),
+}) satisfies z.ZodType<ApiConnectionResult>;
 
 export const AiStudyContextSummarySchema = z.object({
   enabled: z.boolean(),
@@ -127,15 +145,15 @@ export const AiStudyContextSummarySchema = z.object({
   wrongCount: z.number(),
   dueReviewCount: z.number(),
   matchedQuestionCount: z.number(),
-  focusedBankName: z.string().nullable().optional(),
-});
+  focusedBankName: z.string().nullable(),
+}) satisfies z.ZodType<AiStudyContextSummary>;
 
 export const AiChatResultSchema = z.object({
   success: z.boolean(),
-  message: z.string().optional(),
+  message: z.string().nullable().optional(),
   content: z.string(),
-  contextSummary: AiStudyContextSummarySchema.optional(),
-});
+  contextSummary: AiStudyContextSummarySchema.nullable().optional(),
+}) satisfies z.ZodType<AiChatResult>;
 
 export const WrongBookItemSchema = z.object({
   questionId: z.number(),

@@ -9,6 +9,7 @@ pub mod protocol;
 
 use std::collections::BTreeMap;
 
+use qp_domain::CreateQuestionInput;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -24,7 +25,7 @@ pub use grade::{
 pub use parse::{
     build_ocr_parse_request, build_parse_request, normalize_ai_parse_result, parse_api_response,
     parse_json_from_ai_content, parse_questions_from_images, parse_questions_from_images_provider,
-    parse_questions_with_ai, parse_questions_with_ai_provider,
+    parse_questions_with_ai, parse_questions_with_ai_provider, parse_result_from_value,
 };
 pub use prompts::default_model;
 pub use protocol::{
@@ -103,6 +104,30 @@ pub struct AiGradeAnswerResult {
     pub matched_points: Vec<String>,
     #[serde(default)]
     pub missing_points: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiParseChunkError {
+    pub chunk_index: u32,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiParseChunkStats {
+    pub total: u32,
+    pub success: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiParseResult {
+    pub questions: Vec<CreateQuestionInput>,
+    pub chunk_errors: Vec<AiParseChunkError>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub chunks: Option<AiParseChunkStats>,
 }
 
 #[derive(Debug, Clone)]
