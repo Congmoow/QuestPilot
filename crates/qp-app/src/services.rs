@@ -1097,6 +1097,10 @@ impl AppServices {
         Ok(MaintenancePort::health_status(self.store.as_ref()).await?)
     }
 
+    pub async fn change_log_watermark(&self) -> Result<(i64, i64), AppError> {
+        Ok(MaintenancePort::change_log_watermark(self.store.as_ref()).await?)
+    }
+
     pub async fn list_changes_since(
         &self,
         since_seq: i64,

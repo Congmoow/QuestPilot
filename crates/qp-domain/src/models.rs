@@ -244,6 +244,9 @@ pub struct ChangeEvent {
 pub struct DbChangedBatch {
     pub latest_seq: i64,
     pub events: Vec<ChangeEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub full_refresh: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

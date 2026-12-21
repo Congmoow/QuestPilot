@@ -4,6 +4,7 @@
  */
 
 import { Channel } from '@tauri-apps/api/core';
+import { z } from 'zod';
 import {
   commands,
   events,
@@ -19,9 +20,19 @@ import {
 import { getDesktopRuntime } from '../lib/desktopRuntime';
 import { normalizeFileSelectionResult, normalizeSaveDialogResult } from './runtimeAdapters';
 import {
+  AiChatResultSchema,
   AiParseResultSchema,
   ApiConfigSchema,
+  ApiConnectionResultSchema,
+  DashboardStatsSchema,
+  DraftDataSchema,
+  DueReviewItemSchema,
+  PaginatedResultSchema,
+  ParseResultSchema,
   QuestionBankSchema,
+  QuestionSchema,
+  SimilarQuestionSchema,
+  WrongBookItemSchema,
   safeValidate,
   strictValidate,
 } from './schemas';
@@ -224,14 +235,22 @@ export const deleteQuestionBank = async (id: number): Promise<void> => {
   await commands.questionBankDelete(id);
 };
 
+const QuestionListSchema = z.array(QuestionSchema);
+const NullableQuestionSchema = QuestionSchema.nullable();
+const PaginatedQuestionsSchema = PaginatedResultSchema(QuestionSchema);
+const PaginatedWrongBookSchema = PaginatedResultSchema(WrongBookItemSchema);
+const DueReviewListSchema = z.array(DueReviewItemSchema);
+const SimilarQuestionListSchema = z.array(SimilarQuestionSchema);
+const NullableDraftSchema = DraftDataSchema.nullable();
+
+const toJsonValue = (data: DraftData): JsonValue => JSON.parse(JSON.stringify(data)) as JsonValue;
+
 // ==================== 题目 API ====================
 
 export const createQuestion = async (data: CreateQuestionInput): Promise<Question> => {
   const { bankId } = data;
-  return (await commands.questionCreate(
-    toBindingQuestionInput(data),
-    bankId as number,
-  )) as unknown as Question;
+  const raw = await commands.questionCreate(toBindingQuestionInput(data), bankId as number);
+  return safeValidate(QuestionSchema, raw, 'createQuestion');
 };
 
 export const createQuestionsBatch = async (
@@ -245,37 +264,34 @@ export const getQuestionsByBankId = async (
   bankId: number,
   options: QueryOptions = {},
 ): Promise<PaginatedResult<Question>> => {
-  return (await commands.questionGetByBankId(
+  const raw = await commands.questionGetByBankId(
     bankId,
     options.page ?? null,
     options.pageSize ?? null,
     options.type ?? null,
-  )) as unknown as PaginatedResult<Question>;
+  );
+  return safeValidate(PaginatedQuestionsSchema, raw, 'getQuestionsByBankId');
 };
 
 export const getRandomQuestions = async (
   bankId: number,
   options: Pick<QueryOptions, 'type'> & { limit?: number } = {},
 ): Promise<Question[]> => {
-  return (await commands.questionGetRandom(
-    bankId,
-    options.limit ?? null,
-    options.type ?? null,
-  )) as unknown as Question[];
+  const raw = await commands.questionGetRandom(bankId, options.limit ?? null, options.type ?? null);
+  return safeValidate(QuestionListSchema, raw, 'getRandomQuestions');
 };
 
 export const getQuestionById = async (id: number): Promise<Question | null> => {
-  return (await commands.questionGetById(id)) as unknown as Question | null;
+  const raw = await commands.questionGetById(id);
+  return safeValidate(NullableQuestionSchema, raw, 'getQuestionById');
 };
 
 export const updateQuestion = async (
   id: number,
   data: CreateQuestionInput,
 ): Promise<Question | null> => {
-  return (await commands.questionUpdate(
-    id,
-    toBindingQuestionInput(data),
-  )) as unknown as Question | null;
+  const raw = await commands.questionUpdate(id, toBindingQuestionInput(data));
+  return safeValidate(NullableQuestionSchema, raw, 'updateQuestion');
 };
 
 export const deleteQuestions = async (ids: number[]): Promise<void> => {
@@ -287,7 +303,8 @@ export const restoreQuestions = async (ids: number[]): Promise<number> => {
 };
 
 export const listTrashQuestions = async (bankId?: number | null): Promise<Question[]> => {
-  return (await commands.questionListTrash(bankId ?? null)) as unknown as Question[];
+  const raw = await commands.questionListTrash(bankId ?? null);
+  return safeValidate(QuestionListSchema, raw, 'listTrashQuestions');
 };
 
 export const listQuestionRevisions = async (questionId: number): Promise<QuestionRevision[]> => {
@@ -299,13 +316,14 @@ export const searchQuestions = async (
   keyword: string,
   options: QueryOptions = {},
 ): Promise<PaginatedResult<Question>> => {
-  return (await commands.questionSearch(
+  const raw = await commands.questionSearch(
     bankId,
     keyword,
     options.page ?? null,
     options.pageSize ?? null,
     options.type ?? null,
-  )) as unknown as PaginatedResult<Question>;
+  );
+  return safeValidate(PaginatedQuestionsSchema, raw, 'searchQuestions');
 };
 
 // ==================== CSV / TOML / 文件 API ====================
@@ -319,7 +337,8 @@ export const selectCsvFile = async (): Promise<FileSelectionResult> => {
 };
 
 export const parseCsvFile = async (filePath: string): Promise<ParseResult> => {
-  return (await commands.csvParseFile(filePath)) as unknown as ParseResult;
+  const raw = await commands.csvParseFile(filePath);
+  return safeValidate(ParseResultSchema, raw, 'parseCsvFile');
 };
 
 export const selectTomlFile = async (): Promise<FileSelectionResult> => {
@@ -327,7 +346,8 @@ export const selectTomlFile = async (): Promise<FileSelectionResult> => {
 };
 
 export const parseTomlFile = async (filePath: string): Promise<ParseResult> => {
-  return (await commands.tomlParseFile(filePath)) as unknown as ParseResult;
+  const raw = await commands.tomlParseFile(filePath);
+  return safeValidate(ParseResultSchema, raw, 'parseTomlFile');
 };
 
 export const getFileIcon = async (filePath: string): Promise<string> => {
@@ -356,7 +376,8 @@ export const exportQuestionBank = async (bankId: number): Promise<SaveDialogResu
 // ==================== 统计与数据库维护 / 实时变更流 API ====================
 
 export const getDashboardStats = async (): Promise<DashboardStats> => {
-  return (await commands.statsGetDashboard()) as unknown as DashboardStats;
+  const raw = await commands.statsGetDashboard();
+  return safeValidate(DashboardStatsSchema, raw, 'getDashboardStats');
 };
 
 export const getOperationLogs = async (limit = 10): Promise<OperationLog[]> => {
@@ -429,11 +450,12 @@ export const setWrongBookThreshold = async (threshold: number): Promise<void> =>
 // ==================== 草稿 API ====================
 
 export const saveDraft = async (data: DraftData): Promise<SuccessResult> => {
-  return commands.draftSave(data as unknown as JsonValue);
+  return commands.draftSave(toJsonValue(data));
 };
 
 export const loadDraft = async (): Promise<DraftData | null> => {
-  return (await commands.draftLoad()) as unknown as DraftData | null;
+  const raw = await commands.draftLoad();
+  return safeValidate(NullableDraftSchema, raw, 'loadDraft');
 };
 
 export const clearDraft = async (): Promise<SuccessResult> => {
@@ -473,9 +495,8 @@ export const deleteApiProfile = async (profileId: string): Promise<PublicApiProf
 export const testApiConnection = async (
   config?: TestApiConfigInput,
 ): Promise<ApiConnectionResult> => {
-  return (await commands.settingsTestApiConnection(
-    config ?? null,
-  )) as unknown as ApiConnectionResult;
+  const raw = await commands.settingsTestApiConnection(config ?? null);
+  return safeValidate(ApiConnectionResultSchema, raw, 'testApiConnection');
 };
 
 // ==================== 数据迁移 API ====================
@@ -524,11 +545,8 @@ export const chatWithAI = async (
   promptId?: number | null,
   contextOptions?: AiChatContextOptions | null,
 ): Promise<AiChatResult> => {
-  return (await commands.aiChat(
-    messages,
-    promptId ?? null,
-    contextOptions ?? null,
-  )) as unknown as AiChatResult;
+  const raw = await commands.aiChat(messages, promptId ?? null, contextOptions ?? null);
+  return safeValidate(AiChatResultSchema, raw, 'chatWithAI');
 };
 
 export const getAiRuntimeTarget = async (): Promise<AiRuntimeTarget | null> => {
@@ -690,21 +708,20 @@ export const getWrongBookItems = async (
   bankId?: number | null,
   options: Pick<QueryOptions, 'page' | 'pageSize'> = {},
 ): Promise<PaginatedResult<WrongBookItem>> => {
-  return (await commands.wrongBookGetItems(
+  const raw = await commands.wrongBookGetItems(
     bankId ?? null,
     options.page ?? null,
     options.pageSize ?? null,
-  )) as unknown as PaginatedResult<WrongBookItem>;
+  );
+  return safeValidate(PaginatedWrongBookSchema, raw, 'getWrongBookItems');
 };
 
 export const getRandomWrongBookQuestions = async (
   bankId?: number | null,
   limit = 20,
 ): Promise<Question[]> => {
-  return (await commands.wrongBookGetRandomQuestions(
-    bankId ?? null,
-    limit,
-  )) as unknown as Question[];
+  const raw = await commands.wrongBookGetRandomQuestions(bankId ?? null, limit);
+  return safeValidate(QuestionListSchema, raw, 'getRandomWrongBookQuestions');
 };
 
 export const updateWrongBookFromPractice = async (
@@ -728,7 +745,8 @@ export const getDueReviewQueue = async (
   bankId?: number | null,
   limit = 30,
 ): Promise<DueReviewItem[]> => {
-  return (await commands.reviewGetDueQueue(bankId ?? null, limit)) as unknown as DueReviewItem[];
+  const raw = await commands.reviewGetDueQueue(bankId ?? null, limit);
+  return safeValidate(DueReviewListSchema, raw, 'getDueReviewQueue');
 };
 
 export const submitReviewRating = async (
@@ -791,7 +809,8 @@ export const findSimilarQuestions = async (
   questionId: number,
   limit = 5,
 ): Promise<SimilarQuestion[]> => {
-  return (await commands.questionFindSimilar(questionId, limit)) as unknown as SimilarQuestion[];
+  const raw = await commands.questionFindSimilar(questionId, limit);
+  return safeValidate(SimilarQuestionListSchema, raw, 'findSimilarQuestions');
 };
 
 export const searchQuestionsSemantic = async (
@@ -799,11 +818,8 @@ export const searchQuestionsSemantic = async (
   bankId?: number | null,
   limit = 10,
 ): Promise<SimilarQuestion[]> => {
-  return (await commands.questionSearchSemantic(
-    bankId ?? null,
-    query,
-    limit,
-  )) as unknown as SimilarQuestion[];
+  const raw = await commands.questionSearchSemantic(bankId ?? null, query, limit);
+  return safeValidate(SimilarQuestionListSchema, raw, 'searchQuestionsSemantic');
 };
 
 export const getSemanticModelStatus = async (): Promise<SemanticModelStatus> => {

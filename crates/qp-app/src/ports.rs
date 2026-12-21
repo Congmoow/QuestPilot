@@ -225,6 +225,7 @@ pub trait ChatHistoryPort: Send + Sync {
 #[async_trait]
 pub trait MaintenancePort: Send + Sync {
     async fn health_status(&self) -> Result<DbHealthStatus, DomainError>;
+    async fn change_log_watermark(&self) -> Result<(i64, i64), DomainError>;
     async fn list_changes_since(
         &self,
         since_seq: i64,

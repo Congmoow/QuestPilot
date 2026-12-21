@@ -31,7 +31,7 @@ export const commands = {
 	statsGetTypeDistribution: (bankId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TypeDistribution[]>("stats_get_type_distribution", { bankId }, options),
 	dbHealthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DbHealthStatus>("db_health_status", undefined, options),
 	dbListChangesSince: (sinceSeq: number, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ChangeEvent[]>("db_list_changes_since", { sinceSeq, limit }, options),
-	/**  建立 SQLite 实时变更流订阅（先补齐 `sinceSeq` 之后的增量，再推送每次提交后的实时批次）。 */
+	/**  建立 SQLite 实时变更流订阅（先补齐 `sinceSeq` 之后的增量，若游标早于裁剪水位则通知全量刷新，再推送每次提交后的实时批次）。 */
 	dbSubscribeChanges: (sinceSeq: number | null, onChange: Channel<DbChangedBatch>, options?: InvokeOptions) => __TAURI_INVOKE<null>("db_subscribe_changes", { sinceSeq, onChange }, options),
 	dbCreateSnapshot: (targetPath: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotResult>("db_create_snapshot", { targetPath }, options),
 	settingsGetTheme: (options?: InvokeOptions) => __TAURI_INVOKE<string>("settings_get_theme", undefined, options),
@@ -392,6 +392,7 @@ export type DashboardStats = {
 export type DbChangedBatch = {
 	latestSeq: number,
 	events: ChangeEvent[],
+	fullRefresh?: boolean | null,
 };
 
 /**  数据库事务提交后的强类型广播事件（前端通过 `events.dbChangedEvent.listen` 订阅）。 */
