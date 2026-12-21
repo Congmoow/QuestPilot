@@ -1,24 +1,9 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, RotateCcw, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
-import {
-  listTrashQuestions,
-  restoreQuestions,
-  type Question,
-  type QuestionType,
-} from '../../../api';
-import { queryKeys } from '../../../api/queryKeys';
+import type { Question } from '../../../api';
 import Dialog from '../../../components/Dialog';
 import { ActionButton, AlertBanner, EmptyState, TypeBadge } from '../../../components/ui';
-
-const typeMap: Record<QuestionType, { label: string }> = {
-  single: { label: '单选题' },
-  multiple: { label: '多选题' },
-  boolean: { label: '判断题' },
-  fill: { label: '填空题' },
-  short: { label: '简答题' },
-};
+import { QUESTION_TYPE_LABEL_MAP } from '../../../lib/questionTypes';
+import { useTrashQuestions } from '../hooks/useTrashQuestions';
 
 type TrashDialogProps = {
   open: boolean;
@@ -27,39 +12,10 @@ type TrashDialogProps = {
 };
 
 export function TrashDialog({ open, onClose, bankId }: TrashDialogProps) {
-  const qc = useQueryClient();
-  const [restoringIds, setRestoringIds] = useState<number[]>([]);
-
-  const {
-    data: trashQuestions = [],
-    isLoading,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: queryKeys.questions.trash(bankId),
-    queryFn: () => listTrashQuestions(bankId),
-    enabled: open && bankId > 0,
-  });
-
-  const handleRestore = async (ids: number[]) => {
-    if (ids.length === 0) return;
-    setRestoringIds(ids);
-    try {
-      const restored = await restoreQuestions(ids);
-      toast.success(`已从回收站恢复 ${restored} 道题目`);
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.questions.trash(bankId) }),
-        qc.invalidateQueries({ queryKey: queryKeys.questions.all() }),
-        qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
-        qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() }),
-      ]);
-      await refetch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '恢复题目失败');
-    } finally {
-      setRestoringIds([]);
-    }
-  };
+  const { trashQuestions, isLoading, error, restoringIds, handleRestore } = useTrashQuestions(
+    open,
+    bankId,
+  );
 
   const isRestoringAll = restoringIds.length > 1;
 
@@ -98,7 +54,7 @@ export function TrashDialog({ open, onClose, bankId }: TrashDialogProps) {
         ) : (
           <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
             {trashQuestions.map((question: Question) => {
-              const info = typeMap[question.type] || { label: question.type };
+              const label = QUESTION_TYPE_LABEL_MAP[question.type] || question.type;
               const busy = restoringIds.includes(question.id);
               return (
                 <div
@@ -107,7 +63,7 @@ export function TrashDialog({ open, onClose, bankId }: TrashDialogProps) {
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center gap-2">
-                      <TypeBadge type={question.type} label={info.label} />
+                      <TypeBadge type={question.type} label={label} />
                       <span className="text-[11px] text-gray-400">#{question.id}</span>
                     </div>
                     <p className="line-clamp-2 text-sm text-gray-800 dark:text-gray-200">

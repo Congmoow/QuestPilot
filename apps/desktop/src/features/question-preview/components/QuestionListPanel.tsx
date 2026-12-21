@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -37,11 +36,11 @@ import {
   TableSkeleton,
   TypeBadge,
 } from '../../../components/ui';
-import api, { type Question, type QuestionType } from '../../../api';
-import { queryKeys } from '../../../api/queryKeys';
+import type { Question, QuestionType } from '../../../api';
 import type { QuestionPreviewState } from '../hooks/useQuestionPreview';
 import { parseUtcDate } from '../../../lib/date';
-import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
+import { QUESTION_TYPE_LABEL_MAP, QUESTION_TYPE_OPTIONS } from '../../../lib/questionTypes';
+import { useBankKnowledgeTags } from '../hooks/useBankKnowledgeTags';
 import { QuestionDetailSheet } from './QuestionDetailSheet';
 
 const KnowledgeManageDialog = lazy(
@@ -49,11 +48,11 @@ const KnowledgeManageDialog = lazy(
 );
 
 const typeMap: Record<QuestionType, { label: string }> = {
-  single: { label: '单选题' },
-  multiple: { label: '多选题' },
-  boolean: { label: '判断题' },
-  fill: { label: '填空题' },
-  short: { label: '简答题' },
+  single: { label: QUESTION_TYPE_LABEL_MAP.single },
+  multiple: { label: QUESTION_TYPE_LABEL_MAP.multiple },
+  boolean: { label: QUESTION_TYPE_LABEL_MAP.boolean },
+  fill: { label: QUESTION_TYPE_LABEL_MAP.fill },
+  short: { label: QUESTION_TYPE_LABEL_MAP.short },
 };
 
 type TypeFilterValue = QuestionType | 'all';
@@ -146,7 +145,6 @@ const QuestionListPanel = ({
   setDuplicateDialogOpen,
   handleConfirmDedup,
 }: QuestionListPanelProps) => {
-  const qc = useQueryClient();
   const [viewingQuestion, setViewingQuestion] = useState<Question | null>(null);
   const [trashDialogOpen, setTrashDialogOpen] = useState(false);
   const [examExportOpen, setExamExportOpen] = useState(false);
@@ -155,59 +153,18 @@ const QuestionListPanel = ({
   const selectedBankId = selectedBank?.id ?? null;
   const bankTotal = selectedBank?.questionCount ?? total;
 
-  const { data: knowledgePoints = [], refetch: refetchKnowledgePoints } = useQuery({
-    queryKey: queryKeys.knowledge.list(selectedBankId ?? 0),
-    queryFn: () => api.knowledge.list(selectedBankId as number).catch(() => []),
-    enabled: selectedBankId !== null,
-  });
-
-  const { data: questionKnowledgeLinks = [], refetch: refetchKnowledgeLinks } = useQuery({
-    queryKey: queryKeys.knowledge.questionLinks(selectedBankId ?? 0),
-    queryFn: () => api.knowledge.listQuestionLinks(selectedBankId as number).catch(() => []),
-    enabled: selectedBankId !== null,
-  });
-
-  useEffect(() => {
-    if (selectedBankId === null || bankTotal <= 0) return;
-    let cancelled = false;
-    void syncBankKnowledgeInBackground(selectedBankId).then((res) => {
-      if (!cancelled && res && (res.createdPoints > 0 || res.linkedQuestions > 0)) {
-        void refetchKnowledgePoints();
-        void refetchKnowledgeLinks();
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBankId, bankTotal, refetchKnowledgePoints, refetchKnowledgeLinks]);
-
-  const kpNameById = useMemo(
-    () => new Map(knowledgePoints.map((kp) => [kp.id, kp.name])),
-    [knowledgePoints],
-  );
-
-  const kpIdsByQuestionId = useMemo(() => {
-    const map = new Map<number, number[]>();
-    for (const link of questionKnowledgeLinks) {
-      const list = map.get(link.questionId);
-      if (list) list.push(link.kpId);
-      else map.set(link.questionId, [link.kpId]);
-    }
-    return map;
-  }, [questionKnowledgeLinks]);
+  const {
+    knowledgePoints,
+    kpNameById,
+    kpIdsByQuestionId,
+    refetchKnowledgePoints,
+    refetchKnowledgeLinks,
+    handleSaveQuestionKnowledgePoints,
+  } = useBankKnowledgeTags(selectedBankId, bankTotal);
 
   if (!selectedBank) return null;
 
   const isFiltered = Boolean(searchKeyword || filterType);
-
-  const handleSaveQuestionKnowledgePoints = async (questionId: number, kpIds: number[]) => {
-    await api.knowledge.linkQuestion(questionId, kpIds);
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: queryKeys.knowledge.all() }),
-      qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() }),
-      refetchKnowledgeLinks(),
-    ]);
-  };
 
   const handleSheetEdit = (question: Question) => {
     setViewingQuestion(null);
@@ -325,11 +282,11 @@ const QuestionListPanel = ({
                 className="w-full md:w-40"
               >
                 <option value="all">所有题型</option>
-                <option value="single">单选题</option>
-                <option value="multiple">多选题</option>
-                <option value="boolean">判断题</option>
-                <option value="fill">填空题</option>
-                <option value="short">简答题</option>
+                {QUESTION_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </SelectInput>
             </div>
           </div>

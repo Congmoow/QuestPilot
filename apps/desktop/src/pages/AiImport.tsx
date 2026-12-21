@@ -21,7 +21,7 @@ import {
 import { toast } from 'sonner';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Dialog from '../components/Dialog';
-import { useAppUi } from '../app/AppUiContext';
+import { useAppUi } from '../shared/ui/AppUiContext';
 import { DuotoneMagicWand } from '../components/MinimalIcons';
 import QuestionEditDialog from '../components/QuestionEditDialog';
 import {

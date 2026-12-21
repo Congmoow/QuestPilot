@@ -15,7 +15,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import Dialog from '../components/Dialog';
-import { useAppUi } from '../app/AppUiContext';
+import { useAppUi } from '../shared/ui/AppUiContext';
 import { AiChatFeatureIcon } from '../components/MinimalIcons';
 import {
   ActionButton,

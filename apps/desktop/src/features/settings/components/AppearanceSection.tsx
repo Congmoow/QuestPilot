@@ -7,7 +7,7 @@ import {
   DuotoneSun,
 } from '../../../components/MinimalIcons';
 import { ThemeContext } from '../../../shared/theme/ThemeContext';
-import { useAppUi } from '../../../app/AppUiContext';
+import { useAppUi } from '../../../shared/ui/AppUiContext';
 import { ActionButton, SurfaceCard } from '../../../components/ui';
 import { useAppUpdater } from '../../../entities/updater/useAppUpdater';
 import {

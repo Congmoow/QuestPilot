@@ -1,10 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Eye, EyeOff, Power, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { getMcpStatus, rotateMcpToken, startMcpServer, stopMcpServer } from '../../../api';
-import { queryKeys } from '../../../api/queryKeys';
 import { ActionButton, Field, SurfaceCard, TextInput } from '../../../components/ui';
+import { useMcpServer } from '../hooks/useMcpServer';
 
 const READONLY_TOOLS = [
   { name: 'list_banks', desc: '列出本地全部题库与题数' },
@@ -15,53 +13,11 @@ const READONLY_TOOLS = [
 ];
 
 const McpSection = ({ embedded = false }: { embedded?: boolean }) => {
-  const qc = useQueryClient();
   const [portInput, setPortInput] = useState('38421');
   const [showToken, setShowToken] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'token' | 'config' | null>(null);
-
-  const { data: status, isLoading } = useQuery({
-    queryKey: queryKeys.mcp.status(),
-    queryFn: getMcpStatus,
-  });
-
-  const startMutation = useMutation({
-    mutationFn: () => {
-      const parsed = Number.parseInt(portInput, 10);
-      const validPort =
-        Number.isFinite(parsed) && parsed >= 1024 && parsed <= 65535 ? parsed : 38421;
-      return startMcpServer(validPort);
-    },
-    onSuccess: (next) => {
-      qc.setQueryData(queryKeys.mcp.status(), next);
-      toast.success(`本地 MCP 服务已监听 ${next.endpoint}`);
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '启动 MCP 服务失败');
-    },
-  });
-
-  const stopMutation = useMutation({
-    mutationFn: stopMcpServer,
-    onSuccess: (next) => {
-      qc.setQueryData(queryKeys.mcp.status(), next);
-      toast.success('本地 MCP 服务已停止');
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '停止 MCP 服务失败');
-    },
-  });
-
-  const rotateMutation = useMutation({
-    mutationFn: rotateMcpToken,
-    onSuccess: (next) => {
-      qc.setQueryData(queryKeys.mcp.status(), next);
-      toast.success('已轮换 Bearer Token，旧凭证立即失效');
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '轮换 Token 失败');
-    },
-  });
+  const { status, isLoading, starting, stopping, rotating, startServer, stopServer, rotateToken } =
+    useMcpServer(portInput);
 
   const copyText = async (text: string, key: 'token' | 'config') => {
     try {
@@ -125,8 +81,8 @@ const McpSection = ({ embedded = false }: { embedded?: boolean }) => {
           <ActionButton
             variant={running ? 'danger' : 'primary'}
             icon={Power}
-            loading={startMutation.isPending || stopMutation.isPending || isLoading}
-            onClick={() => (running ? stopMutation.mutate() : startMutation.mutate())}
+            loading={starting || stopping || isLoading}
+            onClick={() => (running ? stopServer() : startServer())}
           >
             {running ? '停止服务' : '开启本地 MCP'}
           </ActionButton>
@@ -182,8 +138,8 @@ const McpSection = ({ embedded = false }: { embedded?: boolean }) => {
               size="sm"
               variant="secondary"
               icon={RefreshCw}
-              loading={rotateMutation.isPending}
-              onClick={() => rotateMutation.mutate()}
+              loading={rotating}
+              onClick={rotateToken}
             >
               轮换密钥
             </ActionButton>

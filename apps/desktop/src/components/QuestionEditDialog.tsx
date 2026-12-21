@@ -16,14 +16,9 @@ import type {
   QuestionOption,
   QuestionType,
 } from '../api';
+import { QUESTION_TYPE_OPTIONS } from '../lib/questionTypes';
 
-const typeOptions = [
-  { value: 'single', label: '单选题' },
-  { value: 'multiple', label: '多选题' },
-  { value: 'boolean', label: '判断题' },
-  { value: 'fill', label: '填空题' },
-  { value: 'short', label: '简答题' },
-];
+const typeOptions = QUESTION_TYPE_OPTIONS;
 
 type QuestionEditDialogErrors = {
   content?: string;

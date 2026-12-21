@@ -1,61 +1,27 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Cpu, Download, HardDrive, Trash2, X } from 'lucide-react';
-import { toast } from 'sonner';
-import { deleteSemanticModel, getSemanticModelStatus, setSemanticModelBackend } from '../../../api';
-import { queryKeys } from '../../../api/queryKeys';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import { ActionButton, SelectInput } from '../../../components/ui';
 import {
   cancelSemanticModelDownload,
   setSemanticDownloadSource,
-  startSemanticModelDownload,
   useSemanticModelDownload,
   type SemanticDownloadSource,
 } from '../semanticDownloadStore';
+import { useSemanticModel } from '../hooks/useSemanticModel';
 
 function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function LocalSemanticModelCard() {
-  const qc = useQueryClient();
   const { downloading, source: downloadSource, progress } = useSemanticModelDownload();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-
-  const { data: status, isLoading } = useQuery({
-    queryKey: queryKeys.semantic.modelStatus(),
-    queryFn: getSemanticModelStatus,
-  });
-
-  const switchMutation = useMutation({
-    mutationFn: (backend: 'ngram' | 'bge-small-zh-v1.5') => setSemanticModelBackend(backend),
-    onSuccess: (next) => {
-      qc.setQueryData(queryKeys.semantic.modelStatus(), next);
-      toast.success(
-        next.activeBackend === 'bge-small-zh-v1.5'
-          ? '已切换为本地 BGE-Small-ZH 512 维语义模型（下次查重/检索自动增量重建索引）'
-          : '已切换回轻量哈希 n-gram 引擎并释放模型内存',
-      );
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '切换语义检索引擎失败');
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: deleteSemanticModel,
-    onSuccess: (next) => {
-      qc.setQueryData(queryKeys.semantic.modelStatus(), next);
-      toast.success('已删除本地语义模型并释放磁盘空间');
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '删除本地语义模型失败');
-    },
-  });
+  const { status, isLoading, switching, deleting, switchBackend, deleteModel, startDownload } =
+    useSemanticModel();
 
   const handleDownload = () => {
-    void startSemanticModelDownload(qc, status?.expectedSizeBytes);
+    startDownload();
   };
 
   const handleAbort = () => {
@@ -145,8 +111,8 @@ export function LocalSemanticModelCard() {
               <ActionButton
                 size="sm"
                 variant={isBgeActive ? 'secondary' : 'primary'}
-                loading={switchMutation.isPending}
-                onClick={() => switchMutation.mutate(isBgeActive ? 'ngram' : 'bge-small-zh-v1.5')}
+                loading={switching}
+                onClick={() => switchBackend(isBgeActive ? 'ngram' : 'bge-small-zh-v1.5')}
               >
                 {isBgeActive ? '切回轻量 n-gram（省内存）' : '启用 BGE-Small-ZH 模型'}
               </ActionButton>
@@ -154,7 +120,7 @@ export function LocalSemanticModelCard() {
                 size="sm"
                 variant="secondary"
                 icon={Trash2}
-                loading={deleteMutation.isPending}
+                loading={deleting}
                 onClick={() => setConfirmDeleteOpen(true)}
               >
                 删除权重
@@ -196,7 +162,7 @@ export function LocalSemanticModelCard() {
         onClose={() => setConfirmDeleteOpen(false)}
         onConfirm={() => {
           setConfirmDeleteOpen(false);
-          deleteMutation.mutate();
+          deleteModel();
         }}
         title="删除本地语义模型"
         message="删除后将释放约 92 MB 磁盘空间，并自动切回零体积轻量哈希 n-gram 检索引擎，题库数据不受影响。"

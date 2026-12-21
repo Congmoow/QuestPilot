@@ -1,9 +1,4 @@
 import type { TypeLabelMap } from '../types/viewModels';
+import { QUESTION_TYPE_LABEL_MAP } from './questionTypes';
 
-export const TYPE_LABELS: TypeLabelMap = {
-  single: '单选题',
-  multiple: '多选题',
-  boolean: '判断题',
-  fill: '填空题',
-  short: '简答题',
-};
+export const TYPE_LABELS: TypeLabelMap = QUESTION_TYPE_LABEL_MAP;

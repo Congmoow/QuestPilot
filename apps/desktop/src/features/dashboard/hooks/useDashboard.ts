@@ -13,6 +13,7 @@ import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { queryKeys } from '../../../api/queryKeys';
 import { TYPE_CHART_COLORS, TYPE_CHART_COLORS_DARK } from '../../../lib/semanticColors';
 import { formatOperationTime, parseUtcDate } from '../../../lib/date';
+import { QUESTION_TYPE_ORDER } from '../../../lib/questionTypes';
 import { syncAllBanksKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
 
 export { formatOperationTime, parseUtcDate };
@@ -22,7 +23,7 @@ const EMPTY_PRACTICE_RECORDS: Array<{
   createdAt?: unknown;
 }> = [];
 
-export const TYPE_ORDER = ['single', 'multiple', 'boolean', 'fill', 'short'];
+export const TYPE_ORDER = [...QUESTION_TYPE_ORDER];
 export const TYPE_COLORS = TYPE_CHART_COLORS;
 export const TYPE_COLORS_DARK = TYPE_CHART_COLORS_DARK;
 

@@ -5,6 +5,7 @@ import {
   setLocale as setParaglideLocale,
 } from '../../paraglide/runtime';
 import * as m from '../../paraglide/messages';
+import { lookupErrorMessage } from './errorMessages';
 
 export type LocaleCode = 'zh-CN' | 'en';
 
@@ -144,9 +145,8 @@ export function translateAppError(error: unknown, fallback?: string): string {
         ? (error as { message: string }).message
         : '';
     if (message) return message;
-    if (code.includes('DATABASE')) return m.error_database();
-    if (code.includes('VALIDATION') || code.includes('INVALID')) return m.error_validation();
-    if (code.includes('AI') || code.includes('NETWORK')) return m.error_network();
+    const mapped = lookupErrorMessage(code, currentRuntimeLocale);
+    if (mapped) return mapped;
   }
   if (error instanceof Error && error.message) {
     return error.message;

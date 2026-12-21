@@ -1,7 +1,7 @@
 import { Suspense, lazy, useState, useEffect, useCallback, useMemo, useRef, type FC } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { ArrowUp, Loader2, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
-import { AppUiContext } from '../app/AppUiContext';
+import { AppUiContext } from '../shared/ui/AppUiContext';
 import { APP_NAV_ITEMS, SIDEBAR_NAV_ITEMS } from '../app/navigation';
 import { cn } from '../lib/utils';
 import { SidebarSettingsIcon } from './SidebarIcons';

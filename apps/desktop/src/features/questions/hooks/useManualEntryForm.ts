@@ -7,6 +7,7 @@ import type { DraftData, QuestionOption, QuestionType } from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { useQuestionMutations } from '../../../entities/questions/useQuestions';
 import { countFillBlanks } from '../../../lib/fillBlank';
+import { QUESTION_TYPE_SPECS } from '../../../lib/questionTypes';
 import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
 import {
   buildManualEntrySubmitPayload,
@@ -46,13 +47,10 @@ const initialFormValues = (): ManualEntryFormValues => ({
   ...initialFormData(),
 });
 
-export const questionTypes: QuestionTypeTab[] = [
-  { id: 'single', label: '单选题' },
-  { id: 'multiple', label: '多选题' },
-  { id: 'boolean', label: '判断题' },
-  { id: 'fill', label: '填空题' },
-  { id: 'short', label: '简答题' },
-];
+export const questionTypes: QuestionTypeTab[] = QUESTION_TYPE_SPECS.map((spec) => ({
+  id: spec.id,
+  label: spec.label,
+}));
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
