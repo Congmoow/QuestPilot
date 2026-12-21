@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -380,4 +382,32 @@ pub struct DailyActivityPoint {
     pub date: String,
     pub attempt_count: i64,
     pub correct_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyDatabaseCandidate {
+    pub path: String,
+    pub exists: bool,
+    pub has_user_data: bool,
+    pub inspect_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyDatabaseStatus {
+    pub target_path: String,
+    pub target_exists: bool,
+    pub target_has_user_data: bool,
+    pub candidates: Vec<LegacyDatabaseCandidate>,
+    pub recommended_action: String,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyDatabaseReplaceResult {
+    pub success: bool,
+    pub backup_path: Option<PathBuf>,
+    pub source_path: PathBuf,
+    pub target_path: PathBuf,
 }

@@ -3,9 +3,9 @@ use std::fs;
 use base64::Engine;
 use qp_domain::AppError;
 use qp_ingest::{
-    DocumentExtractResult, IngestParseResult, export_anki_apkg, extract_document_bytes,
-    parse_document_bytes,
+    DocumentExtractResult, IngestParseResult, extract_document_bytes, parse_document_bytes,
 };
+use qp_store::export_anki_apkg;
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 

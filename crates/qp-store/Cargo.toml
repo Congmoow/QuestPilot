@@ -7,14 +7,17 @@ license.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+blake3.workspace = true
+crc32fast.workspace = true
+flate2.workspace = true
 keyring.workspace = true
 qp-app = { path = "../qp-app" }
 qp-domain = { path = "../qp-domain" }
 qp-embed = { path = "../qp-embed" }
 serde.workspace = true
 serde_json.workspace = true
-specta.workspace = true
 sqlx.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 

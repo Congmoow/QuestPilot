@@ -11,7 +11,6 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use qp_app::SettingsPort;
 use qp_domain::AppError;
 #[cfg(feature = "local-bert")]
 use qp_embed::local_bert::LocalBertEmbedder;
@@ -141,7 +140,10 @@ pub async fn build_status_with_state(state: &AppState) -> SemanticModelStatus {
     let model_dir = state.semantic_model_dir();
     let (downloaded, disk_size_bytes) = inspect_model_dir(&model_dir);
 
-    let persisted = SettingsPort::get_setting(store.as_ref(), SETTING_SEMANTIC_BACKEND)
+    let persisted = store
+        .ports()
+        .settings
+        .get_setting(SETTING_SEMANTIC_BACKEND)
         .await
         .ok()
         .flatten();
@@ -380,12 +382,11 @@ pub async fn semantic_model_download(
 
     let store = state.current_store().await;
     store.set_embedder(embedder);
-    let _ = SettingsPort::set_setting(
-        store.as_ref(),
-        SETTING_SEMANTIC_BACKEND,
-        BGE_SMALL_ZH_BACKEND_KEY,
-    )
-    .await;
+    let _ = store
+        .ports()
+        .settings
+        .set_setting(SETTING_SEMANTIC_BACKEND, BGE_SMALL_ZH_BACKEND_KEY)
+        .await;
 
     let status = build_status_with_state(&state).await;
     let _ = on_event.send(SemanticModelDownloadEvent::Completed {
@@ -408,7 +409,10 @@ pub async fn set_backend_with_state(
     match backend.trim() {
         NGRAM_BACKEND_KEY => {
             store.set_embedder(Arc::new(LocalNgramEmbedder::default()));
-            SettingsPort::set_setting(store.as_ref(), SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
+            store
+                .ports()
+                .settings
+                .set_setting(SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
                 .await?;
             Ok(build_status_with_state(state).await)
         }
@@ -423,12 +427,11 @@ pub async fn set_backend_with_state(
             let embedder = load_local_bert_embedder(model_dir).await?;
 
             store.set_embedder(embedder);
-            SettingsPort::set_setting(
-                store.as_ref(),
-                SETTING_SEMANTIC_BACKEND,
-                BGE_SMALL_ZH_BACKEND_KEY,
-            )
-            .await?;
+            store
+                .ports()
+                .settings
+                .set_setting(SETTING_SEMANTIC_BACKEND, BGE_SMALL_ZH_BACKEND_KEY)
+                .await?;
             Ok(build_status_with_state(state).await)
         }
         other => Err(AppError::config(format!("不支持的语义引擎类型: {other}"))),
@@ -450,7 +453,11 @@ pub async fn delete_model_with_state(state: &AppState) -> Result<SemanticModelSt
     let store = state.current_store().await;
     // 先切换回轻量 n-gram 释放内存中的 mmap 句柄，避免 Windows 文件锁阻止删除 model.safetensors
     store.set_embedder(Arc::new(LocalNgramEmbedder::default()));
-    SettingsPort::set_setting(store.as_ref(), SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY).await?;
+    store
+        .ports()
+        .settings
+        .set_setting(SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
+        .await?;
 
     let model_dir = state.semantic_model_dir();
     if model_dir.exists() {

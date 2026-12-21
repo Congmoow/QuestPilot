@@ -63,12 +63,24 @@ impl AppState {
             last_checked_update: Arc::new(Mutex::new(None)),
         };
 
+        // 启动时显式执行历史明文密钥与单套配置迁移，保证后续纯读路径无副作用
+        if let Err(err) = state
+            .services()
+            .await
+            .migrate_legacy_api_config_if_needed()
+            .await
+        {
+            tracing::warn!(error = %err, "启动时迁移历史 API 配置失败，将在后续写入时重试");
+        }
+
         // 若用户曾按需下载并启用了本地 BGE 语义模型，则在后台懒加载以免拖慢窗口冷启动
-        let desired_backend =
-            qp_app::SettingsPort::get_setting(store_arc.as_ref(), "semantic_embed_backend")
-                .await
-                .ok()
-                .flatten();
+        let desired_backend = store_arc
+            .ports()
+            .settings
+            .get_setting("semantic_embed_backend")
+            .await
+            .ok()
+            .flatten();
         #[cfg(feature = "local-bert")]
         {
             let model_dir = state.semantic_model_dir();
@@ -118,7 +130,7 @@ impl AppState {
 
     pub async fn services(&self) -> AppServices {
         let store = self.store.read().await.clone();
-        AppServices::new(store, self.secrets.clone())
+        AppServices::from_ports(store.ports(), self.secrets.clone())
     }
 
     pub fn store_slot(&self) -> Arc<RwLock<Arc<SqliteStore>>> {
@@ -209,7 +221,7 @@ impl AppState {
             let secrets = secrets_ref.clone();
             Box::pin(async move {
                 let store = store_lock.read().await.clone();
-                AppServices::new(store, secrets)
+                AppServices::from_ports(store.ports(), secrets)
             })
         });
         self.mcp
@@ -296,7 +308,7 @@ impl AppState {
 
         let mut guard = self.store.write().await;
         let previous_embedder = guard.current_embedder();
-        guard.pool().close().await;
+        guard.close().await;
 
         let result = replace_target_with_legacy_candidate(
             &self.db_path,

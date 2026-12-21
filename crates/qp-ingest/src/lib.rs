@@ -1,12 +1,10 @@
-//! 多格式题库摄取与生态导出引擎（`qp-ingest`）。
+//! 多格式题库摄取引擎（`qp-ingest`）。
 //!
 //! 完整支持：
 //! - Word `.docx`（正文段落、标题层级、Word 表格、OMML `<m:oMath>` 公式转 LaTeX 与纯图内嵌提取）及 `.doc`（OLE2/CFB Piece Table / RTF / HTML）；
 //! - PDF `.pdf`（基于 `pdf_oxide` 的完整中英文 ToUnicode / CJK 分页 Markdown 提取与扫描件页面图片提取）；
-//! - Excel `.xlsx` / `.xlsm` / `.xls` / `.xlsb` / `.ods`（基于 `calamine` 的多工作表解析与 Markdown 表格输出）；
-//! - Anki `.apkg` 导出（生成标准 `collection.anki2` SQLite + `media` 压缩包）。
+//! - Excel `.xlsx` / `.xlsm` / `.xls` / `.xlsb` / `.ods`（基于 `calamine` 的多工作表解析与 Markdown 表格输出）。
 
-pub mod apkg;
 pub mod doc;
 pub mod docx;
 pub mod omml;
@@ -20,7 +18,6 @@ use encoding_rs::{GBK, UTF_16BE, UTF_16LE};
 use qp_domain::CreateQuestionInput;
 use serde::{Deserialize, Serialize};
 
-pub use apkg::export_anki_apkg;
 pub use doc::{extract_doc_bytes, parse_doc_bytes};
 pub use docx::{extract_docx_bytes, parse_docx_bytes};
 pub use omml::omml_xml_to_latex;
@@ -154,12 +151,9 @@ mod tests {
     use std::io::{Cursor, Write};
 
     use cfb::CompoundFile;
-    use qp_domain::Question;
-    use serde_json::json;
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     use super::*;
-    use crate::zip_io::{ZipArchive, write_zip_bytes};
+    use crate::zip_io::write_zip_bytes;
 
     #[test]
     fn parses_synthetic_docx_with_omml_formula_into_structured_questions() {
@@ -628,63 +622,5 @@ mod tests {
         assert_eq!(parsed.questions.len(), 2);
         assert_eq!(parsed.questions[0].r#type, "boolean");
         assert_eq!(parsed.questions[1].r#type, "short");
-    }
-
-    #[tokio::test]
-    async fn exports_valid_anki_apkg_with_readable_sqlite_collection() {
-        let questions = vec![
-            Question {
-                id: 1,
-                bank_id: 1,
-                r#type: "single".into(),
-                content: "HTTP 默认端口是多少？".into(),
-                options: Some(json!([
-                    { "id": "A", "text": "80" },
-                    { "id": "B", "text": "443" }
-                ])),
-                answer: "A".into(),
-                analysis: Some("HTTPS 默认 443，HTTP 默认 80".into()),
-                created_at: "2026-01-01 00:00:00".into(),
-                updated_at: "2026-01-01 00:00:00".into(),
-            },
-            Question {
-                id: 2,
-                bank_id: 1,
-                r#type: "boolean".into(),
-                content: "TCP 是面向连接的可靠传输协议".into(),
-                options: None,
-                answer: "正确".into(),
-                analysis: None,
-                created_at: "2026-01-01 00:00:00".into(),
-                updated_at: "2026-01-01 00:00:00".into(),
-            },
-        ];
-
-        let apkg = export_anki_apkg("网络基础牌组", &questions).await.unwrap();
-        let archive = ZipArchive::parse(&apkg).unwrap();
-        assert!(archive.has_entry("collection.anki2"));
-        assert_eq!(archive.read_entry_utf8("media").unwrap(), "{}");
-
-        let tmp = tempfile::tempdir().unwrap();
-        let extracted = tmp.path().join("collection.anki2");
-        std::fs::write(&extracted, archive.read_entry("collection.anki2").unwrap()).unwrap();
-
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(SqliteConnectOptions::new().filename(&extracted))
-            .await
-            .unwrap();
-        let note_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let card_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cards")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        pool.close().await;
-
-        assert_eq!(note_count, 2);
-        assert_eq!(card_count, 2);
     }
 }

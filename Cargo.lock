@@ -5018,9 +5018,6 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
- "sqlx",
- "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -5043,13 +5040,15 @@ name = "qp-store"
 version = "2.0.0-beta.3"
 dependencies = [
  "async-trait",
+ "blake3",
+ "crc32fast",
+ "flate2",
  "keyring",
  "qp-app",
  "qp-domain",
  "qp-embed",
  "serde",
  "serde_json",
- "specta",
  "sqlx",
  "tempfile",
  "tokio",

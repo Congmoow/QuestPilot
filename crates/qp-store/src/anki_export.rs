@@ -1,12 +1,17 @@
 //! Anki `.apkg` 导出器：构建真实 Anki 2.1 SQLite `collection.anki2` 并打包为 `.apkg` ZIP。
 
 use std::fmt::Write as _;
+use std::io::Write;
 
+use flate2::Compression;
+use flate2::write::DeflateEncoder;
 use qp_domain::{DomainError, ErrorCode, Question};
 use serde_json::json;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-use crate::zip_io::write_zip_bytes;
+const EOCD_SIG: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
+const CENTRAL_DIR_SIG: u32 = 0x0201_4b50;
+const LOCAL_HEADER_SIG: u32 = 0x0403_4b50;
 
 #[derive(serde::Deserialize)]
 struct OptionRow {
@@ -57,6 +62,80 @@ fn field_checksum(front_plain: &str) -> i64 {
     let digest = blake3::hash(front_plain.as_bytes());
     let b = digest.as_bytes();
     i64::from(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// 将内存文件集合打包为标准 Deflate ZIP 字节流（纯 Rust，仅依赖 `flate2` 与 `crc32fast`）。
+fn write_zip_bytes(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::<u8>::with_capacity(4096);
+    let mut central_dir = Vec::<u8>::with_capacity(512);
+
+    for &(name, raw) in entries {
+        let local_offset = out.len() as u32;
+        let crc = crc32fast::hash(raw);
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+        encoder
+            .write_all(raw)
+            .map_err(|e| format!("压缩 {name} 失败: {e}"))?;
+        let compressed = encoder
+            .finish()
+            .map_err(|e| format!("完成压缩 {name} 失败: {e}"))?;
+
+        let name_bytes = name.as_bytes();
+        let name_len = name_bytes.len() as u16;
+        let comp_len = compressed.len() as u32;
+        let uncomp_len = raw.len() as u32;
+
+        // Local File Header
+        out.extend_from_slice(&LOCAL_HEADER_SIG.to_le_bytes());
+        out.extend_from_slice(&20_u16.to_le_bytes());
+        out.extend_from_slice(&0x0800_u16.to_le_bytes());
+        out.extend_from_slice(&8_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&comp_len.to_le_bytes());
+        out.extend_from_slice(&uncomp_len.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(&compressed);
+
+        // Central Directory File Header
+        central_dir.extend_from_slice(&CENTRAL_DIR_SIG.to_le_bytes());
+        central_dir.extend_from_slice(&20_u16.to_le_bytes());
+        central_dir.extend_from_slice(&20_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0x0800_u16.to_le_bytes());
+        central_dir.extend_from_slice(&8_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0_u16.to_le_bytes());
+        central_dir.extend_from_slice(&crc.to_le_bytes());
+        central_dir.extend_from_slice(&comp_len.to_le_bytes());
+        central_dir.extend_from_slice(&uncomp_len.to_le_bytes());
+        central_dir.extend_from_slice(&name_len.to_le_bytes());
+        central_dir.extend_from_slice(&0_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0_u16.to_le_bytes());
+        central_dir.extend_from_slice(&0_u32.to_le_bytes());
+        central_dir.extend_from_slice(&local_offset.to_le_bytes());
+        central_dir.extend_from_slice(name_bytes);
+    }
+
+    let cd_offset = out.len() as u32;
+    let cd_size = central_dir.len() as u32;
+    out.extend_from_slice(&central_dir);
+
+    let count = entries.len() as u16;
+    out.extend_from_slice(&EOCD_SIG);
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+
+    Ok(out)
 }
 
 /// 将指定题库题目导出为标准 Anki `.apkg` 字节流（可直接双击或导入 Anki Desktop / AnkiDroid）。
@@ -281,4 +360,104 @@ pub async fn export_anki_apkg(
 
     write_zip_bytes(&[("collection.anki2", &sqlite_bytes), ("media", b"{}")])
         .map_err(|e| DomainError::Config(format!("打包 Anki .apkg 失败: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use flate2::read::DeflateDecoder;
+
+    use super::*;
+
+    fn read_zip_entry(zip: &[u8], target: &str) -> Option<Vec<u8>> {
+        let mut pos = 0usize;
+        while pos + 30 <= zip.len() {
+            if u32::from_le_bytes([zip[pos], zip[pos + 1], zip[pos + 2], zip[pos + 3]])
+                != LOCAL_HEADER_SIG
+            {
+                break;
+            }
+            let comp_method = u16::from_le_bytes([zip[pos + 8], zip[pos + 9]]);
+            let comp_size =
+                u32::from_le_bytes([zip[pos + 18], zip[pos + 19], zip[pos + 20], zip[pos + 21]])
+                    as usize;
+            let name_len = u16::from_le_bytes([zip[pos + 26], zip[pos + 27]]) as usize;
+            let extra_len = u16::from_le_bytes([zip[pos + 28], zip[pos + 29]]) as usize;
+            let name_start = pos + 30;
+            let data_start = name_start + name_len + extra_len;
+            let data_end = data_start + comp_size;
+            let name = std::str::from_utf8(&zip[name_start..name_start + name_len]).ok()?;
+            let slice = &zip[data_start..data_end];
+            if name == target {
+                if comp_method == 8 {
+                    let mut out = Vec::new();
+                    DeflateDecoder::new(slice).read_to_end(&mut out).ok()?;
+                    return Some(out);
+                }
+                return Some(slice.to_vec());
+            }
+            pos = data_end;
+        }
+        None
+    }
+
+    #[tokio::test]
+    async fn exports_valid_anki_apkg_with_readable_sqlite_collection() {
+        let questions = vec![
+            Question {
+                id: 1,
+                bank_id: 1,
+                r#type: "single".into(),
+                content: "HTTP 默认端口是多少？".into(),
+                options: Some(json!([
+                    { "id": "A", "text": "80" },
+                    { "id": "B", "text": "443" }
+                ])),
+                answer: "A".into(),
+                analysis: Some("HTTPS 默认 443，HTTP 默认 80".into()),
+                created_at: "2026-01-01 00:00:00".into(),
+                updated_at: "2026-01-01 00:00:00".into(),
+            },
+            Question {
+                id: 2,
+                bank_id: 1,
+                r#type: "boolean".into(),
+                content: "TCP 是面向连接的可靠传输协议".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+                created_at: "2026-01-01 00:00:00".into(),
+                updated_at: "2026-01-01 00:00:00".into(),
+            },
+        ];
+
+        let apkg = export_anki_apkg("网络基础牌组", &questions).await.unwrap();
+        let media = read_zip_entry(&apkg, "media").expect("missing media entry");
+        assert_eq!(String::from_utf8(media).unwrap(), "{}");
+
+        let sqlite_bytes =
+            read_zip_entry(&apkg, "collection.anki2").expect("missing collection.anki2 entry");
+        let tmp = tempfile::tempdir().unwrap();
+        let extracted = tmp.path().join("collection.anki2");
+        std::fs::write(&extracted, &sqlite_bytes).unwrap();
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(&extracted))
+            .await
+            .unwrap();
+        let note_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let card_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cards")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+
+        assert_eq!(note_count, 2);
+        assert_eq!(card_count, 2);
+    }
 }

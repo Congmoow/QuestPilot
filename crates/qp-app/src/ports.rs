@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use async_trait::async_trait;
 use qp_domain::{
     AutoKnowledgeAssignment, AutoKnowledgeResult, BankKnowledgeOverview, ChangeEvent, ChatHistory,
@@ -9,6 +12,49 @@ use qp_domain::{
     TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
 };
 use serde_json::Value;
+
+/// 应用层时钟抽象，便于领域服务与单元测试解耦系统时间。
+pub trait Clock: Send + Sync {
+    fn now_utc_sqlite(&self) -> String;
+    fn now_unix_millis(&self) -> i64;
+}
+
+/// 生产环境默认系统时钟。
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_utc_sqlite(&self) -> String {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let days = secs.div_euclid(86_400);
+        let secs_of_day = secs.rem_euclid(86_400);
+        let hour = secs_of_day / 3600;
+        let minute = (secs_of_day % 3600) / 60;
+        let second = secs_of_day % 60;
+
+        let z = days + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = (z - era * 146_097) as u64;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+        let y = (yoe as i64) + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = y + if m <= 2 { 1 } else { 0 };
+        format!("{year:04}-{m:02}-{d:02} {hour:02}:{minute:02}:{second:02}")
+    }
+
+    fn now_unix_millis(&self) -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+}
 
 /// 系统密钥库抽象，支持生产环境（Windows 凭据管理器 / macOS Keychain）与测试环境内存实现解耦。
 pub trait SecretStore: Send + Sync {
@@ -184,6 +230,19 @@ pub trait SettingsPort: Send + Sync {
     async fn get_setting(&self, key: &str) -> Result<Option<String>, DomainError>;
     async fn set_setting(&self, key: &str, value: &str) -> Result<(), DomainError>;
     async fn delete_setting(&self, key: &str) -> Result<(), DomainError>;
+    async fn apply_settings_batch(
+        &self,
+        upserts: &[(&str, &str)],
+        deletes: &[&str],
+    ) -> Result<(), DomainError> {
+        for &(key, value) in upserts {
+            self.set_setting(key, value).await?;
+        }
+        for &key in deletes {
+            self.delete_setting(key).await?;
+        }
+        Ok(())
+    }
     async fn add_operation_log(&self, action: &str, detail: &str) -> Result<(), DomainError>;
 }
 
@@ -246,6 +305,7 @@ pub trait ReviewPort: Send + Sync {
         question_id: i64,
         rating: FsrsRating,
         params: &FsrsParameters,
+        wrong_book_threshold: u32,
     ) -> Result<FsrsReviewOutcome, DomainError>;
     async fn get_forecast(
         &self,
@@ -338,41 +398,20 @@ pub trait SemanticPort: Send + Sync {
     fn active_embedder_id(&self) -> String;
 }
 
-/// 聚合端口，由 `qp-store` 实现一次并在应用启动时注入 `AppServices`。
-pub trait StoreBackend:
-    BankPort
-    + QuestionPort
-    + PracticePort
-    + WrongBookPort
-    + StatsPort
-    + SettingsPort
-    + DraftPort
-    + PromptPort
-    + ChatHistoryPort
-    + MaintenancePort
-    + ReviewPort
-    + KnowledgePort
-    + SemanticPort
-    + Send
-    + Sync
-{
-}
-
-impl<T> StoreBackend for T where
-    T: BankPort
-        + QuestionPort
-        + PracticePort
-        + WrongBookPort
-        + StatsPort
-        + SettingsPort
-        + DraftPort
-        + PromptPort
-        + ChatHistoryPort
-        + MaintenancePort
-        + ReviewPort
-        + KnowledgePort
-        + SemanticPort
-        + Send
-        + Sync
-{
+/// 聚合 13 个窄仓储端口句柄，由 `qp-store::SqliteStore::ports()` 构造并注入 `AppServices`。
+#[derive(Clone)]
+pub struct AppPorts {
+    pub banks: Arc<dyn BankPort>,
+    pub questions: Arc<dyn QuestionPort>,
+    pub practice: Arc<dyn PracticePort>,
+    pub wrong_book: Arc<dyn WrongBookPort>,
+    pub stats: Arc<dyn StatsPort>,
+    pub settings: Arc<dyn SettingsPort>,
+    pub draft: Arc<dyn DraftPort>,
+    pub prompts: Arc<dyn PromptPort>,
+    pub chat_history: Arc<dyn ChatHistoryPort>,
+    pub maintenance: Arc<dyn MaintenancePort>,
+    pub review: Arc<dyn ReviewPort>,
+    pub knowledge: Arc<dyn KnowledgePort>,
+    pub semantic: Arc<dyn SemanticPort>,
 }

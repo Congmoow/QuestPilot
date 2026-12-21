@@ -552,7 +552,7 @@ mod tests {
     async fn local_mcp_enforces_bearer_auth_and_serves_readonly_tools() {
         let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
         let secrets = Arc::new(InMemorySecretStore::default());
-        let app = AppServices::new(store.clone(), secrets.clone());
+        let app = AppServices::from_ports(store.ports(), secrets.clone());
         let bank = app
             .create_bank(CreateQuestionBankInput {
                 name: "MCP 测试题库".into(),
@@ -576,7 +576,7 @@ mod tests {
         let provider: ServicesProvider = Arc::new(move || {
             let s = store.clone();
             let sec = secrets.clone();
-            Box::pin(async move { AppServices::new(s, sec) })
+            Box::pin(async move { AppServices::from_ports(s.ports(), sec) })
         });
 
         let manager = LocalMcpManager::new();

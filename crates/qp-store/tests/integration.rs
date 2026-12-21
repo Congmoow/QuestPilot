@@ -1,7 +1,7 @@
 use std::fs;
 use std::sync::Arc;
 
-use qp_app::{AppServices, SecretStore, SettingsPort};
+use qp_app::{AppServices, SecretStore};
 use qp_domain::{
     ApiConfig, CreateQuestionBankInput, CreateQuestionInput, PracticeRecordInput,
     WrongBookPracticeResult,
@@ -16,7 +16,7 @@ use tempfile::TempDir;
 async fn full_crud_revisions_trash_dedup_and_change_log() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
     let secrets = Arc::new(InMemorySecretStore::default());
-    let app = AppServices::new(store.clone(), secrets);
+    let app = AppServices::from_ports(store.ports(), secrets);
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -122,7 +122,7 @@ async fn full_crud_revisions_trash_dedup_and_change_log() {
 #[tokio::test]
 async fn wrong_book_writes_immutable_attempts_and_respects_threshold() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -248,7 +248,7 @@ async fn upgrades_v1_9_database_with_automatic_backup_and_scrubs_plaintext_key()
     assert!(std::path::Path::new(backup).exists());
 
     let secrets = Arc::new(InMemorySecretStore::default());
-    let app = AppServices::new(store.clone(), secrets.clone());
+    let app = AppServices::from_ports(store.ports(), secrets.clone());
 
     // 验证数据完整保留且孤儿错题被清理
     let banks = app.list_banks().await.unwrap();
@@ -273,15 +273,25 @@ async fn upgrades_v1_9_database_with_automatic_backup_and_scrubs_plaintext_key()
     assert_eq!(chats.len(), 1);
     assert_eq!(chats[0].id, 5);
 
-    // 3. 读取 API 配置应将历史明文密钥迁入 SecretStore 并清除 SQLite 明文
+    // 3. 纯读 API 配置不产生副作用；显式迁移后才将历史明文密钥迁入 SecretStore 并清除 SQLite 明文
     let public_cfg = app.get_public_api_config().await.unwrap();
     assert!(public_cfg.has_api_key);
     assert_eq!(public_cfg.api_key, "");
+    assert_eq!(secrets.read_api_key(), None);
+    app.migrate_legacy_api_config_if_needed().await.unwrap();
     assert_eq!(
         secrets.read_api_key().as_deref(),
         Some("sk-legacy-plaintext-1234567890")
     );
-    assert_eq!(store.get_setting("ai_api_key").await.unwrap(), None);
+    assert_eq!(
+        store
+            .ports()
+            .settings
+            .get_setting("ai_api_key")
+            .await
+            .unwrap(),
+        None
+    );
 
     // 4. 写入新密钥也不得在 SQLite 留明文
     app.set_api_config(ApiConfig {
@@ -296,7 +306,15 @@ async fn upgrades_v1_9_database_with_automatic_backup_and_scrubs_plaintext_key()
         secrets.read_api_key().as_deref(),
         Some("sk-new-secret-9876543210")
     );
-    assert_eq!(store.get_setting("ai_api_key").await.unwrap(), None);
+    assert_eq!(
+        store
+            .ports()
+            .settings
+            .get_setting("ai_api_key")
+            .await
+            .unwrap(),
+        None
+    );
 
     // 5. 二次打开幂等（不再触发迁移）
     drop(app);
@@ -329,7 +347,7 @@ async fn detects_corrupted_sqlite_file_on_open() {
 #[tokio::test]
 async fn practice_record_and_stats_roundtrip() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -358,7 +376,7 @@ async fn practice_record_and_stats_roundtrip() {
 #[tokio::test]
 async fn batch_import_draft_prompts_and_dashboard_stats() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -439,8 +457,8 @@ async fn legacy_electron_candidate_discovery_and_backup_replace() {
 
     // 准备一个有数据的 Electron 旧库和一个有数据的目标库
     let legacy_store = Arc::new(SqliteStore::open(&legacy_path).await.unwrap());
-    let legacy_app = AppServices::new(
-        legacy_store.clone(),
+    let legacy_app = AppServices::from_ports(
+        legacy_store.ports(),
         Arc::new(InMemorySecretStore::default()),
     );
     legacy_app
@@ -455,8 +473,8 @@ async fn legacy_electron_candidate_discovery_and_backup_replace() {
     drop(legacy_store);
 
     let target_store = Arc::new(SqliteStore::open(&target_path).await.unwrap());
-    let target_app = AppServices::new(
-        target_store.clone(),
+    let target_app = AppServices::from_ports(
+        target_store.ports(),
         Arc::new(InMemorySecretStore::default()),
     );
     target_app
@@ -488,7 +506,10 @@ async fn legacy_electron_candidate_discovery_and_backup_replace() {
     assert!(replaced.backup_path.as_ref().unwrap().exists());
 
     let after_store = Arc::new(SqliteStore::open(&target_path).await.unwrap());
-    let after_app = AppServices::new(after_store, Arc::new(InMemorySecretStore::default()));
+    let after_app = AppServices::from_ports(
+        after_store.ports(),
+        Arc::new(InMemorySecretStore::default()),
+    );
     let banks = after_app.list_banks().await.unwrap();
     assert_eq!(banks.len(), 1);
     assert_eq!(banks[0].name, "旧版题库");
@@ -498,7 +519,7 @@ async fn legacy_electron_candidate_discovery_and_backup_replace() {
 async fn broadcast_change_feed_delivers_committed_batches_in_order() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
     let mut rx = store.subscribe_changes();
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -575,7 +596,7 @@ impl SecretStore for FailingSecretStore {
 #[tokio::test]
 async fn secret_store_write_failure_never_persists_plaintext_api_key() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(FailingSecretStore));
+    let app = AppServices::from_ports(store.ports(), Arc::new(FailingSecretStore));
 
     let err = app
         .set_api_config(ApiConfig {
@@ -610,7 +631,7 @@ async fn vacuum_snapshot_captures_live_wal_writes_and_passes_quick_check() {
     let snapshot_path = dir.path().join("backups").join("manual-snapshot.db");
 
     let store = Arc::new(SqliteStore::open(&db_path).await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -655,7 +676,8 @@ async fn vacuum_snapshot_captures_live_wal_writes_and_passes_quick_check() {
     // 独立打开快照文件并校验完整性与全部数据
     let snap_store = Arc::new(SqliteStore::open(&snapshot_path).await.unwrap());
     assert!(snap_store.health().ok);
-    let snap_app = AppServices::new(snap_store, Arc::new(InMemorySecretStore::default()));
+    let snap_app =
+        AppServices::from_ports(snap_store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let banks = snap_app.list_banks().await.unwrap();
     assert_eq!(banks.len(), 1);
@@ -671,8 +693,8 @@ async fn concurrent_wal_reads_and_writes_never_hit_sqlite_busy() {
     let dir = TempDir::new().unwrap();
     let db_path = dir.path().join("concurrent.db");
     let store = Arc::new(SqliteStore::open(&db_path).await.unwrap());
-    let app = Arc::new(AppServices::new(
-        store.clone(),
+    let app = Arc::new(AppServices::from_ports(
+        store.ports(),
         Arc::new(InMemorySecretStore::default()),
     ));
 
@@ -730,7 +752,7 @@ async fn concurrent_wal_reads_and_writes_never_hit_sqlite_busy() {
 #[tokio::test]
 async fn trash_restore_updates_bank_counts_revisions_and_emits_change_log() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -825,7 +847,7 @@ async fn trash_restore_updates_bank_counts_revisions_and_emits_change_log() {
 #[tokio::test]
 async fn m6_fts5_trigram_search_syncs_with_updates_and_soft_delete() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -930,7 +952,7 @@ async fn m6_fts5_trigram_search_syncs_with_updates_and_soft_delete() {
 #[tokio::test]
 async fn m6_fsrs_review_forecast_optimizer_bkt_and_heatmap() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -1028,7 +1050,7 @@ async fn m6_fsrs_review_forecast_optimizer_bkt_and_heatmap() {
 #[tokio::test]
 async fn m6_local_semantic_dedup_and_similar_question_search() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -1117,7 +1139,7 @@ async fn m6_local_semantic_dedup_and_similar_question_search() {
 #[tokio::test]
 async fn ai_study_context_aggregates_banks_practice_wrong_book_and_rag_matches() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store, Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let net_bank = app
         .create_bank(CreateQuestionBankInput {
@@ -1278,7 +1300,7 @@ async fn ai_study_context_aggregates_banks_practice_wrong_book_and_rag_matches()
 #[tokio::test]
 async fn ai_hybrid_retrieval_fixes_id_lookup_option_indexing_generic_bank_hijack_and_tool_mode() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store, Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let test_bank = app
         .create_bank(CreateQuestionBankInput {
@@ -1462,7 +1484,7 @@ async fn api_profiles_support_create_switch_copy_key_and_delete_without_plaintex
             .unwrap(),
     );
     let secrets = Arc::new(InMemorySecretStore::default());
-    let app = AppServices::new(store.clone(), secrets.clone());
+    let app = AppServices::from_ports(store.ports(), secrets.clone());
 
     // 1. 预置历史单配置，首次列表自动纳管为首个已保存方案
     app.set_api_config(ApiConfig {
@@ -1539,13 +1561,23 @@ async fn api_profiles_support_create_switch_copy_key_and_delete_without_plaintex
 
     // 5. 校验 SQLite 存储中不含任何明文 API Key
     let raw_profiles = store
+        .ports()
+        .settings
         .get_setting("ai_api_profiles")
         .await
         .unwrap()
         .unwrap_or_default();
     assert!(!raw_profiles.contains("sk-deepseek-original-1111"));
     assert!(!raw_profiles.contains("sk-openai-vision-2222"));
-    assert_eq!(store.get_setting("ai_api_key").await.unwrap(), None);
+    assert_eq!(
+        store
+            .ports()
+            .settings
+            .get_setting("ai_api_key")
+            .await
+            .unwrap(),
+        None
+    );
 
     // 6. 删除当前激活方案后自动回退激活剩余第一套方案，并清理被删密钥槽位
     let remaining = app.delete_api_profile(&ds_id).await.unwrap();
@@ -1585,10 +1617,8 @@ async fn step2_semantic_embeddings_migrate_cleanly_when_provider_changes() {
     use sqlx::Row;
 
     let base_store = SqliteStore::open_in_memory().await.unwrap();
-    let app_v1 = AppServices::new(
-        Arc::new(base_store.clone()),
-        Arc::new(InMemorySecretStore::default()),
-    );
+    let app_v1 =
+        AppServices::from_ports(base_store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app_v1
         .create_bank(CreateQuestionBankInput {
@@ -1660,8 +1690,8 @@ async fn step2_semantic_embeddings_migrate_cleanly_when_provider_changes() {
     let migrated_store = base_store
         .clone()
         .with_embedder(Arc::new(MockSemantic384Provider));
-    let app_v2 = AppServices::new(
-        Arc::new(migrated_store.clone()),
+    let app_v2 = AppServices::from_ports(
+        migrated_store.ports(),
         Arc::new(InMemorySecretStore::default()),
     );
 
@@ -1719,7 +1749,7 @@ async fn set_api_config_and_profile_migration_propagate_named_secret_errors() {
     let secrets = Arc::new(FailingNamedSecretStore {
         master: std::sync::Mutex::new(Some("legacy-master-key".into())),
     });
-    let app = AppServices::new(store.clone(), secrets.clone());
+    let app = AppServices::from_ports(store.ports(), secrets.clone());
 
     sqlx::query(
         "INSERT INTO settings (key, value) VALUES ('ai_api_url', 'https://api.openai.com')",
@@ -1728,8 +1758,10 @@ async fn set_api_config_and_profile_migration_propagate_named_secret_errors() {
     .await
     .unwrap();
 
-    // 首次纳管迁移时若命名槽位写入失败，必须报错且不得写入半成品 profile-default
-    let err = app.list_api_profiles().await.unwrap_err();
+    // 纯读 list_api_profiles 不触发写入；显式迁移时若命名槽位写入失败，必须报错且不得写入半成品 profile-default
+    let preview_profiles = app.list_api_profiles().await.unwrap();
+    assert_eq!(preview_profiles.len(), 1);
+    let err = app.migrate_legacy_api_config_if_needed().await.unwrap_err();
     assert_eq!(err.code, qp_domain::ErrorCode::SecretStoreUnavailable);
     assert_eq!(secrets.read_api_key().as_deref(), Some("legacy-master-key"));
     let profile_row: Option<(String,)> =
@@ -1762,7 +1794,7 @@ async fn set_api_config_and_profile_migration_propagate_named_secret_errors() {
 #[tokio::test]
 async fn fsrs_review_rating_honors_wrong_book_threshold_setting() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
     let bank = app
         .create_bank(CreateQuestionBankInput {
             name: "阈值测试".into(),
@@ -1814,7 +1846,7 @@ async fn fsrs_review_rating_honors_wrong_book_threshold_setting() {
 #[tokio::test]
 async fn editing_analysis_md_invalidates_embedding_cache_and_recalls_new_term() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
     let bank = app
         .create_bank(CreateQuestionBankInput {
             name: "向量失效测试".into(),
@@ -1890,7 +1922,7 @@ async fn vacuum_snapshot_preserves_existing_backup_on_failure() {
 #[tokio::test]
 async fn knowledge_points_reject_cross_bank_parent_and_links() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store, Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
     let bank_a = app
         .create_bank(CreateQuestionBankInput {
             name: "题库A".into(),
@@ -1939,7 +1971,7 @@ async fn knowledge_points_reject_cross_bank_parent_and_links() {
 #[tokio::test]
 async fn question_update_preserves_short_rubric_and_extra_fill_answers() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
     let bank = app
         .create_bank(CreateQuestionBankInput {
             name: "载荷保留测试".into(),
@@ -2043,7 +2075,7 @@ async fn question_update_preserves_short_rubric_and_extra_fill_answers() {
 #[tokio::test]
 async fn finish_practice_session_is_atomic_and_links_attempts_across_banks() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
     let b1 = app
         .create_bank(CreateQuestionBankInput {
             name: "B1".into(),
@@ -2121,7 +2153,7 @@ async fn finish_practice_session_is_atomic_and_links_attempts_across_banks() {
 #[tokio::test]
 async fn get_forecast_includes_wrong_book_cards_in_today_bucket() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
     let bank = app
         .create_bank(CreateQuestionBankInput {
             name: "预测一致性测试".into(),
@@ -2166,7 +2198,7 @@ async fn get_forecast_includes_wrong_book_cards_in_today_bucket() {
 #[tokio::test]
 async fn chat_images_are_externalized_deduplicated_hydrated_and_garbage_collected() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     let messages = serde_json::json!([
@@ -2244,7 +2276,7 @@ async fn chat_images_are_externalized_deduplicated_hydrated_and_garbage_collecte
 #[tokio::test]
 async fn change_log_pruning_advances_min_seq_watermark_without_losing_recent_rows() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {
@@ -2290,7 +2322,7 @@ async fn change_log_pruning_advances_min_seq_watermark_without_losing_recent_row
 #[tokio::test]
 async fn bkt_auto_classify_replays_attempts_preserves_manual_edits_and_ranks_practiced_first() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
-    let app = AppServices::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
 
     let bank = app
         .create_bank(CreateQuestionBankInput {

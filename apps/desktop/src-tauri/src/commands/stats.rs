@@ -101,8 +101,8 @@ pub async fn db_subscribe_changes(
     let mut rx = state.subscribe_changes();
     let store_slot = state.store_slot();
     let secrets = state.secrets_handle();
-    let initial_services =
-        qp_app::AppServices::new(store_slot.read().await.clone(), secrets.clone());
+    let initial_store = store_slot.read().await.clone();
+    let initial_services = qp_app::AppServices::from_ports(initial_store.ports(), secrets.clone());
     let mut last_sent_seq = since_seq.unwrap_or(0);
 
     if let Some(cursor) = since_seq {
@@ -145,8 +145,9 @@ pub async fn db_subscribe_changes(
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "实时变更流滞后，执行增量补齐");
+                    let live_store = store_slot.read().await.clone();
                     let live_services =
-                        qp_app::AppServices::new(store_slot.read().await.clone(), secrets.clone());
+                        qp_app::AppServices::from_ports(live_store.ports(), secrets.clone());
                     match sync_changes_since(&live_services, last_sent_seq, &on_change).await {
                         Ok((next_seq, alive)) => {
                             last_sent_seq = next_seq;

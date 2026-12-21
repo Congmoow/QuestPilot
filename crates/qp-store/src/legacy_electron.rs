@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use qp_domain::{DomainError, ErrorCode};
-use serde::Serialize;
+pub use qp_domain::{LegacyDatabaseCandidate, LegacyDatabaseReplaceResult, LegacyDatabaseStatus};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row};
 
@@ -14,34 +14,6 @@ const LEGACY_USER_DATA_DIRS: [&str; 4] = [
     "question-bank-assistant",
     "题库助手",
 ];
-
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyDatabaseCandidate {
-    pub path: String,
-    pub exists: bool,
-    pub has_user_data: bool,
-    pub inspect_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyDatabaseStatus {
-    pub target_path: String,
-    pub target_exists: bool,
-    pub target_has_user_data: bool,
-    pub candidates: Vec<LegacyDatabaseCandidate>,
-    pub recommended_action: String,
-}
-
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyDatabaseReplaceResult {
-    pub success: bool,
-    pub backup_path: Option<PathBuf>,
-    pub source_path: PathBuf,
-    pub target_path: PathBuf,
-}
 
 pub fn legacy_database_candidates(target_path: &Path) -> Vec<PathBuf> {
     let Some(target_dir) = target_path.parent() else {

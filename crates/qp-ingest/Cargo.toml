@@ -19,8 +19,3 @@ quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
-sqlx.workspace = true
-tempfile.workspace = true
-
-[dev-dependencies]
-tokio.workspace = true

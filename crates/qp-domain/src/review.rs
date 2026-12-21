@@ -4,6 +4,34 @@ use serde::{Deserialize, Serialize};
 const FSRS_DECAY: f64 = -0.5;
 const FSRS_FACTOR: f64 = 19.0 / 81.0;
 
+/// BKT（Bayesian Knowledge Tracing）新知识点默认初始掌握概率。
+pub const BKT_INITIAL_MASTERY: f64 = 0.2;
+
+/// 错题本移入/移出策略（领域纯函数，无 IO/数据库依赖）。
+pub struct WrongBookPolicy;
+
+impl WrongBookPolicy {
+    /// 默认连续答对自动移出错题本阈值。
+    pub const DEFAULT_THRESHOLD: u32 = 3;
+
+    /// 将外部配置阈值归一化为有效值（至少为 1）。
+    pub fn normalize_threshold(raw: u32) -> u32 {
+        raw.max(1)
+    }
+
+    /// 根据作答前是否在错题本、本次是否答对、作答后连续答对次数与移出阈值，
+    /// 计算作答后是否应保留在错题本中。
+    pub fn next_in_wrong_book(
+        prev_in_wrong_book: bool,
+        is_correct: bool,
+        consecutive_correct: u32,
+        threshold: u32,
+    ) -> bool {
+        let safe_threshold = Self::normalize_threshold(threshold);
+        !is_correct || (prev_in_wrong_book && consecutive_correct < safe_threshold)
+    }
+}
+
 /// FSRS-5 默认 19 维权重参数（社区大规模 Anki 数据集拟合基线）
 pub const DEFAULT_FSRS5_WEIGHTS: [f64; 19] = [
     0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925,
@@ -724,6 +752,28 @@ mod tests {
         assert!(after_wrong < after_right);
         assert!((0.01..=0.99).contains(&after_right));
         assert!((0.01..=0.99).contains(&after_wrong));
+    }
+
+    #[test]
+    fn wrong_book_policy_normalizes_and_transitions_correctly() {
+        assert_eq!(WrongBookPolicy::DEFAULT_THRESHOLD, 3);
+        assert_eq!(WrongBookPolicy::normalize_threshold(0), 1);
+        assert_eq!(WrongBookPolicy::normalize_threshold(5), 5);
+
+        // 答错一律进入/保留在错题本
+        assert!(WrongBookPolicy::next_in_wrong_book(false, false, 0, 3));
+        assert!(WrongBookPolicy::next_in_wrong_book(true, false, 0, 3));
+
+        // 原先不在错题本且答对 -> 仍不在
+        assert!(!WrongBookPolicy::next_in_wrong_book(false, true, 1, 3));
+
+        // 原先在错题本，连续答对未达阈值 -> 保留；达到阈值 -> 移出
+        assert!(WrongBookPolicy::next_in_wrong_book(true, true, 1, 3));
+        assert!(WrongBookPolicy::next_in_wrong_book(true, true, 2, 3));
+        assert!(!WrongBookPolicy::next_in_wrong_book(true, true, 3, 3));
+
+        // 阈值为 0 时归一化为 1，连续答对 1 次即移出
+        assert!(!WrongBookPolicy::next_in_wrong_book(true, true, 1, 0));
     }
 
     proptest! {
