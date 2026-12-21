@@ -9,10 +9,12 @@
 //!    `SimSun` / `Microsoft YaHei`），零 20MB+ 中文字体打包膨胀；
 //! 3. **合规声明**：内置字体与编译器遵循 Apache-2.0 / SIL OFL 1.1，见仓库根目录 `THIRD_PARTY_NOTICES.md`。
 
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Instant;
 
 use chrono::{Datelike, FixedOffset, Timelike, Utc};
+use qp_domain::is_valid_media_filename;
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Duration, Smart};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
@@ -23,7 +25,7 @@ use typst_kit::fonts::FontStore;
 use typst_layout::PagedDocument;
 use typst_pdf::PdfOptions;
 
-use crate::{TypesetRequest, render_typst_source};
+use crate::{TypesetRequest, collect_available_media_bytes, render_typst_source_with_media};
 
 struct SharedTypstEnv {
     library: LazyHash<Library>,
@@ -59,25 +61,43 @@ fn shared_env() -> &'static SharedTypstEnv {
     })
 }
 
-/// 严格隔离的内存沙箱 Typst World：仅允许读取唯一的虚拟主文件 `main.typ`。
+/// 严格隔离的内存沙箱 Typst World：仅允许读取虚拟主文件 `main.typ` 以及显式预加载的合法题目图片 `media/<sha256>.<ext>`。
 pub struct SandboxedTypstWorld {
     env: &'static SharedTypstEnv,
     main_id: FileId,
     main_source: Source,
     main_bytes: Bytes,
+    allowed_media: HashMap<FileId, Bytes>,
 }
 
 impl SandboxedTypstWorld {
     pub fn new(source_text: String) -> Self {
+        Self::new_with_media(source_text, HashMap::new())
+    }
+
+    pub fn new_with_media(source_text: String, media_files: HashMap<String, Vec<u8>>) -> Self {
         let vpath = VirtualPath::new("main.typ").expect("valid virtual path");
         let main_id = FileId::new(RootedPath::new(VirtualRoot::Project, vpath));
         let main_bytes = Bytes::from_string(source_text.clone());
         let main_source = Source::new(main_id, source_text);
+
+        let mut allowed_media = HashMap::with_capacity(media_files.len());
+        for (filename, bytes) in media_files {
+            if !is_valid_media_filename(&filename) {
+                continue;
+            }
+            if let Ok(vp) = VirtualPath::new(format!("media/{filename}")) {
+                let fid = FileId::new(RootedPath::new(VirtualRoot::Project, vp));
+                allowed_media.insert(fid, Bytes::new(bytes));
+            }
+        }
+
         Self {
             env: shared_env(),
             main_id,
             main_source,
             main_bytes,
+            allowed_media,
         }
     }
 }
@@ -106,6 +126,8 @@ impl World for SandboxedTypstWorld {
     fn file(&self, id: FileId) -> FileResult<Bytes> {
         if id == self.main_id {
             Ok(self.main_bytes.clone())
+        } else if let Some(bytes) = self.allowed_media.get(&id) {
+            Ok(bytes.clone())
         } else {
             Err(FileError::AccessDenied)
         }
@@ -152,7 +174,14 @@ pub struct TypstPdfReport {
 
 /// 在沙箱中将 Typst 源码直接编译并导出为出版级 PDF 字节流。
 pub fn compile_typst_source_to_pdf(source: &str) -> Result<TypstPdfReport, String> {
-    let world = SandboxedTypstWorld::new(source.to_string());
+    compile_typst_source_with_media(source, HashMap::new())
+}
+
+fn compile_typst_source_with_media(
+    source: &str,
+    media_files: HashMap<String, Vec<u8>>,
+) -> Result<TypstPdfReport, String> {
+    let world = SandboxedTypstWorld::new_with_media(source.to_string(), media_files);
     let font_init_ms = world.env.font_init_ms;
     let loaded_font_faces = world.env.font_face_count;
 
@@ -208,8 +237,11 @@ pub fn compile_typst_source_to_pdf(source: &str) -> Result<TypstPdfReport, Strin
 
 /// 将 [`TypesetRequest`] 经 Typst 源码生成 + 沙箱编译导出为出版级 PDF。
 pub fn render_typst_pdf(req: &TypesetRequest) -> Result<TypstPdfReport, String> {
-    let source = render_typst_source(req);
-    compile_typst_source_to_pdf(&source)
+    let media_map = collect_available_media_bytes(req);
+    let available: HashSet<String> = media_map.keys().cloned().collect();
+    let media_opt = (!available.is_empty()).then_some(&available);
+    let source = render_typst_source_with_media(req, media_opt);
+    compile_typst_source_with_media(&source, media_map)
 }
 
 #[cfg(test)]
@@ -276,11 +308,53 @@ mod tests {
                     updated_at: "2026-12-13 00:00:00".into(),
                 },
             ],
+            media_dir: None,
         };
 
         let report = render_typst_pdf(&req).expect("Typst should compile real exam cleanly");
         assert!(report.pdf_bytes.starts_with(b"%PDF-1."));
         assert!(report.page_count >= 1);
         assert!(report.pdf_bytes.len() > 4096);
+    }
+
+    #[test]
+    fn compiles_exam_with_preloaded_qp_media_image_while_keeping_sandbox_sealed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let filename = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789.png";
+        let tiny_png = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGOoQAIMxHEASVIWgdx3xewAAAAASUVORK5CYII=",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(filename), tiny_png).unwrap();
+
+        let req = TypesetRequest {
+            title: "计算机视觉带图试卷".into(),
+            subtitle: None,
+            template: TypesetTemplate::A4Standard,
+            answer_mode: TypesetAnswerMode::QuestionsOnly,
+            show_sealing_line: false,
+            questions: vec![Question {
+                id: 1,
+                bank_id: 1,
+                r#type: "single".into(),
+                content: format!(
+                    "如图所示滤波结果对应哪种滤波器？\n![滤波对比图](qp-media://{filename})"
+                ),
+                options: Some(json!([
+                    { "id": "A", "text": "均值滤波" },
+                    { "id": "B", "text": "双边滤波" }
+                ])),
+                answer: "B".into(),
+                analysis: None,
+                created_at: "2026-12-14 00:00:00".into(),
+                updated_at: "2026-12-14 00:00:00".into(),
+            }],
+            media_dir: Some(dir.path().to_path_buf()),
+        };
+
+        let report = render_typst_pdf(&req).expect("Typst should render preloaded qp-media PNG");
+        assert!(report.pdf_bytes.starts_with(b"%PDF-1."));
+        assert!(report.page_count >= 1);
     }
 }

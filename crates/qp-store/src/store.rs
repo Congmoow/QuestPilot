@@ -3255,16 +3255,17 @@ fn build_question_embedding_text(
     analysis_md: Option<&str>,
 ) -> String {
     let mut sections = Vec::with_capacity(3);
-    let stem = stem_md.trim();
+    let stem = qp_domain::strip_media_tokens(stem_md.trim());
     if !stem.is_empty() {
-        sections.push(stem.to_string());
+        sections.push(stem);
     }
-    let payload_text = extract_searchable_payload_text(payload_json);
+    let payload_text =
+        qp_domain::strip_media_tokens(&extract_searchable_payload_text(payload_json));
     if !payload_text.is_empty() {
         sections.push(payload_text);
     }
     if let Some(analysis) = analysis_md.map(str::trim).filter(|s| !s.is_empty()) {
-        sections.push(analysis.to_string());
+        sections.push(qp_domain::strip_media_tokens(analysis));
     }
     sections.join("\n")
 }

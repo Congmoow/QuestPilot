@@ -12,6 +12,7 @@ import {
   Eye,
   File,
   FolderOpen,
+  Globe,
   ImagePlus,
   Loader2,
   Plus,
@@ -56,9 +57,12 @@ import {
   type ParsedQuestionDraft,
 } from '../features/ai-import/hooks/useAiImport';
 import { getChunkIndex } from '../features/ai-import/utils/normalize';
+import { WebCollectorPanel } from '../features/web-collector/components/WebCollectorPanel';
+import { useWebCollector } from '../features/web-collector/hooks/useWebCollector';
 
 const MODE_TABS: Array<{ id: ImportMode; label: string; icon: ElementType }> = [
   { id: 'ai', label: 'AI 智能解析', icon: DuotoneMagicWand },
+  { id: 'web', label: '网页采集', icon: Globe },
   { id: 'json', label: 'JSON 批量导入', icon: DuotoneBracketsCurly },
   { id: 'toml', label: 'TOML 批量导入', icon: DuotoneFileText },
 ];
@@ -203,7 +207,15 @@ const AiImport = () => {
     handleTomlParse,
     handleSelectLocalFile,
     handleModeChange,
+    applyExternalQuestions,
+    parseAiText,
   } = useAiImport(editorRef);
+
+  const webCollector = useWebCollector({
+    hasApiKey,
+    onApplyQuestions: applyExternalQuestions,
+    onParseRawTextWithAi: parseAiText,
+  });
 
   const currentInput = mode === 'ai' ? inputText : mode === 'json' ? jsonInput : tomlInput;
   const currentPlaceholder =
@@ -325,7 +337,7 @@ const AiImport = () => {
       <div className="space-y-6">
         <PageHeader
           title="题目导入"
-          subtitle="支持 Word / PDF / Excel 文档、图片 OCR、文本 AI 解析及 JSON / TOML 批量导入"
+          subtitle="支持学习通网页采集（含配图）、Word / PDF / Excel 文档、图片 OCR、文本 AI 解析及 JSON / TOML 批量导入"
         />
 
         <SegmentedTabs
@@ -355,88 +367,255 @@ const AiImport = () => {
         )}
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
-          <div ref={editorRef} className="flex flex-col gap-4">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={currentFileAccept}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleSelectLocalFile(file);
-              }}
+          {mode === 'web' ? (
+            <WebCollectorPanel
+              browserDevMode={webCollector.browserDevMode}
+              status={webCollector.status}
+              urlInput={webCollector.urlInput}
+              onUrlInputChange={webCollector.setUrlInput}
+              opening={webCollector.opening}
+              extracting={webCollector.extracting}
+              parsingAi={parsing}
+              importing={importing}
+              clearingSession={webCollector.clearingSession}
+              hasApiKey={hasApiKey}
+              existingDraftCount={parsedQuestions.length}
+              errorMessage={webCollector.errorMessage}
+              lastExtract={webCollector.lastExtract}
+              clearSessionConfirmOpen={webCollector.clearSessionConfirmOpen}
+              onClearSessionConfirmChange={webCollector.setClearSessionConfirmOpen}
+              onOpenChaoxing={() => void webCollector.openChaoxing()}
+              onOpenCustomUrl={(url) => void webCollector.openCollector(url)}
+              onNavigateToUrl={(url) => void webCollector.navigateToUrl(url)}
+              onNavAction={(action) => void webCollector.runNavAction(action)}
+              onExtractCurrent={(append) => void webCollector.extractCurrentPage({ append })}
+              onParseWithAi={() => void webCollector.parseCurrentPageWithAi()}
+              onStopAiParsing={handleStopParsing}
+              onClearSession={() => void webCollector.clearSession()}
+              onCloseCollector={() => void webCollector.closeCollector()}
             />
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                  void handleAddImageFiles(e.target.files);
+          ) : (
+            <div ref={editorRef} className="flex flex-col gap-4">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={currentFileAccept}
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleSelectLocalFile(file);
+                }}
+              />
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    void handleAddImageFiles(e.target.files);
+                  }
+                }}
+              />
+              <JsonEditorPanel
+                title={currentTitle}
+                supportText={currentSupportText}
+                value={currentInput}
+                onChange={(e) => handleEditorChange(e.target.value)}
+                onPaste={handlePasteInAiEditor}
+                placeholder={currentPlaceholder}
+                monospace={mode !== 'ai'}
+                headerExtra={
+                  <div className="flex items-center gap-2">
+                    {activeLoadedFile && showFileRawEditor && (
+                      <ActionButton
+                        size="sm"
+                        variant="secondary"
+                        icon={File}
+                        onClick={() => setShowFileRawEditor(false)}
+                        disabled={extractingFile || parsing || importing}
+                      >
+                        文件视图
+                      </ActionButton>
+                    )}
+                    {mode === 'ai' && (
+                      <ActionButton
+                        size="sm"
+                        variant="secondary"
+                        icon={ImagePlus}
+                        onClick={handleOpenImagePicker}
+                        disabled={extractingFile || parsing || importing}
+                      >
+                        上传图片
+                      </ActionButton>
+                    )}
+                    <ActionButton
+                      size="sm"
+                      variant="secondary"
+                      icon={FolderOpen}
+                      onClick={handleOpenFilePicker}
+                      disabled={extractingFile || parsing || importing}
+                      loading={extractingFile}
+                    >
+                      {extractingFile ? '提取中...' : '选择文件'}
+                    </ActionButton>
+                  </div>
                 }
-              }}
-            />
-            <JsonEditorPanel
-              title={currentTitle}
-              supportText={currentSupportText}
-              value={currentInput}
-              onChange={(e) => handleEditorChange(e.target.value)}
-              onPaste={handlePasteInAiEditor}
-              placeholder={currentPlaceholder}
-              monospace={mode !== 'ai'}
-              headerExtra={
-                <div className="flex items-center gap-2">
-                  {activeLoadedFile && showFileRawEditor && (
-                    <ActionButton
-                      size="sm"
-                      variant="secondary"
-                      icon={File}
-                      onClick={() => setShowFileRawEditor(false)}
-                      disabled={extractingFile || parsing || importing}
-                    >
-                      文件视图
-                    </ActionButton>
-                  )}
-                  {mode === 'ai' && (
-                    <ActionButton
-                      size="sm"
-                      variant="secondary"
-                      icon={ImagePlus}
-                      onClick={handleOpenImagePicker}
-                      disabled={extractingFile || parsing || importing}
-                    >
-                      上传图片
-                    </ActionButton>
-                  )}
-                  <ActionButton
-                    size="sm"
-                    variant="secondary"
-                    icon={FolderOpen}
-                    onClick={handleOpenFilePicker}
-                    disabled={extractingFile || parsing || importing}
-                    loading={extractingFile}
-                  >
-                    {extractingFile ? '提取中...' : '选择文件'}
-                  </ActionButton>
-                </div>
-              }
-              customBody={
-                showAiAttachmentsView ? (
-                  <div className="flex h-full flex-col">
-                    <div className="max-h-[210px] shrink-0 overflow-y-auto border-b border-gray-200/80 bg-gray-50/40 p-3 dark:border-[#242424] dark:bg-[#171717]">
-                      <div className="flex flex-wrap items-stretch gap-2.5">
-                        {activeLoadedFile && (
+                customBody={
+                  showAiAttachmentsView ? (
+                    <div className="flex h-full flex-col">
+                      <div className="max-h-[210px] shrink-0 overflow-y-auto border-b border-gray-200/80 bg-gray-50/40 p-3 dark:border-[#242424] dark:bg-[#171717]">
+                        <div className="flex flex-wrap items-stretch gap-2.5">
+                          {activeLoadedFile && (
+                            <div
+                              data-testid="desktop-file-tile"
+                              title={`${activeLoadedFile.name}（双击查看原文）`}
+                              onDoubleClick={() => setShowFileRawEditor(true)}
+                              className="group relative flex w-[108px] cursor-default flex-col items-center justify-between rounded-xl border border-gray-200/90 bg-white px-2.5 pb-2 pt-3 text-center transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
+                            >
+                              <button
+                                type="button"
+                                onClick={handleRemoveLoadedFile}
+                                disabled={parsing || importing}
+                                aria-label={`移除文件 ${activeLoadedFile.name}`}
+                                title="移除文件"
+                                className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
+                              >
+                                <X size={11} />
+                              </button>
+                              <DesktopFileIcon
+                                fileName={activeLoadedFile.name}
+                                iconUrl={loadedFileIconUrl}
+                                size={36}
+                              />
+                              <div className="mt-1.5 w-full">
+                                <p className="truncate text-[11px] font-medium text-gray-900 dark:text-gray-100">
+                                  {activeLoadedFile.name}
+                                </p>
+                                {activeLoadedFile.summary && (
+                                  <p
+                                    className="mt-0.5 truncate text-[10px] text-gray-500 dark:text-gray-400"
+                                    title={activeLoadedFile.summary}
+                                  >
+                                    {activeLoadedFile.summary}
+                                  </p>
+                                )}
+                                <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] text-gray-400 dark:text-gray-500">
+                                  {activeFileSizeLabel && (
+                                    <span className="tabular-nums">{activeFileSizeLabel}</span>
+                                  )}
+                                  {inputText.trim().length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowFileRawEditor(true)}
+                                      className="inline-flex items-center gap-0.5 text-gray-500 underline-offset-2 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
+                                    >
+                                      <Eye size={10} />
+                                      原文
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {attachedImages.map((img, idx) => {
+                            const sizeLabel = formatFileSize(img.size);
+                            return (
+                              <div
+                                key={img.id}
+                                data-testid="ocr-image-thumb"
+                                className="group relative flex w-[108px] flex-col overflow-hidden rounded-xl border border-gray-200/90 bg-white transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewImage(img)}
+                                  className="relative flex h-[68px] w-full items-center justify-center overflow-hidden bg-gray-100/80 dark:bg-[#141414]"
+                                  title={`查看大图：${img.name}`}
+                                >
+                                  <img
+                                    src={img.dataUrl}
+                                    alt={img.name}
+                                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+                                    draggable={false}
+                                  />
+                                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition-all group-hover:bg-black/25 group-hover:opacity-100">
+                                    <ZoomIn size={15} />
+                                  </span>
+                                  <span className="absolute bottom-1 left-1 rounded bg-black/55 px-1 py-0.5 text-[9px] font-medium text-white">
+                                    #{idx + 1}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveImage(img.id)}
+                                  disabled={parsing || importing}
+                                  aria-label={`移除图片 ${img.name}`}
+                                  title="移除此图片"
+                                  className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
+                                >
+                                  <X size={11} />
+                                </button>
+                                <div className="px-2 py-1">
+                                  <p
+                                    className="truncate text-[11px] font-medium text-gray-800 dark:text-gray-200"
+                                    title={img.name}
+                                  >
+                                    {img.name}
+                                  </p>
+                                  {sizeLabel && (
+                                    <p className="text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
+                                      {sizeLabel}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {attachedImages.length < 12 && (
+                            <button
+                              type="button"
+                              onClick={handleOpenImagePicker}
+                              disabled={parsing || importing}
+                              className="flex min-h-[104px] w-[78px] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-gray-300 bg-transparent text-[11px] font-medium text-gray-500 transition-colors hover:border-gray-500 hover:bg-gray-100/70 hover:text-gray-800 disabled:opacity-40 dark:border-[#353535] dark:text-gray-400 dark:hover:border-gray-500 dark:hover:bg-[#222222] dark:hover:text-gray-200"
+                            >
+                              <Plus size={15} />
+                              <span>加图片</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <textarea
+                        value={aiInstruction}
+                        onChange={(e) => setAiInstruction(e.target.value)}
+                        onPaste={handlePasteInAiEditor}
+                        placeholder={
+                          attachedImages.length > 0
+                            ? '（可选）输入 OCR 解析要求，例如：只提取选择题、补全解析、公式转为 LaTeX，或按 Ctrl+V 继续贴图...'
+                            : '（可选）输入针对该文件的解析要求，例如：只提取简答题、补充详细解析、统一公式格式，或按 Ctrl+V 贴图...'
+                        }
+                        className="min-h-0 flex-1 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 py-3.5 text-sm leading-6 text-gray-800 placeholder:text-gray-400 focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500"
+                      />
+                    </div>
+                  ) : showStructuredFileView && activeLoadedFile ? (
+                    <div className="flex h-full flex-col">
+                      <div className="shrink-0 border-b border-gray-200/80 bg-gray-50/40 p-3 dark:border-[#242424] dark:bg-[#171717]">
+                        <div className="flex items-center justify-between gap-3">
                           <div
                             data-testid="desktop-file-tile"
                             title={`${activeLoadedFile.name}（双击查看原文）`}
                             onDoubleClick={() => setShowFileRawEditor(true)}
-                            className="group relative flex w-[108px] cursor-default flex-col items-center justify-between rounded-xl border border-gray-200/90 bg-white px-2.5 pb-2 pt-3 text-center transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
+                            className="group relative flex w-[112px] cursor-default flex-col items-center rounded-xl border border-gray-200/90 bg-white px-2.5 pb-2 pt-3 text-center transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
                           >
                             <button
                               type="button"
-                              onClick={handleRemoveLoadedFile}
+                              onClick={() => {
+                                if (parsedQuestions.length > 0) setClearConfirmOpen(true);
+                                else handleClearCurrent();
+                              }}
                               disabled={parsing || importing}
                               aria-label={`移除文件 ${activeLoadedFile.name}`}
                               title="移除文件"
@@ -449,263 +628,125 @@ const AiImport = () => {
                               iconUrl={loadedFileIconUrl}
                               size={36}
                             />
-                            <div className="mt-1.5 w-full">
-                              <p className="truncate text-[11px] font-medium text-gray-900 dark:text-gray-100">
-                                {activeLoadedFile.name}
-                              </p>
-                              {activeLoadedFile.summary && (
-                                <p
-                                  className="mt-0.5 truncate text-[10px] text-gray-500 dark:text-gray-400"
-                                  title={activeLoadedFile.summary}
-                                >
-                                  {activeLoadedFile.summary}
-                                </p>
-                              )}
-                              <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] text-gray-400 dark:text-gray-500">
-                                {activeFileSizeLabel && (
-                                  <span className="tabular-nums">{activeFileSizeLabel}</span>
-                                )}
-                                {inputText.trim().length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowFileRawEditor(true)}
-                                    className="inline-flex items-center gap-0.5 text-gray-500 underline-offset-2 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-100"
-                                  >
-                                    <Eye size={10} />
-                                    原文
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {attachedImages.map((img, idx) => {
-                          const sizeLabel = formatFileSize(img.size);
-                          return (
-                            <div
-                              key={img.id}
-                              data-testid="ocr-image-thumb"
-                              className="group relative flex w-[108px] flex-col overflow-hidden rounded-xl border border-gray-200/90 bg-white transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setPreviewImage(img)}
-                                className="relative flex h-[68px] w-full items-center justify-center overflow-hidden bg-gray-100/80 dark:bg-[#141414]"
-                                title={`查看大图：${img.name}`}
-                              >
-                                <img
-                                  src={img.dataUrl}
-                                  alt={img.name}
-                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
-                                  draggable={false}
-                                />
-                                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition-all group-hover:bg-black/25 group-hover:opacity-100">
-                                  <ZoomIn size={15} />
-                                </span>
-                                <span className="absolute bottom-1 left-1 rounded bg-black/55 px-1 py-0.5 text-[9px] font-medium text-white">
-                                  #{idx + 1}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveImage(img.id)}
-                                disabled={parsing || importing}
-                                aria-label={`移除图片 ${img.name}`}
-                                title="移除此图片"
-                                className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
-                              >
-                                <X size={11} />
-                              </button>
-                              <div className="px-2 py-1">
-                                <p
-                                  className="truncate text-[11px] font-medium text-gray-800 dark:text-gray-200"
-                                  title={img.name}
-                                >
-                                  {img.name}
-                                </p>
-                                {sizeLabel && (
-                                  <p className="text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
-                                    {sizeLabel}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {attachedImages.length < 12 && (
-                          <button
-                            type="button"
-                            onClick={handleOpenImagePicker}
-                            disabled={parsing || importing}
-                            className="flex min-h-[104px] w-[78px] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-gray-300 bg-transparent text-[11px] font-medium text-gray-500 transition-colors hover:border-gray-500 hover:bg-gray-100/70 hover:text-gray-800 disabled:opacity-40 dark:border-[#353535] dark:text-gray-400 dark:hover:border-gray-500 dark:hover:bg-[#222222] dark:hover:text-gray-200"
-                          >
-                            <Plus size={15} />
-                            <span>加图片</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <textarea
-                      value={aiInstruction}
-                      onChange={(e) => setAiInstruction(e.target.value)}
-                      onPaste={handlePasteInAiEditor}
-                      placeholder={
-                        attachedImages.length > 0
-                          ? '（可选）输入 OCR 解析要求，例如：只提取选择题、补全解析、公式转为 LaTeX，或按 Ctrl+V 继续贴图...'
-                          : '（可选）输入针对该文件的解析要求，例如：只提取简答题、补充详细解析、统一公式格式，或按 Ctrl+V 贴图...'
-                      }
-                      className="min-h-0 flex-1 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 py-3.5 text-sm leading-6 text-gray-800 placeholder:text-gray-400 focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500"
-                    />
-                  </div>
-                ) : showStructuredFileView && activeLoadedFile ? (
-                  <div className="flex h-full flex-col">
-                    <div className="shrink-0 border-b border-gray-200/80 bg-gray-50/40 p-3 dark:border-[#242424] dark:bg-[#171717]">
-                      <div className="flex items-center justify-between gap-3">
-                        <div
-                          data-testid="desktop-file-tile"
-                          title={`${activeLoadedFile.name}（双击查看原文）`}
-                          onDoubleClick={() => setShowFileRawEditor(true)}
-                          className="group relative flex w-[112px] cursor-default flex-col items-center rounded-xl border border-gray-200/90 bg-white px-2.5 pb-2 pt-3 text-center transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (parsedQuestions.length > 0) setClearConfirmOpen(true);
-                              else handleClearCurrent();
-                            }}
-                            disabled={parsing || importing}
-                            aria-label={`移除文件 ${activeLoadedFile.name}`}
-                            title="移除文件"
-                            className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
-                          >
-                            <X size={11} />
-                          </button>
-                          <DesktopFileIcon
-                            fileName={activeLoadedFile.name}
-                            iconUrl={loadedFileIconUrl}
-                            size={36}
-                          />
-                          <p className="mt-1.5 w-full truncate text-[11px] font-medium text-gray-900 dark:text-gray-100">
-                            {activeLoadedFile.name}
-                          </p>
-                          {activeFileSizeLabel && (
-                            <p className="mt-0.5 text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
-                              {activeFileSizeLabel}
+                            <p className="mt-1.5 w-full truncate text-[11px] font-medium text-gray-900 dark:text-gray-100">
+                              {activeLoadedFile.name}
                             </p>
-                          )}
-                        </div>
+                            {activeFileSizeLabel && (
+                              <p className="mt-0.5 text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
+                                {activeFileSizeLabel}
+                              </p>
+                            )}
+                          </div>
 
-                        <div className="flex min-w-0 flex-1 flex-col items-start gap-2 pl-1">
-                          <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
-                            文件已载入并自动解析，可在右侧逐题核对、编辑或导入题库；双击左侧图标或点击下方按钮可查看并修改源码。
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setShowFileRawEditor(true)}
-                            disabled={parsing || importing}
-                            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-gray-200/85 bg-white px-2.5 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50 dark:border-[#2e2e2e] dark:bg-[#1a1a1a] dark:text-gray-300 dark:hover:border-[#3d3d3d] dark:hover:bg-[#242424] dark:hover:text-gray-100"
-                          >
-                            <Eye size={13} />
-                            查看原文
-                          </button>
+                          <div className="flex min-w-0 flex-1 flex-col items-start gap-2 pl-1">
+                            <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
+                              文件已载入并自动解析，可在右侧逐题核对、编辑或导入题库；双击左侧图标或点击下方按钮可查看并修改源码。
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setShowFileRawEditor(true)}
+                              disabled={parsing || importing}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-gray-200/85 bg-white px-2.5 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50 dark:border-[#2e2e2e] dark:bg-[#1a1a1a] dark:text-gray-300 dark:hover:border-[#3d3d3d] dark:hover:bg-[#242424] dark:hover:text-gray-100"
+                            >
+                              <Eye size={13} />
+                              查看原文
+                            </button>
+                          </div>
                         </div>
                       </div>
+                      <div className="flex flex-1 items-center justify-center p-4 text-xs text-gray-400 dark:text-gray-500">
+                        可继续拖入新的 {mode === 'json' ? '.json' : '.toml'} 文件替换当前文件
+                      </div>
                     </div>
-                    <div className="flex flex-1 items-center justify-center p-4 text-xs text-gray-400 dark:text-gray-500">
-                      可继续拖入新的 {mode === 'json' ? '.json' : '.toml'} 文件替换当前文件
-                    </div>
-                  </div>
-                ) : undefined
-              }
-              className={
-                draggingOverEditor
-                  ? 'ring-2 ring-gray-900/40 ring-offset-2 ring-offset-white dark:ring-gray-200/40 dark:ring-offset-[#161616]'
-                  : undefined
-              }
-            />
+                  ) : undefined
+                }
+                className={
+                  draggingOverEditor
+                    ? 'ring-2 ring-gray-900/40 ring-offset-2 ring-offset-white dark:ring-gray-200/40 dark:ring-offset-[#161616]'
+                    : undefined
+                }
+              />
 
-            <div className="flex flex-wrap gap-3">
-              {mode === 'ai' ? (
-                <>
+              <div className="flex flex-wrap gap-3">
+                {mode === 'ai' ? (
+                  <>
+                    <ActionButton
+                      icon={attachedImages.length > 0 ? ScanText : Wand2}
+                      onClick={handleParse}
+                      disabled={
+                        extractingFile ||
+                        parsing ||
+                        importing ||
+                        !hasApiKey ||
+                        (!inputText.trim() && attachedImages.length === 0)
+                      }
+                      loading={extractingFile || parsing}
+                      className="min-w-48 flex-1"
+                    >
+                      {extractingFile
+                        ? '正在提取文档内容...'
+                        : parsing
+                          ? streamProgress && streamProgress.totalChunks > 1
+                            ? `${attachedImages.length > 0 ? 'OCR 流式识别' : 'AI 流式解析'} (${streamProgress.currentChunk}/${streamProgress.totalChunks} 段 · 已出 ${parsedQuestions.length} 题)...`
+                            : parsedQuestions.length > 0
+                              ? `${attachedImages.length > 0 ? 'OCR 流式识别中' : 'AI 流式解析中'} (已出 ${parsedQuestions.length} 题)...`
+                              : attachedImages.length > 0
+                                ? 'OCR 识别解析中...'
+                                : 'AI 解析中...'
+                          : attachedImages.length > 0
+                            ? `OCR 识别并解析 (${attachedImages.length} 张图)`
+                            : 'AI 智能解析'}
+                    </ActionButton>
+                    {parsing && (
+                      <ActionButton
+                        variant="secondary"
+                        icon={Square}
+                        onClick={handleStopParsing}
+                        data-testid="ai-import-stop-button"
+                      >
+                        停止解析
+                      </ActionButton>
+                    )}
+                  </>
+                ) : mode === 'json' ? (
                   <ActionButton
-                    icon={attachedImages.length > 0 ? ScanText : Wand2}
-                    onClick={handleParse}
-                    disabled={
-                      extractingFile ||
-                      parsing ||
-                      importing ||
-                      !hasApiKey ||
-                      (!inputText.trim() && attachedImages.length === 0)
-                    }
-                    loading={extractingFile || parsing}
+                    icon={Code}
+                    onClick={handleJsonParse}
+                    disabled={importing || !jsonInput.trim()}
                     className="min-w-48 flex-1"
                   >
-                    {extractingFile
-                      ? '正在提取文档内容...'
-                      : parsing
-                        ? streamProgress && streamProgress.totalChunks > 1
-                          ? `${attachedImages.length > 0 ? 'OCR 流式识别' : 'AI 流式解析'} (${streamProgress.currentChunk}/${streamProgress.totalChunks} 段 · 已出 ${parsedQuestions.length} 题)...`
-                          : parsedQuestions.length > 0
-                            ? `${attachedImages.length > 0 ? 'OCR 流式识别中' : 'AI 流式解析中'} (已出 ${parsedQuestions.length} 题)...`
-                            : attachedImages.length > 0
-                              ? 'OCR 识别解析中...'
-                              : 'AI 解析中...'
-                        : attachedImages.length > 0
-                          ? `OCR 识别并解析 (${attachedImages.length} 张图)`
-                          : 'AI 智能解析'}
+                    解析 JSON
                   </ActionButton>
-                  {parsing && (
-                    <ActionButton
-                      variant="secondary"
-                      icon={Square}
-                      onClick={handleStopParsing}
-                      data-testid="ai-import-stop-button"
-                    >
-                      停止解析
-                    </ActionButton>
-                  )}
-                </>
-              ) : mode === 'json' ? (
+                ) : (
+                  <ActionButton
+                    icon={Code}
+                    onClick={handleTomlParse}
+                    disabled={parsing || importing || !tomlInput.trim()}
+                    className="min-w-48 flex-1"
+                  >
+                    解析 TOML
+                  </ActionButton>
+                )}
                 <ActionButton
-                  icon={Code}
-                  onClick={handleJsonParse}
-                  disabled={importing || !jsonInput.trim()}
-                  className="min-w-48 flex-1"
+                  variant="secondary"
+                  icon={Trash2}
+                  onClick={() => {
+                    if (parsedQuestions.length > 0) setClearConfirmOpen(true);
+                    else handleClearCurrent();
+                  }}
+                  disabled={parsing || importing || !hasContentToClear}
                 >
-                  解析 JSON
+                  清空
                 </ActionButton>
-              ) : (
-                <ActionButton
-                  icon={Code}
-                  onClick={handleTomlParse}
-                  disabled={parsing || importing || !tomlInput.trim()}
-                  className="min-w-48 flex-1"
-                >
-                  解析 TOML
-                </ActionButton>
-              )}
-              <ActionButton
-                variant="secondary"
-                icon={Trash2}
-                onClick={() => {
-                  if (parsedQuestions.length > 0) setClearConfirmOpen(true);
-                  else handleClearCurrent();
-                }}
-                disabled={parsing || importing || !hasContentToClear}
-              >
-                清空
-              </ActionButton>
-            </div>
+              </div>
 
-            {error && (
-              <AlertBanner type="danger" title={error.title}>
-                <span className="whitespace-pre-line">{error.message}</span>
-              </AlertBanner>
-            )}
-          </div>
+              {error && (
+                <AlertBanner type="danger" title={error.title}>
+                  <span className="whitespace-pre-line">{error.message}</span>
+                </AlertBanner>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-col gap-4">
             <SurfaceCard className="flex h-[460px] flex-col xl:h-[510px]" padding="p-5">

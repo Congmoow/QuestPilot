@@ -88,6 +88,7 @@ import type {
   QuestionBank,
   QuestionRevision,
   SaveApiProfileInput,
+  SavedMediaAsset,
   SaveDialogResult,
   SemanticDedupResult,
   SemanticModelDownloadEvent,
@@ -102,10 +103,16 @@ import type {
   UpdateCheckResult,
   UpdateDownloadProgress,
   UpdateInstallResult,
+  WebCollectorEvent,
+  WebCollectorExtractPayload,
+  WebCollectorNavAction,
+  WebCollectorStatus,
   WrongBookCount,
   WrongBookItem,
   WrongBookPracticeResult,
 } from './types';
+
+export type { WebCollectorRawOption, WebCollectorRawQuestion } from './types';
 
 export type {
   AiChatContextOptions,
@@ -174,6 +181,7 @@ export type {
   ReviewCardState,
   ReviewState,
   SaveApiProfileInput,
+  SavedMediaAsset,
   SaveDialogResult,
   SemanticDedupResult,
   SemanticDuplicateGroup,
@@ -192,6 +200,10 @@ export type {
   UpdateCheckResult,
   UpdateDownloadProgress,
   UpdateInstallResult,
+  WebCollectorEvent,
+  WebCollectorExtractPayload,
+  WebCollectorNavAction,
+  WebCollectorStatus,
   WrongBookCount,
   WrongBookItem,
   WrongBookPracticeResult,
@@ -929,6 +941,46 @@ export const openAppReleasePage = async (url: string): Promise<void> => {
   await commands.appOpenReleasePage(url);
 };
 
+// ==================== 本地题目图片媒体库 API ====================
+
+export const saveMediaImageBase64 = async (base64Data: string): Promise<SavedMediaAsset> => {
+  return commands.mediaSaveImageBase64(base64Data);
+};
+
+// ==================== 网页采集伴随窗口 API ====================
+
+export const openWebCollector = async (url?: string | null): Promise<WebCollectorStatus> => {
+  return commands.webCollectorOpen(url ?? null);
+};
+
+export const navigateWebCollector = async (url: string): Promise<WebCollectorStatus> => {
+  return commands.webCollectorNavigate(url);
+};
+
+export const runWebCollectorNavAction = async (
+  action: WebCollectorNavAction,
+): Promise<WebCollectorStatus> => {
+  return commands.webCollectorNavAction(action);
+};
+
+export const extractWebCollector = async (): Promise<WebCollectorExtractPayload> => {
+  return commands.webCollectorExtract();
+};
+
+export const clearWebCollectorSession = async (): Promise<SuccessResult> => {
+  return commands.webCollectorClearSession();
+};
+
+export const closeWebCollector = async (): Promise<SuccessResult> => {
+  return commands.webCollectorClose();
+};
+
+export const subscribeWebCollectorEvent = async (
+  handler: (event: WebCollectorEvent) => void,
+): Promise<() => void> => {
+  return events.webCollectorEvent.listen((event) => handler(event.payload));
+};
+
 // ==================== 默认导出 ====================
 
 export default {
@@ -1098,5 +1150,17 @@ export default {
     checkUpdate: checkAppUpdate,
     downloadAndInstall: downloadAndInstallAppUpdate,
     openReleasePage: openAppReleasePage,
+  },
+  media: {
+    saveImageBase64: saveMediaImageBase64,
+  },
+  webCollector: {
+    open: openWebCollector,
+    navigate: navigateWebCollector,
+    navAction: runWebCollectorNavAction,
+    extract: extractWebCollector,
+    clearSession: clearWebCollectorSession,
+    close: closeWebCollector,
+    subscribe: subscribeWebCollectorEvent,
   },
 };

@@ -6,6 +6,7 @@ pub mod draft;
 pub mod icon;
 pub mod ingest;
 pub mod mcp;
+pub mod media;
 pub mod practice;
 pub mod prompt_chat;
 pub mod question;
@@ -17,6 +18,7 @@ pub mod stats;
 pub mod toml;
 pub mod typeset;
 pub mod updater;
+pub mod web_collector;
 pub mod wrong_book;
 
 use std::path::PathBuf;

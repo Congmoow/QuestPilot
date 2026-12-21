@@ -5,24 +5,41 @@ description = "QuestPilot Tauri desktop app"
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "questpilot-tauri"
 
 [lib]
 name = "questpilot_tauri_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# 当前仅面向桌面端（无 iOS/Android 移动端目标），仅保留 rlib 避免生成数 GB 的 staticlib/cdylib 及重复 PDB
+crate-type = ["rlib"]
+
+[[bin]]
+name = "questpilot-dev-bridge"
+path = "src/bin/dev_bridge.rs"
+required-features = ["dev-bridge"]
+
+[features]
+# 默认保持完整桌面能力（确保 tauri build / CI / 常规 tauri:dev 行为不变）
+# 日常轻量开发可通过 `pnpm run tauri:dev:lite`（--no-default-features）跳过 candle 与 typst 源码编译
+# `dev-bridge` 仅用于浏览器直连真实 Rust 后端的本地开发 HTTP 桥，不进入正式发布产物
+default = ["local-bert", "embedded-typst"]
+local-bert = ["qp-embed/local-bert"]
+embedded-typst = ["qp-typeset/embedded-typst"]
+dev-bridge = ["dep:axum", "dep:tokio-stream"]
 
 [build-dependencies]
 tauri-build.workspace = true
 
 [dependencies]
+axum = { version = "0.8", optional = true }
 base64.workspace = true
 csv.workspace = true
 qp-app = { path = "../../../crates/qp-app" }
 qp-domain = { path = "../../../crates/qp-domain" }
-qp-embed = { path = "../../../crates/qp-embed", features = ["local-bert"] }
+qp-embed = { path = "../../../crates/qp-embed" }
 qp-ingest = { path = "../../../crates/qp-ingest" }
 qp-mcp = { path = "../../../crates/qp-mcp" }
 qp-store = { path = "../../../crates/qp-store" }
-qp-typeset = { path = "../../../crates/qp-typeset", features = ["embedded-typst"] }
+qp-typeset = { path = "../../../crates/qp-typeset" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -32,7 +49,8 @@ specta-typescript.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog.workspace = true
 tauri-specta.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tokio-stream = { version = "0.1", features = ["sync"], optional = true }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

@@ -11,6 +11,7 @@ import React, {
   type RefObject,
 } from 'react';
 import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, Edit3, Sparkles, Square } from 'lucide-react';
+import CodeAwareText from '../CodeAwareText';
 import { AiProviderMonochromeIcon, ParseEmptySvg } from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { EmptyState, SurfaceCard } from './base';
@@ -216,6 +217,7 @@ export function ParsedQuestionItem({
   const [expanded, setExpanded] = useState(false);
   const hasDetails =
     (question.options && question.options.length > 0) || Boolean(question.analysis);
+  const answerMissing = !String(question.answer ?? '').trim();
 
   return (
     <div
@@ -233,6 +235,11 @@ export function ParsedQuestionItem({
               {typeLabel}
             </span>
             <span className="text-xs font-medium text-gray-400">#{index + 1}</span>
+            {answerMissing && (
+              <span className="rounded-chip border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
+                待补答案
+              </span>
+            )}
             {hasDetails && (
               <button
                 type="button"
@@ -251,30 +258,41 @@ export function ParsedQuestionItem({
               </button>
             )}
           </div>
-          <p
+          <div
             className={cn(
               'text-sm font-medium leading-6 text-gray-900 dark:text-gray-100',
-              !expanded && 'line-clamp-2',
+              !expanded && 'line-clamp-3',
             )}
           >
-            {question.content}
-          </p>
+            <CodeAwareText text={question.content} compactImages={!expanded} />
+          </div>
           {expanded && question.options && question.options.length > 0 && (
-            <ul className="mt-2 space-y-1 rounded-control border border-gray-200/80 bg-gray-50 p-2.5 text-xs text-gray-600 dark:border-gray-800 dark:bg-[#121212] dark:text-gray-300">
+            <ul className="mt-2 space-y-1.5 rounded-control border border-gray-200/80 bg-gray-50 p-2.5 text-xs text-gray-600 dark:border-gray-800 dark:bg-[#121212] dark:text-gray-300">
               {question.options.map((opt) => (
-                <li key={opt.id}>
-                  <span className="font-semibold">{opt.id}.</span> {opt.text}
+                <li key={opt.id} className="flex items-start gap-1.5">
+                  <span className="shrink-0 font-semibold">{opt.id}.</span>
+                  <div className="min-w-0 flex-1">
+                    <CodeAwareText text={opt.text} compactImages />
+                  </div>
                 </li>
               ))}
             </ul>
           )}
-          <p className="mt-2 text-xs font-medium text-success dark:text-green-400">
-            答案：{question.answer || '（未填写）'}
+          <p
+            className={cn(
+              'mt-2 text-xs font-medium',
+              answerMissing
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-success dark:text-green-400',
+            )}
+          >
+            答案：{question.answer || '（待补充，可点击右侧编辑图标完善）'}
           </p>
           {expanded && question.analysis && (
-            <p className="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
-              解析：{question.analysis}
-            </p>
+            <div className="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              <span className="font-medium">解析：</span>
+              <CodeAwareText text={question.analysis} compactImages />
+            </div>
           )}
           {errorMessage && (
             <p className="mt-2 rounded-lg bg-red-100/80 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300">

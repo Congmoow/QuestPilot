@@ -194,6 +194,7 @@ fn main() {
                 answer_mode: TypesetAnswerMode::WithAnswers,
                 show_sealing_line: true,
                 questions: questions_12.clone(),
+                media_dir: None,
             },
         ),
         (
@@ -205,6 +206,7 @@ fn main() {
                 answer_mode: TypesetAnswerMode::QuestionsOnly,
                 show_sealing_line: true,
                 questions: questions_12.clone(),
+                media_dir: None,
             },
         ),
         (
@@ -216,6 +218,7 @@ fn main() {
                 answer_mode: TypesetAnswerMode::InlineRedAnalysis,
                 show_sealing_line: false,
                 questions: questions_12,
+                media_dir: None,
             },
         ),
         (
@@ -227,6 +230,7 @@ fn main() {
                 answer_mode: TypesetAnswerMode::WithAnswers,
                 show_sealing_line: true,
                 questions: questions_100,
+                media_dir: None,
             },
         ),
     ];

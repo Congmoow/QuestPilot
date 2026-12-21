@@ -113,7 +113,8 @@ pub struct AiToolStudyDiagnosis {
 }
 
 fn truncate_chars(input: &str, max_chars: usize) -> String {
-    let trimmed = input.trim();
+    let cleaned = qp_domain::strip_media_tokens(input);
+    let trimmed = cleaned.trim();
     if trimmed.chars().count() <= max_chars {
         return trimmed.to_string();
     }
@@ -122,7 +123,8 @@ fn truncate_chars(input: &str, max_chars: usize) -> String {
 }
 
 fn compact_chars(input: &str, max_chars: usize) -> String {
-    let collapsed = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = qp_domain::strip_media_tokens(input);
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&collapsed, max_chars)
 }
 
@@ -176,12 +178,8 @@ fn to_tool_item(
     }
 }
 
-/// 按题目 ID 列表精确读取本地题库原题（最多 100 题）。
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn ai_tool_get_questions_by_ids(
-    state: State<'_, AppState>,
+pub async fn get_questions_by_ids_with_state(
+    state: &AppState,
     ids: Vec<i64>,
 ) -> Result<Vec<AiToolQuestionItem>, AppError> {
     let services = state.services().await;
@@ -202,12 +200,19 @@ pub async fn ai_tool_get_questions_by_ids(
         .collect())
 }
 
-/// 混合检索题库原题（显式题号 + 题干/选项/答案/解析关键词 + 本地语义向量）。
+/// 按题目 ID 列表精确读取本地题库原题（最多 100 题）。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
-pub async fn ai_tool_search_questions(
+pub async fn ai_tool_get_questions_by_ids(
     state: State<'_, AppState>,
+    ids: Vec<i64>,
+) -> Result<Vec<AiToolQuestionItem>, AppError> {
+    get_questions_by_ids_with_state(state.inner(), ids).await
+}
+
+pub async fn search_questions_with_state(
+    state: &AppState,
     query: String,
     bank_id: Option<i64>,
     limit: Option<u32>,
@@ -232,12 +237,21 @@ pub async fn ai_tool_search_questions(
     })
 }
 
-/// 按题库、解析缺失状态与题型分页浏览真实原题（支持全量审查小规模题库或筛查无解析题）。
+/// 混合检索题库原题（显式题号 + 题干/选项/答案/解析关键词 + 本地语义向量）。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
-pub async fn ai_tool_list_bank_questions(
+pub async fn ai_tool_search_questions(
     state: State<'_, AppState>,
+    query: String,
+    bank_id: Option<i64>,
+    limit: Option<u32>,
+) -> Result<AiToolSearchResult, AppError> {
+    search_questions_with_state(state.inner(), query, bank_id, limit).await
+}
+
+pub async fn list_bank_questions_with_state(
+    state: &AppState,
     bank_id: Option<i64>,
     only_without_analysis: Option<bool>,
     question_type: Option<String>,
@@ -276,14 +290,31 @@ pub async fn ai_tool_list_bank_questions(
     })
 }
 
-/// 按题库高密度分页总览精简题干大纲（每页最多 300 题，不含选项与解析全文）。
-/// 专为大题库（数十至上千题）的知识点划分、章节聚类、高频考点盘点与整体统计设计，
-/// 300 题以内单次即可全量拉取，避免反复翻页浪费步数。
+/// 按题库、解析缺失状态与题型分页浏览真实原题（支持全量审查小规模题库或筛查无解析题）。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
-pub async fn ai_tool_get_bank_outline(
+pub async fn ai_tool_list_bank_questions(
     state: State<'_, AppState>,
+    bank_id: Option<i64>,
+    only_without_analysis: Option<bool>,
+    question_type: Option<String>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> Result<AiToolQuestionPage, AppError> {
+    list_bank_questions_with_state(
+        state.inner(),
+        bank_id,
+        only_without_analysis,
+        question_type,
+        page,
+        page_size,
+    )
+    .await
+}
+
+pub async fn get_bank_outline_with_state(
+    state: &AppState,
     bank_id: i64,
     only_without_analysis: Option<bool>,
     question_type: Option<String>,
@@ -360,12 +391,33 @@ pub async fn ai_tool_get_bank_outline(
     })
 }
 
-/// 查询错题本、FSRS 到期待复习数量与 BKT 薄弱知识点。
+/// 按题库高密度分页总览精简题干大纲（每页最多 300 题，不含选项与解析全文）。
+/// 专为大题库（数十至上千题）的知识点划分、章节聚类、高频考点盘点与整体统计设计，
+/// 300 题以内单次即可全量拉取，避免反复翻页浪费步数。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
-pub async fn ai_tool_get_wrong_book_and_weakness(
+pub async fn ai_tool_get_bank_outline(
     state: State<'_, AppState>,
+    bank_id: i64,
+    only_without_analysis: Option<bool>,
+    question_type: Option<String>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> Result<AiToolBankOutlinePage, AppError> {
+    get_bank_outline_with_state(
+        state.inner(),
+        bank_id,
+        only_without_analysis,
+        question_type,
+        page,
+        page_size,
+    )
+    .await
+}
+
+pub async fn get_wrong_book_and_weakness_with_state(
+    state: &AppState,
     bank_id: Option<i64>,
     limit: Option<u32>,
 ) -> Result<AiToolStudyDiagnosis, AppError> {
@@ -421,4 +473,16 @@ pub async fn ai_tool_get_wrong_book_and_weakness(
         wrong_items,
         weak_knowledge_points,
     })
+}
+
+/// 查询错题本、FSRS 到期待复习数量与 BKT 薄弱知识点。
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn ai_tool_get_wrong_book_and_weakness(
+    state: State<'_, AppState>,
+    bank_id: Option<i64>,
+    limit: Option<u32>,
+) -> Result<AiToolStudyDiagnosis, AppError> {
+    get_wrong_book_and_weakness_with_state(state.inner(), bank_id, limit).await
 }

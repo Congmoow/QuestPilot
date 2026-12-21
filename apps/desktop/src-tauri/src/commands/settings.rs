@@ -198,11 +198,8 @@ pub fn resolve_test_api_config(
     Ok(effective)
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state, config), err)]
-pub async fn settings_test_api_connection(
-    state: State<'_, AppState>,
+pub async fn test_api_connection_with_state(
+    state: &AppState,
     config: Option<TestApiConfigInput>,
 ) -> Result<serde_json::Value, AppError> {
     let services = state.services().await;
@@ -219,6 +216,16 @@ pub async fn settings_test_api_connection(
     crate::ai::test_connection(&ai_config_from_domain(effective))
         .await
         .map_err(AppError::ai)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, config), err)]
+pub async fn settings_test_api_connection(
+    state: State<'_, AppState>,
+    config: Option<TestApiConfigInput>,
+) -> Result<serde_json::Value, AppError> {
+    test_api_connection_with_state(state.inner(), config).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

@@ -36,8 +36,9 @@ import {
   selectTomlDropPath,
 } from '../utils/tomlFileDrop';
 import { parseTomlQuestions } from '../utils/tomlImport';
+import { mergeQuestionsWithDedup } from '../../web-collector/utils/normalizeExtracted';
 
-export type ImportMode = 'ai' | 'json' | 'toml';
+export type ImportMode = 'ai' | 'web' | 'json' | 'toml';
 
 export type LoadedImportFile = {
   mode: ImportMode;
@@ -171,6 +172,10 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
   const parseAbortRef = useRef<AbortController | null>(null);
   const parseRequestIdRef = useRef(0);
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestionDraft[]>([]);
+  const parsedQuestionsRef = useRef<ParsedQuestionDraft[]>(parsedQuestions);
+  useEffect(() => {
+    parsedQuestionsRef.current = parsedQuestions;
+  }, [parsedQuestions]);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
@@ -1160,6 +1165,24 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     setShowFileRawEditor(false);
   }, [mode]);
 
+  const applyExternalQuestions = useCallback(
+    (items: CreateQuestionInput[], options: { append: boolean }) => {
+      const current = parsedQuestionsRef.current;
+      const result = mergeQuestionsWithDedup(current, items, options.append);
+      const nextDrafts = options.append
+        ? [...current, ...attachDraftUids(result.merged.slice(current.length))]
+        : attachDraftUids(result.merged);
+      parsedQuestionsRef.current = nextDrafts;
+      setError(null);
+      setImportResult(null);
+      setParseWarnings(null);
+      setShowParseWarnings(false);
+      setParsedQuestions(nextDrafts);
+      return { addedCount: result.addedCount, skippedCount: result.skippedCount };
+    },
+    [],
+  );
+
   return {
     banks,
     selectedBankId,
@@ -1208,5 +1231,7 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
     handleTomlParse,
     handleSelectLocalFile,
     handleModeChange,
+    applyExternalQuestions,
+    parseAiText,
   };
 };

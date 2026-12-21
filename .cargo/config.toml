@@ -1,0 +1,4 @@
+[target.x86_64-pc-windows-msvc]
+# 使用 Rust 工具链自带的 rust-lld（LLD 链接器）替代默认 MSVC link.exe，显著缩短开发与测试链接耗时
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=lld-link"]

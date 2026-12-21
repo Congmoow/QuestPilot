@@ -53,6 +53,18 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 windows = "0.62"
 
+[profile.dev]
+# 仅保留行号表以支持 panic 回溯，大幅缩减本地开发产物与 PDB 体积；需要完整变量单步调试时可改为 "full"
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# 第三方重型依赖（typst / candle / pdf_oxide / windows 等）不生成调试符号，避免 target/ 膨胀
+debug = false
+
+[profile.dev.build-override]
+# 构建脚本与过程宏无需调试符号，加快编译并减少 build/ 目录体积
+debug = false
+
 [profile.release]
 strip = "symbols"
 lto = "thin"

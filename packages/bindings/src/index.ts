@@ -138,14 +138,29 @@ export const commands = {
 	mcpStart: (port: number | null, options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_start", { port }, options),
 	mcpStop: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_stop", undefined, options),
 	mcpRotateToken: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerStatus>("mcp_rotate_token", undefined, options),
+	/**  将 Base64 / Data URL 图片保存到本地题目媒体库并返回 `qp-media://<sha256>.<ext>` 引用。 */
+	mediaSaveImageBase64: (base64Data: string, options?: InvokeOptions) => __TAURI_INVOKE<SavedMediaAsset>("media_save_image_base64", { base64Data }, options),
 	appCheckUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheckResult>("app_check_update", undefined, options),
 	appDownloadAndInstallUpdate: (assetUrl: string, assetName: string, version: string, onProgress: Channel<UpdateDownloadProgress>, options?: InvokeOptions) => __TAURI_INVOKE<UpdateInstallResult>("app_download_and_install_update", { assetUrl, assetName, version, onProgress }, options),
 	appOpenReleasePage: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_release_page", { url }, options),
+	/**  打开或聚焦独立的网页采集伴随窗口（默认进入学习通官网，独立目录持久保留登录态）。 */
+	webCollectorOpen: (url: string | null, options?: InvokeOptions) => __TAURI_INVOKE<WebCollectorStatus>("web_collector_open", { url }, options),
+	/**  导航伴随采集窗至指定公网地址。 */
+	webCollectorNavigate: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<WebCollectorStatus>("web_collector_navigate", { url }, options),
+	/**  控制伴随采集窗前进、后退、刷新或置顶聚焦。 */
+	webCollectorNavAction: (action: WebCollectorNavAction, options?: InvokeOptions) => __TAURI_INVOKE<WebCollectorStatus>("web_collector_nav_action", { action }, options),
+	/**  从当前打开的伴随采集窗执行只读 DOM 提取，并自动将题目图片本地化落盘为 `qp-media://<sha256>.<ext>`。 */
+	webCollectorExtract: (options?: InvokeOptions) => __TAURI_INVOKE<WebCollectorExtractPayload>("web_collector_extract", undefined, options),
+	/**  清除伴随采集窗的独立登录态（Cookie / LocalStorage / 缓存）。 */
+	webCollectorClearSession: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("web_collector_clear_session", undefined, options),
+	/**  关闭伴随采集窗。 */
+	webCollectorClose: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("web_collector_close", undefined, options),
 };
 
 /** Events */
 export const events = {
 	dbChangedEvent: makeEvent<DbChangedEvent, DbChangedEvent>("db-changed-event"),
+	webCollectorEvent: makeEvent<WebCollectorEvent, WebCollectorEvent>("web-collector-event"),
 };
 
 /* Types */
@@ -716,6 +731,13 @@ export type SaveApiProfileInput = {
 	activate?: boolean | null,
 };
 
+export type SavedMediaAsset = {
+	filename: string,
+	uri: string,
+	mimeType: string,
+	size: number,
+};
+
 export type SemanticDedupResult = {
 	groups: SemanticDuplicateGroup[],
 	totalDuplicateCount: number,
@@ -838,6 +860,48 @@ export type UpdateInstallResult = {
 };
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
+
+/**  伴随采集窗推送给主窗口的强类型状态事件。 */
+export type WebCollectorEvent = { kind: "opened"; url: string; title: string; detectedSite: string } | { kind: "navigated"; url: string; title: string; loading: boolean; detectedSite: string } | { kind: "closed" };
+
+export type WebCollectorExtractPayload = {
+	url: string,
+	title: string,
+	detectedSite: string,
+	strategy: string,
+	questions: WebCollectorRawQuestion[],
+	rawPageText: string,
+	warnings: string[],
+	hasFontObfuscation: boolean,
+	crossOriginFrameUrls: string[],
+	localizedImageCount: number,
+	failedImageCount: number,
+};
+
+export type WebCollectorNavAction = "back" | "forward" | "reload" | "focus";
+
+export type WebCollectorRawOption = {
+	id: string,
+	text: string,
+};
+
+export type WebCollectorRawQuestion = {
+	type: string,
+	content: string,
+	options: WebCollectorRawOption[],
+	answer: string,
+	analysis: string,
+	answerUncertain: boolean,
+	imageCount: number,
+};
+
+export type WebCollectorStatus = {
+	open: boolean,
+	url: string | null,
+	title: string | null,
+	loading: boolean,
+	detectedSite: string,
+};
 
 export type WrongBookCount = {
 	bankId: number,

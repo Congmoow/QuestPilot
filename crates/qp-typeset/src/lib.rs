@@ -11,12 +11,18 @@ pub mod markup;
 #[cfg(feature = "embedded-typst")]
 pub mod typst_engine;
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
-use qp_domain::Question;
+use base64::Engine;
+use qp_domain::{
+    Question, extract_media_filenames, is_valid_media_filename, media_mime_from_filename,
+    parse_media_token_at, strip_media_tokens,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::markup::{escape_typst_plain, render_rich_typst};
+use crate::markup::{escape_typst_plain, render_rich_typst_with_media};
 
 #[derive(Debug, Deserialize)]
 struct ParsedOption {
@@ -57,6 +63,10 @@ pub struct TypesetRequest {
     pub answer_mode: TypesetAnswerMode,
     pub show_sealing_line: bool,
     pub questions: Vec<Question>,
+    /// 本地题目媒体目录（由后端命令层注入，不暴露给前端 IPC 契约）。
+    #[serde(skip)]
+    #[specta(skip)]
+    pub media_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -162,7 +172,105 @@ fn escape_html(input: &str) -> String {
 
 // ── 1. Typst `.typ` 源码生成器 ────────────────────────────────────────────────
 
-pub fn render_typst_source(req: &TypesetRequest) -> String {
+pub(crate) fn collect_available_media_bytes(req: &TypesetRequest) -> HashMap<String, Vec<u8>> {
+    let Some(media_dir) = req.media_dir.as_deref() else {
+        return HashMap::new();
+    };
+    let mut filenames = HashSet::new();
+    for q in &req.questions {
+        for f in extract_media_filenames(&q.content) {
+            filenames.insert(f);
+        }
+        for opt in parse_options(q) {
+            for f in extract_media_filenames(&opt.text) {
+                filenames.insert(f);
+            }
+        }
+        for f in extract_media_filenames(&q.answer) {
+            filenames.insert(f);
+        }
+        if let Some(ana) = q.analysis.as_deref() {
+            for f in extract_media_filenames(ana) {
+                filenames.insert(f);
+            }
+        }
+    }
+
+    let mut map = HashMap::new();
+    for name in filenames {
+        if !is_valid_media_filename(&name) {
+            continue;
+        }
+        let path = media_dir.join(&name);
+        if let Ok(meta) = std::fs::metadata(&path)
+            && meta.is_file()
+            && meta.len() <= 10 * 1024 * 1024
+            && let Ok(bytes) = std::fs::read(&path)
+        {
+            map.insert(name, bytes);
+        }
+    }
+    map
+}
+
+fn render_rich_html_with_media(text: &str, media_dir: Option<&Path>) -> String {
+    if !text.contains("qp-media://") {
+        return escape_html(text);
+    }
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut i = 0;
+    while i < text.len() {
+        if text.as_bytes()[i] == b'!'
+            && let Some((alt, filename, end_idx)) = parse_media_token_at(text, i)
+        {
+            let clean_alt = if alt.trim().is_empty() {
+                "配图"
+            } else {
+                alt.trim()
+            };
+            let rendered_img = media_dir.and_then(|dir| {
+                let mime = media_mime_from_filename(filename)?;
+                let bytes = std::fs::read(dir.join(filename)).ok()?;
+                let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+                Some(format!(
+                    "<img class=\"q-img\" src=\"data:{mime};base64,{b64}\" alt=\"{}\" />",
+                    escape_html(clean_alt)
+                ))
+            });
+            if let Some(tag) = rendered_img {
+                out.push_str(&tag);
+            } else {
+                let _ = write!(
+                    out,
+                    "<span class=\"q-img-missing\">[{}]</span>",
+                    escape_html(clean_alt)
+                );
+            }
+            i = end_idx;
+            continue;
+        }
+        if let Some(ch) = text[i..].chars().next() {
+            match ch {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                '\'' => out.push_str("&#39;"),
+                '\n' => out.push_str("<br/>"),
+                _ => out.push(ch),
+            }
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+pub fn render_typst_source_with_media(
+    req: &TypesetRequest,
+    available_media: Option<&HashSet<String>>,
+) -> String {
     let mut out = String::with_capacity(4096);
     let title = req.title.trim();
     let display_title = if title.is_empty() {
@@ -216,7 +324,7 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
         let _ = writeln!(
             out,
             "#block(breakable: false, below: 1em)[\n  *{num}. 【{kind_label}】* {}",
-            render_rich_typst(&q.content)
+            render_rich_typst_with_media(&q.content, available_media)
         );
         let options = parse_options(q);
         if !options.is_empty() {
@@ -226,7 +334,7 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
                     out,
                     "  #h(1.2em) *{}*. {} \\",
                     escape_typst(&opt.id),
-                    render_rich_typst(&opt.text)
+                    render_rich_typst_with_media(&opt.text, available_media)
                 );
             }
         }
@@ -237,13 +345,13 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
             let _ = writeln!(
                 out,
                 "  #v(0.3em)\n  #text(fill: rgb(\"#dc2626\"), weight: \"bold\")[【参考答案】{}]",
-                render_rich_typst(&q.answer)
+                render_rich_typst_with_media(&q.answer, available_media)
             );
             if let Some(analysis) = q.analysis.as_deref().filter(|s| !s.trim().is_empty()) {
                 let _ = writeln!(
                     out,
                     "  \\\n  #text(fill: rgb(\"#b91c1c\"))[【解析】{}]",
-                    render_rich_typst(analysis.trim())
+                    render_rich_typst_with_media(analysis.trim(), available_media)
                 );
             }
         }
@@ -254,15 +362,29 @@ pub fn render_typst_source(req: &TypesetRequest) -> String {
         out.push_str("#pagebreak()\n#align(center)[#text(size: 14pt, weight: \"bold\")[参考答案与解析]]\n#v(0.6em)\n");
         for (idx, q) in req.questions.iter().enumerate() {
             let num = idx + 1;
-            let _ = write!(out, "*{num}.* {}", render_rich_typst(&q.answer));
+            let _ = write!(
+                out,
+                "*{num}.* {}",
+                render_rich_typst_with_media(&q.answer, available_media)
+            );
             if let Some(analysis) = q.analysis.as_deref().filter(|s| !s.trim().is_empty()) {
-                let _ = write!(out, " — {}", render_rich_typst(analysis.trim()));
+                let _ = write!(
+                    out,
+                    " — {}",
+                    render_rich_typst_with_media(analysis.trim(), available_media)
+                );
             }
             out.push_str("\n\n");
         }
     }
 
     out
+}
+
+pub fn render_typst_source(req: &TypesetRequest) -> String {
+    let available: HashSet<String> = collect_available_media_bytes(req).into_keys().collect();
+    let media_opt = (!available.is_empty()).then_some(&available);
+    render_typst_source_with_media(req, media_opt)
 }
 
 // ── 2. 出版级 `@page` HTML 打印稿生成器 ──────────────────────────────────────
@@ -324,6 +446,8 @@ pub fn render_print_html(req: &TypesetRequest) -> String {
     .tpl-b4 .questions {{ column-count: 2; column-gap: 28px; column-rule: 1px dashed #cbd5e1; }}
     .question-item {{ break-inside: avoid; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; }}
     .stem {{ margin: 0 0 6px; }}
+    .q-img {{ display: block; max-width: 78%; max-height: 240px; margin: 6px 0; border-radius: 4px; object-fit: contain; }}
+    .q-img-missing {{ display: inline-block; font-size: 12px; color: #64748b; }}
     .q-badge {{ display: inline-block; font-size: 11px; font-weight: 600; color: #1d4ed8; background: #eff6ff; padding: 1px 6px; border-radius: 4px; margin-right: 6px; }}
     .options {{ list-style: none; padding-left: 20px; margin: 6px 0; }}
     .options li {{ margin-bottom: 3px; }}
@@ -369,6 +493,7 @@ pub fn render_print_html(req: &TypesetRequest) -> String {
     );
     out.push_str("      </header>\n      <section class=\"questions\">\n");
 
+    let media_dir = req.media_dir.as_deref();
     for (idx, q) in req.questions.iter().enumerate() {
         let num = idx + 1;
         let kind_label = question_type_label(&q.r#type);
@@ -376,7 +501,7 @@ pub fn render_print_html(req: &TypesetRequest) -> String {
         let _ = writeln!(
             out,
             "          <p class=\"stem\"><strong>{num}.</strong> <span class=\"q-badge\">{kind_label}</span>{}</p>",
-            escape_html(&q.content)
+            render_rich_html_with_media(&q.content, media_dir)
         );
         let options = parse_options(q);
         if !options.is_empty() {
@@ -386,7 +511,7 @@ pub fn render_print_html(req: &TypesetRequest) -> String {
                     out,
                     "            <li><strong>{}.</strong> {}</li>",
                     escape_html(&opt.id),
-                    escape_html(&opt.text)
+                    render_rich_html_with_media(&opt.text, media_dir)
                 );
             }
             out.push_str("          </ul>\n");
@@ -398,13 +523,13 @@ pub fn render_print_html(req: &TypesetRequest) -> String {
             let _ = write!(
                 out,
                 "          <div class=\"inline-red\"><strong>【参考答案】</strong>{}",
-                escape_html(&q.answer)
+                render_rich_html_with_media(&q.answer, media_dir)
             );
             if let Some(analysis) = q.analysis.as_deref().filter(|s| !s.trim().is_empty()) {
                 let _ = write!(
                     out,
                     "<br/><strong>【解析】</strong>{}",
-                    escape_html(analysis.trim())
+                    render_rich_html_with_media(analysis.trim(), media_dir)
                 );
             }
             out.push_str("</div>\n");
@@ -421,10 +546,14 @@ pub fn render_print_html(req: &TypesetRequest) -> String {
             let _ = write!(
                 out,
                 "        <div class=\"answer-item\"><strong>{num}.</strong> {}",
-                escape_html(&q.answer)
+                render_rich_html_with_media(&q.answer, media_dir)
             );
             if let Some(analysis) = q.analysis.as_deref().filter(|s| !s.trim().is_empty()) {
-                let _ = write!(out, " &mdash; {}", escape_html(analysis.trim()));
+                let _ = write!(
+                    out,
+                    " &mdash; {}",
+                    render_rich_html_with_media(analysis.trim(), media_dir)
+                );
             }
             out.push_str("</div>\n");
         }
@@ -553,7 +682,7 @@ pub fn render_pdf_bytes(req: &TypesetRequest) -> Vec<u8> {
             "{}. 【{}】{}",
             idx + 1,
             question_type_label(&q.r#type),
-            q.content
+            strip_media_tokens(&q.content)
         );
         for wrapped in wrap_text_for_width(&header, approx_units_per_line) {
             lines.push(PdfLine {
@@ -851,6 +980,7 @@ mod tests {
                     answer_mode,
                     show_sealing_line: true,
                     questions: sample_questions(3),
+                    media_dir: None,
                 };
 
                 let typ = render_typst_source(&req);
@@ -882,6 +1012,7 @@ mod tests {
             answer_mode: TypesetAnswerMode::InlineRedAnalysis,
             show_sealing_line: true,
             questions: sample_questions(24),
+            media_dir: None,
         };
         let bytes = render_pdf_bytes(&req);
         assert!(bytes.starts_with(b"%PDF-1.4\n"));
@@ -907,9 +1038,36 @@ mod tests {
             answer_mode: TypesetAnswerMode::QuestionsOnly,
             show_sealing_line: false,
             questions: qs,
+            media_dir: None,
         };
         let html = render_print_html(&req);
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"));
+    }
+
+    #[test]
+    fn html_renderer_inlines_qp_media_images_when_present() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let filename = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png";
+        let tiny_png = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGOoQAIMxHEASVIWgdx3xewAAAAASUVORK5CYII=",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(filename), tiny_png).unwrap();
+        let mut qs = sample_questions(1);
+        qs[0].content = format!("如图所示：![滤波示意图](qp-media://{filename})");
+        let req = TypesetRequest {
+            title: "带图试卷测试".into(),
+            subtitle: None,
+            template: TypesetTemplate::A4Standard,
+            answer_mode: TypesetAnswerMode::QuestionsOnly,
+            show_sealing_line: false,
+            questions: qs,
+            media_dir: Some(dir.path().to_path_buf()),
+        };
+        let html = render_print_html(&req);
+        assert!(html.contains("<img class=\"q-img\" src=\"data:image/png;base64,"));
+        assert!(html.contains("alt=\"滤波示意图\""));
     }
 }

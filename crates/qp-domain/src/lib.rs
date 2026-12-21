@@ -1,6 +1,7 @@
 pub mod dedup;
 pub mod error;
 pub mod grading;
+pub mod media;
 pub mod models;
 pub mod question;
 pub mod review;
@@ -13,6 +14,10 @@ pub const WRONG_BOOK_THRESHOLD_KEY: &str = "wrong_book_threshold";
 pub use error::{AppError, DomainError, ErrorCode};
 pub use grading::{
     AttemptAnswer, AttemptGrade, count_fill_blanks, grade_attempt, normalize_fill_answer,
+};
+pub use media::{
+    QP_MEDIA_URI_PREFIX, extract_media_filenames, is_valid_media_filename,
+    media_mime_from_filename, parse_media_token_at, strip_media_tokens,
 };
 pub use models::*;
 pub use question::{FillBlankSpec, QuestionKind, QuestionOption, QuestionRecord, QuestionRevision};

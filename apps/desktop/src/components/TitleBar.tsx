@@ -1,7 +1,12 @@
 import { useState, useEffect, useCallback, type FC } from 'react';
-import { Minus, Square, X, Copy } from 'lucide-react';
+import { Minus, Square, X, Copy, RotateCcw } from 'lucide-react';
 import { getPublicAssetPath } from '../lib/assets';
-import { windowControls } from '../lib/desktopRuntime';
+import {
+  getBrowserDevDbPath,
+  getBrowserDevMode,
+  resetBrowserDevPreview,
+  windowControls,
+} from '../lib/desktopRuntime';
 import { cn } from '../lib/utils';
 import { useLocale } from '../shared/i18n/locale';
 import * as m from '../paraglide/messages.js';
@@ -140,6 +145,29 @@ const TitleBar: FC<TitleBarProps> = ({ onMaximizedChange }) => {
         >
           QuestPilot
         </span>
+        {import.meta.env.DEV && getBrowserDevMode() === 'http-bridge' && (
+          <div
+            className="app-no-drag ml-2 flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+            title={`已连接本地 Rust HTTP 桥 · SQLite: ${getBrowserDevDbPath() ?? ''}`}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span>真实后端桥接 (SQLite)</span>
+          </div>
+        )}
+        {import.meta.env.DEV && getBrowserDevMode() === 'mock' && (
+          <div className="app-no-drag ml-2 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            <span>浏览器预览模式</span>
+            <button
+              type="button"
+              onClick={resetBrowserDevPreview}
+              className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-200"
+              title="重置浏览器预览示例数据"
+            >
+              <RotateCcw size={11} />
+              <span>重置示例</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="app-no-drag flex h-full items-center">

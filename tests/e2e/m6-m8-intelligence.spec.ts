@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { injectTauriSmokeHarness, readTauriInvocations } from './helpers/tauri-mock';
 
@@ -1547,5 +1549,280 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     const toolCalls = await readTauriInvocations(page, 'ai_tool_search_questions');
     expect(toolCalls).toHaveLength(1);
     expect(toolCalls[0].args).toMatchObject({ query: '双边滤波' });
+  });
+
+  test('学习通 DOM 提取脚本在真实 Chromium 中准确提取新旧版作业、嵌套 iframe、图片占位、未公开答案与字体混淆警告', async ({
+    page,
+  }) => {
+    const scriptPath = path.resolve(
+      process.cwd(),
+      'apps/desktop/src-tauri/src/commands/web_collector_extract.js',
+    );
+    const extractScript = fs.readFileSync(scriptPath, 'utf8');
+
+    const samplePng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGOoQAIMxHEASVIWgdx3xewAAAAASUVORK5CYII=';
+    await page.setContent(`
+      <!doctype html>
+      <html>
+        <head>
+          <title>计算机视觉 · 第三章作业详情</title>
+          <style>.font-cxsecret { font-family: 'cxsecret'; }</style>
+        </head>
+        <body>
+          <div class="mark_table">
+            <div class="questionLi">
+              <h3 class="mark_name">1. <span class="colorShallow">(单选题, 2.0分)</span> 如图所示哪种滤波器可保边去噪？<img src="${samplePng}" alt="双边滤波图" /><img class="marking_dui" src="${samplePng}" alt="正确" /></h3>
+              <ul class="mark_letter">
+                <li>A. 均值滤波</li>
+                <li>B. 双边滤波</li>
+              </ul>
+              <div class="mark_answer">
+                <span class="colorGreen">正确答案：B</span>
+                <div class="analysis">答案解析：双边滤波结合空间与灰度权重。</div>
+              </div>
+            </div>
+            <div class="questionLi">
+              <h3 class="mark_name">2. <span class="colorShallow">(填空题, 4.0分)</span> Canny 包含 ___ 抑制和 ___ 连接。</h3>
+              <div class="mark_answer">
+                <span class="colorGreen">正确答案：(1) 非极大值\n(2) 双阈值</span>
+              </div>
+            </div>
+            <div class="questionLi">
+              <h3 class="mark_name">3. <span class="colorShallow">(单选题, 2.0分)</span> 未公开答案且学生答错的题</h3>
+              <ul class="mark_letter">
+                <li>A. 错误作答</li>
+                <li>B. 真实答案</li>
+              </ul>
+              <div class="mark_answer">
+                <span class="colorDeep">我的答案：A</span>
+                <span class="marking_cuo">×</span>
+              </div>
+            </div>
+          </div>
+          <iframe id="inner-quiz" srcdoc="
+            <div class='questionLi'>
+              <h3 class='mark_name'>4. <span class='colorShallow'>(判断题)</span> 霍夫变换可检测直线。</h3>
+              <div class='mark_answer'><span class='colorGreen'>正确答案：√</span></div>
+            </div>
+          "></iframe>
+        </body>
+      </html>
+    `);
+
+    const v2Result = (await page.evaluate(extractScript)) as {
+      ok: boolean;
+      strategy: string;
+      hasFontObfuscation: boolean;
+      images: Array<{ index: number; alt: string; inlineDataUrl: string | null }>;
+      questions: Array<{
+        type: string;
+        content: string;
+        options: Array<{ id: string; text: string }>;
+        answer: string;
+        analysis: string;
+        answerUncertain: boolean;
+        imageCount: number;
+      }>;
+    };
+
+    expect(v2Result.ok).toBe(true);
+    expect(v2Result.strategy).toBe('chaoxing_v2');
+    expect(v2Result.hasFontObfuscation).toBe(true);
+    expect(v2Result.images).toHaveLength(1);
+    expect(v2Result.images[0].alt).toBe('双边滤波图');
+    expect(v2Result.questions).toHaveLength(4);
+    expect(v2Result.questions[0]).toMatchObject({
+      type: 'single',
+      answer: 'B',
+      analysis: '双边滤波结合空间与灰度权重。',
+      answerUncertain: false,
+      imageCount: 1,
+    });
+    expect(v2Result.questions[0].content).toContain('[[QP_IMG:0]]');
+    expect(v2Result.questions[1]).toMatchObject({
+      type: 'fill',
+      answer: '非极大值|双阈值',
+      answerUncertain: false,
+    });
+    expect(v2Result.questions[2]).toMatchObject({
+      type: 'single',
+      answer: '',
+      answerUncertain: true,
+    });
+    expect(v2Result.questions[3]).toMatchObject({
+      type: 'boolean',
+      answer: '正确',
+    });
+
+    await page.setContent(`
+      <!doctype html>
+      <html>
+        <body>
+          <div class="TiMu">
+            <div class="Zy_TItle"><div class="clearfix">1. 【单选题】卷积核尺寸越大感受野如何变化？</div></div>
+            <ul class="Zy_ulTop">
+              <li>A. 变大</li>
+              <li>B. 变小</li>
+            </ul>
+            <div class="Py_answer">正确答案：A</div>
+            <div class="Py_tk">解析：大卷积核覆盖更多像素。</div>
+          </div>
+        </body>
+      </html>
+    `);
+
+    const v1Result = (await page.evaluate(extractScript)) as {
+      ok: boolean;
+      strategy: string;
+      questions: Array<{ type: string; content: string; answer: string; analysis: string }>;
+    };
+    expect(v1Result.ok).toBe(true);
+    expect(v1Result.strategy).toBe('chaoxing_v1');
+    expect(v1Result.questions).toHaveLength(1);
+    expect(v1Result.questions[0]).toMatchObject({
+      type: 'single',
+      content: '卷积核尺寸越大感受野如何变化？',
+      answer: 'A',
+      analysis: '大卷积核覆盖更多像素。',
+    });
+  });
+
+  test('题目导入支持「网页采集」打开学习通、预览带图题目、跨作业追加去重并批量入库', async ({
+    page,
+  }) => {
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==';
+
+    await injectTauriSmokeHarness(page, {
+      question_bank_get_all: [
+        {
+          id: 14,
+          name: '计算机视觉',
+          description: 'CV 作业题库',
+          questionCount: 2,
+          createdAt: '2026-12-14 00:00:00',
+          updatedAt: '2026-12-14 00:00:00',
+        },
+      ],
+      question_create_batch: { success: 3, failed: 0, errors: [] },
+    });
+
+    await page.addInitScript((imgDataUrl: string) => {
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: {
+            invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      if (!internals) return;
+      const origInvoke = internals.invoke;
+      let extractRound = 0;
+      internals.invoke = async (cmd, args) => {
+        if (cmd === 'web_collector_extract') {
+          extractRound += 1;
+          if (extractRound === 1) {
+            return {
+              url: 'https://mooc1.chaoxing.com/mooc2/work/view?workId=1',
+              title: '计算机视觉 · 作业 1',
+              detectedSite: 'chaoxing',
+              strategy: 'chaoxing_v2',
+              questions: [
+                {
+                  type: 'single',
+                  content: `如图所示滤波器中哪项能保边？\n![滤波图](${imgDataUrl})`,
+                  options: [
+                    { id: 'A', text: '均值滤波' },
+                    { id: 'B', text: '双边滤波' },
+                  ],
+                  answer: 'B',
+                  analysis: '双边滤波保边去噪',
+                  answerUncertain: false,
+                  imageCount: 1,
+                },
+                {
+                  type: 'boolean',
+                  content: '图像直方图不含空间位置信息。',
+                  options: [],
+                  answer: '正确',
+                  analysis: '',
+                  answerUncertain: false,
+                  imageCount: 0,
+                },
+              ],
+              rawPageText: '1. 哪种滤波器能保边？',
+              warnings: [],
+              hasFontObfuscation: false,
+              crossOriginFrameUrls: [],
+              localizedImageCount: 1,
+              failedImageCount: 0,
+            };
+          }
+          return {
+            url: 'https://mooc1.chaoxing.com/mooc2/work/view?workId=2',
+            title: '计算机视觉 · 作业 2',
+            detectedSite: 'chaoxing',
+            strategy: 'chaoxing_v2',
+            questions: [
+              {
+                type: 'boolean',
+                content: '图像直方图不含空间位置信息。',
+                options: [],
+                answer: '正确',
+                analysis: '',
+                answerUncertain: false,
+                imageCount: 0,
+              },
+              {
+                type: 'single',
+                content: 'StereoBM 的 numDisparities 必须为多少的倍数？',
+                options: [
+                  { id: 'A', text: '8' },
+                  { id: 'B', text: '16' },
+                ],
+                answer: 'B',
+                analysis: '',
+                answerUncertain: false,
+                imageCount: 0,
+              },
+            ],
+            rawPageText: 'StereoBM 题干',
+            warnings: [],
+            hasFontObfuscation: false,
+            crossOriginFrameUrls: [],
+            localizedImageCount: 0,
+            failedImageCount: 0,
+          };
+        }
+        return origInvoke(cmd, args);
+      };
+    }, tinyPng);
+
+    await page.goto('/#/ai-import');
+    await page.getByRole('button', { name: '网页采集' }).click();
+    await expect(page.getByText('学习通网页采集导入')).toBeVisible();
+
+    await page.getByTestId('web-collector-open-chaoxing').click();
+    await expect(page.getByText('已连接学习通')).toBeVisible();
+
+    await page.getByTestId('web-collector-extract-btn').click();
+    await expect(page.getByText('解析结果 (2 道题目)')).toBeVisible();
+    await expect(page.getByAltText('滤波图')).toBeVisible();
+
+    await page.getByAltText('滤波图').click();
+    await expect(page.getByRole('dialog', { name: '放大查看题目图片' })).toBeVisible();
+    await page.getByRole('button', { name: '关闭大图预览' }).click();
+    await expect(page.getByRole('dialog', { name: '放大查看题目图片' })).toBeHidden();
+
+    await page.getByTestId('web-collector-append-btn').click();
+    await expect(page.getByText('解析结果 (3 道题目)')).toBeVisible();
+    await expect(page.getByText(/去重 1 题/)).toBeVisible();
+
+    await page.getByRole('button', { name: /导入到题库 \(3 道\)/ }).click();
+    const importCalls = await readTauriInvocations(page, 'question_create_batch');
+    expect(importCalls).toHaveLength(1);
+    expect(importCalls[0].args.bankId).toBe(14);
+    expect((importCalls[0].args.questions as unknown[]).length).toBe(3);
   });
 });
