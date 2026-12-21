@@ -76,6 +76,97 @@ export const PaginatedResultSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
     totalPages: z.number(),
   });
 
+export const ParseErrorSchema = z.object({
+  row: z.number().optional(),
+  index: z.number().optional(),
+  field: z.string().optional(),
+  message: z.string(),
+});
+
+export const ParseResultSchema = z.object({
+  valid: z.array(CreateQuestionInputSchema),
+  errors: z.array(ParseErrorSchema),
+  totalRows: z.number(),
+});
+
+export const DashboardStatsSchema = z.object({
+  totalQuestions: z.number(),
+  todayQuestions: z.number(),
+  weekQuestions: z.number(),
+  typeDistribution: z.array(
+    z.object({
+      type: QuestionTypeSchema,
+      count: z.number(),
+    }),
+  ),
+});
+
+export const DraftDataSchema = z.object({
+  type: QuestionTypeSchema,
+  content: z.string(),
+  options: z.array(QuestionOptionSchema).optional(),
+  answer: z.string().optional(),
+  answers: z.array(z.string()).optional(),
+  fillAnswers: z.array(z.string()).optional(),
+  analysis: z.string().optional(),
+  savedAt: z.string(),
+});
+
+export const ApiConnectionResultSchema = z.object({
+  success: z.boolean(),
+  message: z.string().optional(),
+});
+
+export const AiStudyContextSummarySchema = z.object({
+  enabled: z.boolean(),
+  bankCount: z.number(),
+  totalQuestions: z.number(),
+  wrongCount: z.number(),
+  dueReviewCount: z.number(),
+  matchedQuestionCount: z.number(),
+  focusedBankName: z.string().nullable().optional(),
+});
+
+export const AiChatResultSchema = z.object({
+  success: z.boolean(),
+  message: z.string().optional(),
+  content: z.string(),
+  contextSummary: AiStudyContextSummarySchema.optional(),
+});
+
+export const WrongBookItemSchema = z.object({
+  questionId: z.number(),
+  bankId: z.number(),
+  wrongCount: z.number(),
+  correctCount: z.number(),
+  addedAt: z.string(),
+  lastWrongAt: z.string(),
+  question: QuestionSchema,
+});
+
+export const ReviewStateSchema = z.object({
+  questionId: z.number(),
+  stability: z.number().nullable(),
+  difficulty: z.number().nullable(),
+  lapses: z.number(),
+  reps: z.number(),
+  consecutiveCorrect: z.number(),
+  state: z.enum(['new', 'learning', 'review', 'relearning']),
+  dueAt: z.string(),
+  lastReviewAt: z.string().nullable(),
+});
+
+export const DueReviewItemSchema = z.object({
+  question: QuestionSchema,
+  reviewState: ReviewStateSchema,
+  retrievability: z.number().nullable(),
+});
+
+export const SimilarQuestionSchema = z.object({
+  question: QuestionSchema,
+  similarity: z.number().nullable(),
+});
+
 // ==================== 辅助函数 ====================
 
 /**

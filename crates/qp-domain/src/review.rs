@@ -111,6 +111,9 @@ pub struct FsrsReviewOutcome {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FsrsOptimizationSample {
+    #[serde(default)]
+    #[specta(optional)]
+    pub question_id: Option<i64>,
     pub elapsed_days: f64,
     pub rating: FsrsRating,
 }
@@ -389,29 +392,75 @@ pub fn optimize_fsrs_parameters(
         };
     }
 
-    let eval_loss = |w: &[f64; 19]| -> f64 {
-        let mut s = init_stability(FsrsRating::Good, w);
-        let mut d = init_difficulty(FsrsRating::Good, w);
-        let mut total_loss = 0.0;
-        let eps = 1e-6;
-        for sample in samples {
-            let r = fsrs_retrievability(sample.elapsed_days, s).clamp(eps, 1.0 - eps);
-            let y = if sample.rating.is_recall() { 1.0 } else { 0.0 };
-            total_loss += -(y * r.ln() + (1.0 - y) * (1.0 - r).ln());
-            d = next_difficulty(d, sample.rating, w);
-            s = if sample.rating.is_recall() {
-                next_recall_stability(d, s, r, sample.rating, w)
+    // 按 question_id 分组：每题独立重置 s/d，跳过首次学习事件，与 schedule_fsrs_review 的同日分支保持一致
+    let mut grouped: Vec<Vec<&FsrsOptimizationSample>> = Vec::new();
+    let mut group_index: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+    let mut legacy_group: Vec<&FsrsOptimizationSample> = Vec::new();
+    for sample in samples {
+        if let Some(qid) = sample.question_id {
+            if let Some(&idx) = group_index.get(&qid) {
+                grouped[idx].push(sample);
             } else {
-                next_forget_stability(d, s, r, w)
-            };
+                group_index.insert(qid, grouped.len());
+                grouped.push(vec![sample]);
+            }
+        } else {
+            legacy_group.push(sample);
         }
-        total_loss / (samples.len() as f64)
+    }
+    if !legacy_group.is_empty() {
+        grouped.push(legacy_group);
+    }
+
+    let scored_sample_count: usize = grouped
+        .iter()
+        .map(|group| group.len().saturating_sub(1))
+        .sum();
+    if scored_sample_count == 0 {
+        return FsrsOptimizationResult {
+            weights: best_w.to_vec(),
+            sample_count: 0,
+            initial_loss: 0.0,
+            optimized_loss: 0.0,
+        };
+    }
+
+    let eval_loss = |w: &[f64; 19]| -> f64 {
+        let mut total_loss = 0.0;
+        let mut scored_count = 0usize;
+        let eps = 1e-6;
+        for card_samples in &grouped {
+            let Some((first, rest)) = card_samples.split_first() else {
+                continue;
+            };
+            let mut s = init_stability(first.rating, w);
+            let mut d = init_difficulty(first.rating, w);
+            for sample in rest {
+                let r = fsrs_retrievability(sample.elapsed_days, s).clamp(eps, 1.0 - eps);
+                let y = if sample.rating.is_recall() { 1.0 } else { 0.0 };
+                total_loss += -(y * r.ln() + (1.0 - y) * (1.0 - r).ln());
+                scored_count += 1;
+                d = next_difficulty(d, sample.rating, w);
+                s = if sample.elapsed_days < 1.0 {
+                    same_day_stability(s, sample.rating, w)
+                } else if sample.rating.is_recall() {
+                    next_recall_stability(d, s, r, sample.rating, w)
+                } else {
+                    next_forget_stability(d, s, r, w)
+                };
+            }
+        }
+        if scored_count == 0 {
+            0.0
+        } else {
+            total_loss / (scored_count as f64)
+        }
     };
 
     let initial_loss = eval_loss(&best_w);
     let mut best_loss = initial_loss;
 
-    // 针对影响遗忘曲线敏感度最高的核心权重（w[0..4], w[8], w[11]）执行多轮坐标搜索
+    // 针对影响遗忘曲线敏感度最高的核心权重（w[0], w[2], w[3], w[8], w[11], w[14]）执行多轮坐标搜索
     let tunable: [(usize, f64, f64); 6] = [
         (0, 0.1, 5.0),
         (2, 0.5, 15.0),
@@ -593,26 +642,32 @@ mod tests {
     fn fsrs_optimizer_never_worsens_log_loss() {
         let samples = vec![
             FsrsOptimizationSample {
-                elapsed_days: 1.0,
+                question_id: Some(1),
+                elapsed_days: 0.0,
                 rating: FsrsRating::Good,
             },
             FsrsOptimizationSample {
+                question_id: Some(1),
                 elapsed_days: 3.0,
                 rating: FsrsRating::Good,
             },
             FsrsOptimizationSample {
+                question_id: Some(1),
                 elapsed_days: 10.0,
                 rating: FsrsRating::Again,
             },
             FsrsOptimizationSample {
-                elapsed_days: 2.0,
+                question_id: Some(2),
+                elapsed_days: 0.0,
                 rating: FsrsRating::Hard,
             },
             FsrsOptimizationSample {
+                question_id: Some(2),
                 elapsed_days: 6.0,
                 rating: FsrsRating::Good,
             },
             FsrsOptimizationSample {
+                question_id: Some(2),
                 elapsed_days: 14.0,
                 rating: FsrsRating::Easy,
             },
@@ -621,6 +676,43 @@ mod tests {
         assert_eq!(res.weights.len(), 19);
         assert_eq!(res.sample_count, 6);
         assert!(res.optimized_loss <= res.initial_loss + 1e-9);
+    }
+
+    #[test]
+    fn fsrs_optimizer_resets_state_per_question() {
+        let params = FsrsParameters::default();
+        let multi_card = vec![
+            FsrsOptimizationSample {
+                question_id: Some(10),
+                elapsed_days: 0.0,
+                rating: FsrsRating::Again,
+            },
+            FsrsOptimizationSample {
+                question_id: Some(10),
+                elapsed_days: 1.0,
+                rating: FsrsRating::Good,
+            },
+            FsrsOptimizationSample {
+                question_id: Some(20),
+                elapsed_days: 0.0,
+                rating: FsrsRating::Easy,
+            },
+            FsrsOptimizationSample {
+                question_id: Some(20),
+                elapsed_days: 5.0,
+                rating: FsrsRating::Again,
+            },
+        ];
+        let reordered = vec![
+            multi_card[2].clone(),
+            multi_card[3].clone(),
+            multi_card[0].clone(),
+            multi_card[1].clone(),
+        ];
+        let r1 = optimize_fsrs_parameters(&multi_card, &params);
+        let r2 = optimize_fsrs_parameters(&reordered, &params);
+        assert!((r1.initial_loss - r2.initial_loss).abs() < 1e-12);
+        assert!((r1.optimized_loss - r2.optimized_loss).abs() < 1e-12);
     }
 
     #[test]

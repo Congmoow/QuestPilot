@@ -2,152 +2,97 @@
 
 ## Overview
 
-The renderer process is a **React 18 + TypeScript** single-page application bundled by Vite and loaded into a Tauri WebView. All communication with the Rust backend goes through `src/api/index.ts` — no page or component calls `invoke` directly.
+The desktop renderer is a **React 19 + TypeScript** single-page application bundled by Vite and hosted inside a Tauri 2 WebView. Navigation uses **TanStack Router**, server/cache state uses **TanStack Query**, and all IPC calls go through `src/api/index.ts` backed by generated `tauri-specta` bindings (`@questpilot/bindings`).
 
 ---
 
 ## Directory Layout
 
-```
-src/
-├── api/                # Tauri IPC boundary — the only place invoke is called
-│   ├── index.ts        # All command functions (one per Rust command)
-│   ├── queryKeys.ts    # Centralised TanStack Query cache-key factory
-│   ├── runtimeAdapters.ts  # Normalise file-dialog / save-dialog result shapes
-│   ├── schemas.ts      # Zod schemas for runtime response validation
-│   └── types.ts        # Shared TypeScript types mirroring Rust structs
+```text
+apps/desktop/src/
+├── api/                # IPC facade wrapping @questpilot/bindings
+│   ├── index.ts        # Command wrappers and event subscription helpers
+│   ├── queryKeys.ts    # Centralized TanStack Query cache-key factory
+│   ├── runtimeAdapters.ts  # Normalize file-dialog / save-dialog result shapes
+│   ├── schemas.ts      # Zod schemas for runtime validation
+│   └── types.ts        # Shared frontend DTO types
+│
+├── app/                # App shell, router setup, providers
+├── entities/           # Shared domain query hooks (banks, questions, etc.)
+├── shared/             # Cross-feature shared helpers and UI utilities
 │
 ├── features/           # Feature modules (self-contained per domain)
 │   ├── ai-chat/        # AI Q&A chat interface
-│   ├── ai-import/      # AI parsing + JSON / TOML batch import
+│   ├── ai-import/      # AI parsing + JSON / TOML / document batch import
+│   ├── ai-sdk/         # Vercel AI SDK streaming adapters over Rust ai_proxy
 │   ├── csv-import/     # CSV template import / export
-│   ├── dashboard/      # Stats, charts, operation log
-│   ├── practice/       # Random practice session
-│   ├── question-preview/  # Question display + answer reveal
-│   ├── questions/      # Question list, search, edit
-│   ├── settings/       # App settings (theme, API config, threshold)
-│   └── wrong-book/     # Wrong-question notebook
+│   ├── dashboard/      # Stats, charts, operation log, heatmap
+│   ├── practice/       # Practice session machine and AI grading hook
+│   ├── question-preview/ # Question list, search, dedup, edit dialogs
+│   ├── questions/      # Question creation/editing helpers
+│   ├── settings/       # Theme, locale, API profiles, threshold, updater UI
+│   ├── updater/        # Release check and verified installer download hook
+│   └── wrong-book/     # Wrong-question notebook and review sessions
 │
-├── components/         # Shared UI components
-│   ├── ui/             # Primitive building blocks (Button, Input, …)
-│   ├── Layout.tsx      # Sidebar + main area shell
-│   ├── TitleBar.tsx    # Custom Tauri window title bar
-│   ├── Dialog.tsx      # Generic modal wrapper
-│   ├── ConfirmDialog.tsx   # Confirmation modal
-│   ├── QuestionBankDialog.tsx   # Create / edit bank form
-│   ├── QuestionEditDialog.tsx   # Create / edit question form
-│   ├── CodeAwareText.tsx   # Markdown + inline-code aware text renderer
-│   └── SidebarIcons.tsx    # Nav icon set
-│
-├── contexts/           # React Context for cross-cutting state
-│   ├── QuestionBankContext.tsx  # Active bank selection + bank list
-│   ├── QuestionContext.tsx      # Question editing state
-│   └── index.ts        # Re-exports
-│
-├── pages/              # Route-level page components (thin wrappers)
-│
-├── lib/                # Low-level utilities
-│   └── desktopRuntime.ts   # invoke wrapper + runtime detection
-│
-├── types/              # Additional shared TypeScript types
-│
-├── App.tsx             # Root: router + context providers
-└── main.tsx            # Entry point: mount React, TanStack QueryClient
+├── components/         # Shared UI components (Dialog, Layout, TitleBar, ui/)
+├── pages/              # Route-level page components
+├── lib/                # Low-level utilities (desktopRuntime, fillBlank, mathGrading)
+├── types/              # View model types
+├── App.tsx             # Root component
+└── main.tsx            # Entry point
 ```
 
 ---
 
 ## Data Flow
 
-```
+```text
 Page / Feature component
         │
         │  useQuery / useMutation (TanStack Query)
         ▼
-src/api/index.ts          ← single invoke gateway
+src/api/index.ts          ← single IPC facade
         │
-        │  invokeTauriCommand(commandName, params)
-        │  Zod schema validation on response
+        │  commands.* from @questpilot/bindings (tauri-specta)
+        │  + optional Zod runtime validation
         ▼
-Tauri IPC (window.__TAURI__)
+Tauri IPC (window.__TAURI_INTERNALS__)
         │
         ▼
-Rust Command layer  (src-tauri/src/commands/)
+Rust Command layer (apps/desktop/src-tauri/src/commands/)
+        │
+        ▼
+qp-app (AppServices) → qp-store (SqliteStore + KeyringSecretStore)
 ```
 
 **Rules**
-- Features and pages **never** call `invoke` directly — always through `src/api/index.ts`.
-- Query cache is keyed by `queryKeys.*` factories; invalidation always uses the same factory.
-- Zod validates API responses at the boundary; type errors surface early rather than silently propagating wrong shapes.
+- Features and pages call backend commands through `src/api/index.ts`, not raw `invoke`.
+- Query cache keys come from `src/api/queryKeys.ts`.
+- API keys are never exposed to the renderer; `ai_proxy_stream` injects credentials exclusively in Rust.
+- `packages/bindings/src/index.ts` is generated from Rust via `pnpm run bindings:export`.
 
 ---
 
 ## Key Patterns
 
-### 1. API Layer (`src/api/index.ts`)
-
-Every Rust command has exactly one corresponding async function here.  
-Each function:
-1. Calls `invokeTauriCommand(commandName, params)`.
-2. Optionally validates the response with a Zod schema (`safeValidate` / `strictValidate`).
-3. Returns a typed result — callers never touch raw `invoke` return values.
-
-```ts
-// Example
-export const getQuestionBanks = async (): Promise<QuestionBank[]> => {
-  const result = await invokeTauriCommand('question_bank_get_all');
-  return strictValidate(z.array(QuestionBankSchema), result);
-};
-```
-
-### 2. TanStack Query — Server-State Management
-
-Remote data (question banks, questions, stats, …) is managed by **TanStack Query**:
-
-- `useQuery` for reads — automatic deduplication, background refresh, stale-while-revalidate.
-- `useMutation` for writes — `onSuccess` calls `queryClient.invalidateQueries(queryKeys.*)` to keep the cache consistent.
-- Query keys are centralised in `queryKeys.ts`; no magic strings scattered across components.
-
-### 3. Feature Modules (`src/features/`)
-
-Each feature directory owns its own components, hooks, and local state.  
-Features communicate with the rest of the app only through:
-- **Contexts** (reading the active bank from `QuestionBankContext`).
-- **Navigation** (react-router-dom `useNavigate`).
-- **Query invalidation** (triggering cache updates after mutations).
-
-### 4. Context — Cross-Cutting UI State
-
-`QuestionBankContext` holds the currently selected bank and the full bank list. It is read by the sidebar, the question list, and any feature that scopes data by bank.
-
-`QuestionContext` holds the question being created or edited within the question dialog, keeping form state out of the question list.
-
-### 5. Runtime Adapters (`runtimeAdapters.ts`)
-
-Tauri's file-selection and save-dialog commands return subtly different shapes depending on the OS and plugin version. The adapter layer normalises them to a stable `FileSelectionResult` / `SaveDialogResult` shape before the API layer exposes them to callers.
-
----
-
-## Async Safety
-
-No frontend state crosses a Tauri IPC boundary while an async operation is in-flight — each `invoke` call is discrete and returns a fresh value. TanStack Query's loading / error states cover intermediate UI.
+- **IPC Types (`@questpilot/bindings`)**: Rust commands and events annotated with `specta::Type` emit TypeScript definitions into `packages/bindings/src/index.ts`.
+- **TanStack Query & Router**: Remote data is cached and invalidated through `queryKeys.*`; route state uses `@tanstack/react-router`.
+- **Runtime Adapters (`runtimeAdapters.ts`)**: Normalizes OS dialog responses into stable frontend shapes.
+- **Practice Settlement**: Practice and wrong-book completion submit through the atomic `practice.finishSession` command (`practice_finish_session`), recording `practice_sessions`, `attempts`, `review_states`, and BKT mastery in one SQLite transaction.
 
 ---
 
 ## Styling Conventions
 
-- **Tailwind CSS** utility classes; no plain CSS files outside `index.css`.
-- `clsx` + `tailwind-merge` for conditional class composition.
-- Dark-mode variants via Tailwind's `dark:` prefix; theme switching is handled in `SettingsContext` by toggling a class on `<html>`.
+- **Tailwind CSS v4** utility classes; conditional class merging via `clsx` + `tailwind-merge`.
+- Dark mode via Tailwind `dark:` variants and persisted theme setting via `api.settings.getTheme` / `setTheme`.
 
 ---
 
 ## Testing
 
-| What | Tool | Location |
+| Layer | Tool | Location |
 |---|---|---|
-| API contract (invoke shape normalisation) | Vitest | `tests/unit/api/` |
-| Feature parsers (for example TOML text import) | Vitest | `tests/unit/features/` |
-| End-to-end user flows | Playwright | `tests/e2e/` |
-
-Unit tests for individual components are not currently in scope; the primary coverage strategy is API-contract tests at the `src/api` boundary, focused feature parser tests, and Playwright E2E for critical user flows.
+| Frontend unit / API contract | Vitest | `apps/desktop/tests/unit/{api,components,entities,features,lib}/` |
+| Rust unit / integration | Cargo test | `crates/*/src`, `crates/qp-store/tests/`, `apps/desktop/src-tauri/tests/` |
+| End-to-end (mocked IPC) | Playwright | `tests/e2e/` |

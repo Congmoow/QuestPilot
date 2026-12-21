@@ -24,7 +24,8 @@ use axum::{Json, Router};
 use qp_app::{AiChatContextOptions, SaveApiProfileInput};
 use qp_domain::{
     ApiConfig, AppError, ChatHistoryInput, CreatePromptInput, CreateQuestionBankInput,
-    CreateQuestionInput, ErrorCode, FsrsRating, PracticeRecordInput, WrongBookPracticeResult,
+    CreateQuestionInput, ErrorCode, FsrsRating, PracticeFinishInput, PracticeRecordInput,
+    WrongBookPracticeResult,
 };
 use qp_store::{DATABASE_FILE_NAME, legacy_database_candidates, legacy_database_status};
 use serde::Deserialize;
@@ -711,6 +712,15 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         "practice_save_record" => {
             let record: PracticeRecordInput = arg_required(args, "record")?;
             state.services().await.save_practice_record(record).await?;
+            to_json(SuccessResult::ok())
+        }
+        "practice_finish_session" => {
+            let input: PracticeFinishInput = arg_required(args, "input")?;
+            state
+                .services()
+                .await
+                .finish_practice_session(input)
+                .await?;
             to_json(SuccessResult::ok())
         }
         "practice_get_records" => {

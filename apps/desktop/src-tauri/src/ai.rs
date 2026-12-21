@@ -300,7 +300,7 @@ pub async fn test_connection(config: &AiConfig) -> Result<Value, String> {
         "max_tokens": 32,
     });
     let request = build_provider_request(config, body, false)?;
-    send_request(&request).await
+    send_request_with_options(&request, 60, true).await
 }
 
 fn compose_chat_message_content(message: &AiMessage) -> Result<Value, String> {
@@ -689,9 +689,16 @@ pub async fn parse_questions_with_ai(config: &AiConfig, content: &str) -> Result
 }
 
 pub fn detect_provider(base_url: &str) -> &'static str {
-    if base_url.contains("anthropic.com") {
+    let host = Url::parse(base_url.trim())
+        .ok()
+        .and_then(|url| {
+            url.host_str()
+                .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+        })
+        .unwrap_or_default();
+    if host == "anthropic.com" || host.ends_with(".anthropic.com") {
         "anthropic"
-    } else if base_url.contains("generativelanguage.googleapis.com") {
+    } else if host == "generativelanguage.googleapis.com" {
         "gemini"
     } else {
         "openai"
@@ -891,23 +898,88 @@ pub fn build_reqwest_headers(
 }
 
 async fn send_request(request: &AiRequest) -> Result<Value, String> {
-    send_request_with_timeout(request, 60).await
+    send_request_with_options(request, 60, false).await
+}
+
+fn format_http_error(
+    status: reqwest::StatusCode,
+    raw_text: &str,
+    parsed_json: Option<&Value>,
+    redact_body: bool,
+) -> String {
+    if let Some(data) = parsed_json
+        && let Some(message) = data
+            .get("error")
+            .and_then(|error| {
+                error
+                    .get("message")
+                    .or_else(|| error.as_str().map(|_| error))
+            })
+            .and_then(Value::as_str)
+            .or_else(|| data.get("message").and_then(Value::as_str))
+    {
+        if redact_body {
+            let clean: String = message
+                .chars()
+                .filter(|ch| !ch.is_control())
+                .take(120)
+                .collect();
+            let clean = clean.trim();
+            if !clean.is_empty() {
+                return format!("API 请求失败（状态码 {status}）：{clean}");
+            }
+            return format!("API 请求失败，状态码：{status}");
+        }
+        return message.to_string();
+    }
+
+    if redact_body {
+        return format!("API 请求失败（状态码 {status}）：上游返回非 JSON 响应（已隐藏响应正文）");
+    }
+
+    let snippet = raw_text.trim();
+    if !snippet.is_empty() {
+        let preview: String = snippet.chars().take(240).collect();
+        return format!("API 请求失败（状态码 {status}）：{preview}");
+    }
+    format!("API 请求失败，状态码：{status}")
+}
+
+fn shared_ai_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> =
+        std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(25))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 async fn send_request_with_timeout(
     request: &AiRequest,
     timeout_secs: u64,
 ) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))?;
+    send_request_with_options(request, timeout_secs, false).await
+}
+
+async fn send_request_with_options(
+    request: &AiRequest,
+    timeout_secs: u64,
+    redact_error_body: bool,
+) -> Result<Value, String> {
+    let client = shared_ai_client()?;
     let payload_bytes = serde_json::to_vec(&request.body)
         .map_err(|error| format!("序列化 AI 请求体失败: {error}"))?;
     let headers = build_reqwest_headers(&request.headers)?;
 
     let response = client
         .post(request.url.as_str())
+        .timeout(Duration::from_secs(timeout_secs))
         .headers(headers)
         .body(payload_bytes)
         .send()
@@ -921,25 +993,12 @@ async fn send_request_with_timeout(
     let parsed_json = serde_json::from_str::<Value>(&raw_text);
 
     if !status.is_success() {
-        if let Ok(data) = &parsed_json
-            && let Some(message) = data
-                .get("error")
-                .and_then(|error| {
-                    error
-                        .get("message")
-                        .or_else(|| error.as_str().map(|_| error))
-                })
-                .and_then(Value::as_str)
-                .or_else(|| data.get("message").and_then(Value::as_str))
-        {
-            return Err(message.to_string());
-        }
-        let snippet = raw_text.trim();
-        if !snippet.is_empty() {
-            let preview: String = snippet.chars().take(240).collect();
-            return Err(format!("API 请求失败（状态码 {status}）：{preview}"));
-        }
-        return Err(format!("API 请求失败，状态码：{status}"));
+        return Err(format_http_error(
+            status,
+            &raw_text,
+            parsed_json.as_ref().ok(),
+            redact_error_body,
+        ));
     }
 
     let data = parsed_json.map_err(|error| format!("解析响应失败: {error}"))?;
@@ -984,9 +1043,11 @@ fn join_url(base_url: &str, path: &str) -> Result<String, String> {
 }
 
 fn validate_url(value: &str) -> Result<String, String> {
-    Url::parse(value)
-        .map(|_| value.to_string())
-        .map_err(|_| format!("无效的 API URL: {value}"))
+    let parsed = Url::parse(value).map_err(|_| format!("无效的 API URL: {value}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(format!("无效的 API URL（仅支持 HTTP/HTTPS）: {value}"));
+    }
+    Ok(value.to_string())
 }
 
 fn format_anthropic_body(body: Value) -> Value {
@@ -1719,4 +1780,40 @@ fn grade_answer_system_prompt() -> &'static str {
   "matchedPoints": ["要点1"],
   "missingPoints": []
 }"#
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_http_error_redacts_non_json_and_sanitizes_json_for_test_connection() {
+        let secret_html = "<html><title>Internal Admin Token: sk-internal-123</title></html>";
+        let redacted = format_http_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            secret_html,
+            None,
+            true,
+        );
+        assert!(!redacted.contains("sk-internal-123"));
+        assert!(!redacted.contains("<html>"));
+        assert!(redacted.contains("500"));
+
+        let unredacted = format_http_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            secret_html,
+            None,
+            false,
+        );
+        assert!(unredacted.contains("sk-internal-123"));
+
+        let long_msg = format!("bad\n\r\t{}", "x".repeat(200));
+        let json_err = json!({ "error": { "message": long_msg } });
+        let sanitized =
+            format_http_error(reqwest::StatusCode::UNAUTHORIZED, "", Some(&json_err), true);
+        assert!(!sanitized.contains('\n'));
+        assert!(!sanitized.contains('\r'));
+        assert!(sanitized.contains("401"));
+        assert!(sanitized.chars().count() < 160);
+    }
 }

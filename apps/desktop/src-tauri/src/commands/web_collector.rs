@@ -152,19 +152,53 @@ struct ScriptExtractResult {
     cross_origin_frame_urls: Vec<String>,
 }
 
+const BLOCKED_METADATA_HOSTS: &[&str] = &[
+    "metadata.google.internal",
+    "metadata.goog",
+    "metadata.azure.internal",
+    "metadata.internal",
+    "instance-data",
+];
+
+fn is_blocked_ipv4(v4: std::net::Ipv4Addr) -> bool {
+    v4.is_loopback()
+        || v4.is_unspecified()
+        || v4.octets()[0] == 0
+        || v4.is_link_local()
+        || v4.is_multicast()
+        || v4.is_broadcast()
+}
+
 fn is_blocked_local_host(host: &str) -> bool {
     let lower = host
         .trim()
         .trim_start_matches('[')
         .trim_end_matches(']')
+        .trim_end_matches('.')
         .to_ascii_lowercase();
-    if lower.is_empty() || lower == "localhost" || lower.ends_with(".localhost") {
+    if lower.is_empty()
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
+        || BLOCKED_METADATA_HOSTS.contains(&lower.as_str())
+    {
         return true;
     }
     if let Ok(ip) = lower.parse::<IpAddr>() {
         return match ip {
-            IpAddr::V4(v4) => v4.is_loopback() || v4.is_unspecified() || v4.is_link_local(),
-            IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+            IpAddr::V4(v4) => is_blocked_ipv4(v4),
+            IpAddr::V6(v6) => {
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    return is_blocked_ipv4(mapped);
+                }
+                let segs = v6.segments();
+                let is_link_local = (segs[0] & 0xffc0) == 0xfe80;
+                let is_ec2_metadata = segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || is_link_local
+                    || is_ec2_metadata
+            }
         };
     }
     false
@@ -285,7 +319,15 @@ async fn download_and_localize_images(
 
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(IMAGE_DOWNLOAD_TIMEOUT_SECS))
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("图片重定向次数过多");
+            }
+            if validate_collector_url(attempt.url().as_str()).is_err() {
+                return attempt.error("图片重定向目标被安全策略拦截");
+            }
+            attempt.follow()
+        }))
         .build()
     {
         Ok(c) => Arc::new(c),

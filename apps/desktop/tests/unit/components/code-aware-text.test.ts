@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isProbablyCode, parseCodeSegments } from '../../../src/lib/codeSegments';
 import {
   clearMockQuestionMedia,
@@ -14,6 +14,7 @@ const SAMPLE_URI = `qp-media://${SAMPLE_FILE}`;
 describe('CodeAwareText', () => {
   afterEach(() => {
     clearMockQuestionMedia();
+    vi.unstubAllGlobals();
     delete (globalThis as Record<string, unknown>).window;
   });
 
@@ -54,8 +55,18 @@ describe('CodeAwareText', () => {
     ]);
     expect(extractQuestionMediaTokens(text)).toHaveLength(1);
 
-    // 1. Tauri Windows 默认解析为自定义协议域名
+    // 1. Tauri Windows 与 Linux/macOS 按平台解析为对应的自定义协议域名
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      platform: 'Win32',
+    });
     expect(resolveQuestionMediaUrl(SAMPLE_URI)).toBe(`http://qp-media.localhost/${SAMPLE_FILE}`);
+
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
+      platform: 'Linux x86_64',
+    });
+    expect(resolveQuestionMediaUrl(SAMPLE_URI)).toBe(`qp-media://localhost/${SAMPLE_FILE}`);
 
     // 2. 拒绝路径穿越与非白名单扩展名
     expect(resolveQuestionMediaUrl('qp-media://../secret.png')).toBe('');

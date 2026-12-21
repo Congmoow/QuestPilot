@@ -128,7 +128,7 @@ export const useWrongBook = () => {
   }, [rawItems, searchKeyword]);
 
   const invalidateItems = () => {
-    void qc.invalidateQueries({ queryKey: ['wrongBook', 'items'] });
+    void qc.invalidateQueries({ queryKey: ['wrongBook'] });
     void qc.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
@@ -139,12 +139,6 @@ export const useWrongBook = () => {
 
   const { mutateAsync: clearMutation } = useMutation({
     mutationFn: (bankId: number | null) => api.wrongBook.clear(bankId),
-    onSuccess: invalidateItems,
-  });
-
-  const { mutateAsync: updateFromPracticeMutation } = useMutation({
-    mutationFn: (results: Parameters<typeof api.wrongBook.updateFromPractice>[0]) =>
-      api.wrongBook.updateFromPractice(results),
     onSuccess: invalidateItems,
   });
 
@@ -244,15 +238,14 @@ export const useWrongBook = () => {
     send({ type: 'RESTART' });
   };
 
-  const finishPractice = async (onlyAnswered = false) => {
+  const finishPractice = async (_onlyAnswered = false) => {
     if (finishing) return;
-    const targetQuestions = onlyAnswered
-      ? questions.filter((q) => {
-          if (!submittedMap[q.id]) return false;
-          if (q.type === 'short') return selfEvaluations[q.id] !== undefined;
-          return true;
-        })
-      : questions;
+    // 防御性策略：无论是否提前交卷，仅结算已提交（且简答题已完成自评/AI评判）的题目
+    const targetQuestions = questions.filter((q) => {
+      if (!submittedMap[q.id]) return false;
+      if (q.type === 'short') return selfEvaluations[q.id] !== undefined;
+      return true;
+    });
 
     if (targetQuestions.length === 0) {
       toast.info('当前尚未提交任何题目，已返回错题本');
@@ -280,32 +273,23 @@ export const useWrongBook = () => {
       timestamp: new Date().toISOString(),
     };
 
-    if (selectedBankId) {
-      try {
-        await api.practice.saveRecord({
-          bankId: selectedBankId,
-          total: result.total,
-          correct: result.correct,
-          wrong: result.wrong,
-          accuracy: result.accuracy,
-        });
-      } catch (error) {
-        console.error('保存练习记录失败:', error);
-      }
-    }
-
     try {
-      await updateFromPracticeMutation(perQuestionResults);
+      await api.practice.finishSession({
+        bankId: selectedBankId,
+        mode: 'wrong_book',
+        results: perQuestionResults,
+      });
+      invalidateItems();
       if (correct > 0) {
         toast.success(`已同步错题进度：答对 ${correct} 题（累计答对达 ${threshold} 次将自动移出）`);
       }
+      setPage(1);
+      send({ type: 'FINISH_SUCCESS', result });
     } catch (error) {
-      console.error('同步错题本失败:', error);
-      toast.error('同步错题本失败');
+      console.error('结算错题重练失败:', error);
+      toast.error('保存练习结果与同步错题本失败，请稍后重试');
+      send({ type: 'FINISH_ABORT' });
     }
-
-    setPage(1);
-    send({ type: 'FINISH_SUCCESS', result });
   };
 
   const prevQuestion = () => {

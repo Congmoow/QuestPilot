@@ -290,7 +290,8 @@ export const useApiConfig = () => {
   };
 
   const handleTestConnection = async () => {
-    if (!apiKey.trim() && !hasSavedApiKey) {
+    const trimmedKey = apiKey.trim();
+    if (!trimmedKey && !hasSavedApiKey) {
       toast.error('请先输入 API Key');
       return;
     }
@@ -299,13 +300,26 @@ export const useApiConfig = () => {
       toast.error('请先输入有效的 API 地址（需以 http:// 或 https:// 开头）');
       return;
     }
+    // 安全约束：修改了 API 域名时必须显式提供新 Key，避免把已保存密钥发送到其他站点
+    if (!trimmedKey && savedSnapshot.apiUrl) {
+      let savedOrigin: string | null = null;
+      try {
+        savedOrigin = new URL(savedSnapshot.apiUrl).origin;
+      } catch {
+        savedOrigin = null;
+      }
+      if (savedOrigin && new URL(trimmedUrl).origin !== savedOrigin) {
+        toast.error('API 地址域名已变更，为保护已保存密钥，请先输入该地址对应的 API Key 再测试');
+        return;
+      }
+    }
 
     const resolvedModelId = modelId.trim() || currentProvider.models[0] || '';
 
     setTesting(true);
     try {
       const result = await api.settings.testApiConnection({
-        apiKey: apiKey.trim(),
+        apiKey: trimmedKey,
         apiUrl: trimmedUrl,
         modelId: resolvedModelId,
         provider,

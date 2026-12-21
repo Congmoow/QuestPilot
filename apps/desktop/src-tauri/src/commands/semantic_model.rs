@@ -9,7 +9,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use qp_app::SettingsPort;
@@ -287,6 +287,22 @@ pub async fn semantic_model_get_status(
     Ok(build_status_with_state(&state).await)
 }
 
+fn shared_download_client() -> Result<&'static reqwest::Client, AppError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(600))
+                .redirect(reqwest::redirect::Policy::limited(10))
+                .user_agent("QuestPilot/2.0")
+                .build()
+                .map_err(|e| format!("初始化下载客户端失败: {e}"))
+        })
+        .as_ref()
+        .map_err(|msg| AppError::config(msg.clone()))
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state, on_event), err)]
@@ -308,13 +324,7 @@ pub async fn semantic_model_download(
         .map_err(|e| AppError::config(format!("创建本地模型目录失败: {e}")))?;
 
     let base_url = resolve_download_base(source.as_deref());
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .user_agent("QuestPilot/2.0")
-        .build()
-        .map_err(|e| AppError::config(format!("初始化下载客户端失败: {e}")))?;
+    let client = shared_download_client()?.clone();
 
     let mut abort_rx = state.register_semantic_download_abort();
 

@@ -34,18 +34,43 @@ pub enum AttemptAnswer {
     Short(String),
 }
 
-/// 统计填空题空栏数量（兼容 `_`、`___`、`＿＿`、`（ ）`、`( )`）。
+/// 统计填空题空栏数量（与前端 `fillBlank.ts` 规则对齐，避免误判 `user_id`、`__init__`、`main()`）。
 pub fn count_fill_blanks(content: &str) -> usize {
     let chars: Vec<char> = content.chars().collect();
     let mut count = 0;
     let mut index = 0;
 
+    let is_ident_char = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+    let is_call_ident_char = |ch: char| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$';
+
     while index < chars.len() {
         match chars[index] {
-            '_' | '＿' => {
+            '_' => {
+                let mut end = index;
+                while end < chars.len() && chars[end] == '_' {
+                    end += 1;
+                }
+                let run_len = end - index;
+                let prev = index.checked_sub(1).map(|i| chars[i]);
+                let next = chars.get(end).copied();
+                if run_len >= 2 {
+                    let prev_ok = prev.is_none_or(|c| !is_ident_char(c));
+                    let next_ok = next.is_none_or(|c| !is_ident_char(c));
+                    if prev_ok && next_ok {
+                        count += 1;
+                    }
+                } else {
+                    let prev_ok = prev.is_some_and(char::is_whitespace);
+                    let next_ok = next.is_none_or(char::is_whitespace);
+                    if prev_ok && next_ok {
+                        count += 1;
+                    }
+                }
+                index = end;
+            }
+            '＿' => {
                 count += 1;
-                let current = chars[index];
-                while index < chars.len() && chars[index] == current {
+                while index < chars.len() && chars[index] == '＿' {
                     index += 1;
                 }
             }
@@ -62,11 +87,15 @@ pub fn count_fill_blanks(content: &str) -> usize {
                 }
             }
             '(' => {
+                let prev_ok = index
+                    .checked_sub(1)
+                    .map(|i| chars[i])
+                    .is_none_or(|c| !is_call_ident_char(c));
                 let mut cursor = index + 1;
                 while cursor < chars.len() && chars[cursor].is_whitespace() {
                     cursor += 1;
                 }
-                if cursor < chars.len() && chars[cursor] == ')' {
+                if prev_ok && cursor < chars.len() && chars[cursor] == ')' {
                     count += 1;
                     index = cursor + 1;
                 } else {
@@ -200,6 +229,10 @@ mod tests {
     fn fill_blank_counts_various_markers() {
         assert_eq!(count_fill_blanks("A ___ B ＿＿ C ( ) D （  ） E _"), 5);
         assert_eq!(count_fill_blanks("函数 f(x) 不算空栏"), 0);
+        assert_eq!(
+            count_fill_blanks("变量 user_id 和 __init__ 以及 main() 不算空栏"),
+            0
+        );
     }
 
     proptest! {

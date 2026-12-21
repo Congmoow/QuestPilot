@@ -33,6 +33,7 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
   stats_get_operation_logs: [],
   stats_get_type_distribution: [],
   practice_get_all_stats: [],
+  practice_finish_session: { success: true },
   settings_get_api_config: {
     apiKey: '',
     apiKeyPreview: '',
@@ -172,9 +173,9 @@ const DEFAULT_HANDLERS: Record<string, unknown> = {
   },
   app_check_update: {
     hasUpdate: false,
-    currentVersion: '2.0.0-alpha.1',
-    latestVersion: '2.0.0-alpha.1',
-    releaseName: 'v2.0.0-alpha.1',
+    currentVersion: '2.0.0-beta.3',
+    latestVersion: '2.0.0-beta.3',
+    releaseName: 'v2.0.0-beta.3',
     releaseNotes: '',
     publishedAt: null,
     htmlUrl: 'https://github.com/Congmoow/QuestPilot/releases',

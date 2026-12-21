@@ -58,3 +58,23 @@ fn csv_tools_exports_questions_to_csv() {
     assert!(csv.contains("以下哪些是前端框架？"));
     assert!(csv.contains("A|B"));
 }
+
+#[test]
+fn csv_tools_neutralizes_formula_injection_cells() {
+    let csv = export_questions_to_csv(&[Question {
+        id: 2,
+        bank_id: 1,
+        r#type: "short".to_string(),
+        content: "=cmd|' /C calc'!A0".to_string(),
+        options: None,
+        answer: "+1+1".to_string(),
+        analysis: Some("@SUM(A1:A2)".to_string()),
+        created_at: "2026-05-24 00:00:00".to_string(),
+        updated_at: "2026-05-24 00:00:00".to_string(),
+    }])
+    .expect("应能导出并转义公式单元格");
+
+    assert!(csv.contains("\"'=cmd|' /C calc'!A0\""));
+    assert!(csv.contains("\"'+1+1\""));
+    assert!(csv.contains("\"'@SUM(A1:A2)\""));
+}

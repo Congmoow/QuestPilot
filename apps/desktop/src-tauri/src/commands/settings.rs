@@ -176,22 +176,43 @@ pub fn merge_test_api_config(
     }
 }
 
+/// 解析并校验测试连接配置：
+/// - 复用已保存密钥（`override_cfg.api_key` 为空）时，严禁把密钥发送到与该密钥归属地址不同源的 URL；
+/// - 显式传入新密钥时，仍强制校验目标 URL 为合法 HTTP/HTTPS 地址。
+pub fn resolve_test_api_config(
+    saved: ApiConfig,
+    override_cfg: Option<TestApiConfigInput>,
+) -> Result<ApiConfig, AppError> {
+    let has_explicit_key = override_cfg
+        .as_ref()
+        .is_some_and(|cfg| !cfg.api_key.trim().is_empty());
+    let saved_url = saved.api_url.clone();
+    let mut effective = merge_test_api_config(saved, override_cfg);
+
+    let validated_url = if has_explicit_key {
+        super::ai_proxy::validate_proxy_target_url(&effective.api_url, &effective.api_url)?
+    } else {
+        super::ai_proxy::validate_proxy_target_url(&effective.api_url, &saved_url)?
+    };
+    effective.api_url = validated_url.as_str().trim_end_matches('/').to_string();
+    Ok(effective)
+}
+
 pub async fn test_api_connection_with_state(
     state: &AppState,
     config: Option<TestApiConfigInput>,
 ) -> Result<serde_json::Value, AppError> {
     let services = state.services().await;
-    let mut saved = services.get_api_config_internal().await?;
-    if let Some(profile_id) = config
+    let saved = match config
         .as_ref()
         .and_then(|c| c.profile_id.as_deref())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        && let Some(profile_key) = services.get_profile_api_key_internal(profile_id)
     {
-        saved.api_key = profile_key;
-    }
-    let effective = merge_test_api_config(saved, config);
+        Some(profile_id) => services.get_profile_api_config_internal(profile_id).await?,
+        None => services.get_api_config_internal().await?,
+    };
+    let effective = resolve_test_api_config(saved, config)?;
     crate::ai::test_connection(&ai_config_from_domain(effective))
         .await
         .map_err(AppError::ai)
@@ -257,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_test_api_config_keeps_saved_key_when_override_key_is_blank() {
+    fn resolve_test_api_config_blocks_cross_origin_override_when_reusing_saved_key() {
         let saved = ApiConfig {
             api_key: "saved-secret-key".to_string(),
             api_url: "https://api.openai.com".to_string(),
@@ -265,29 +286,41 @@ mod tests {
             provider: "openai".to_string(),
         };
 
-        let merged = merge_test_api_config(
+        let err = resolve_test_api_config(
             saved.clone(),
             Some(TestApiConfigInput {
                 api_key: "   ".to_string(),
-                api_url: "https://api.deepseek.com".to_string(),
+                api_url: "https://attacker.example.com".to_string(),
                 model_id: "deepseek-chat".to_string(),
                 provider: "deepseek".to_string(),
                 profile_id: None,
             }),
-        );
+        )
+        .expect_err("留空 Key 并覆盖为不同源 URL 必须被拒绝");
+        assert!(err.message.contains("域名不一致"));
 
-        assert_eq!(merged.api_key, "saved-secret-key");
-        assert_eq!(merged.api_url, "https://api.deepseek.com");
-        assert_eq!(merged.model_id, "deepseek-chat");
-        assert_eq!(merged.provider, "deepseek");
+        let same_origin = resolve_test_api_config(
+            saved.clone(),
+            Some(TestApiConfigInput {
+                api_key: "".to_string(),
+                api_url: "https://api.openai.com/v1?key=placeholder&foo=bar".to_string(),
+                model_id: "gpt-4o".to_string(),
+                provider: "openai".to_string(),
+                profile_id: None,
+            }),
+        )
+        .expect("同源路径与模型覆盖应允许复用已保存 Key");
+        assert_eq!(same_origin.api_key, "saved-secret-key");
+        assert_eq!(same_origin.api_url, "https://api.openai.com/v1?foo=bar");
+        assert_eq!(same_origin.model_id, "gpt-4o");
 
-        let untouched = merge_test_api_config(saved, None);
+        let untouched = resolve_test_api_config(saved, None).unwrap();
         assert_eq!(untouched.api_url, "https://api.openai.com");
         assert_eq!(untouched.model_id, "gpt-4o-mini");
     }
 
     #[test]
-    fn merge_test_api_config_prefers_non_empty_override_key() {
+    fn resolve_test_api_config_allows_new_origin_only_with_explicit_key_and_http_scheme() {
         let saved = ApiConfig {
             api_key: "saved-secret-key".to_string(),
             api_url: "https://api.openai.com".to_string(),
@@ -295,20 +328,30 @@ mod tests {
             provider: "openai".to_string(),
         };
 
-        let merged = merge_test_api_config(
-            saved,
+        let switched = resolve_test_api_config(
+            saved.clone(),
             Some(TestApiConfigInput {
                 api_key: "  temp-test-key  ".to_string(),
-                api_url: "".to_string(),
+                api_url: "https://api.deepseek.com/v1".to_string(),
+                model_id: "deepseek-chat".to_string(),
+                provider: "deepseek".to_string(),
+                profile_id: None,
+            }),
+        )
+        .expect("显式提供新 Key 时应允许测试新地址");
+        assert_eq!(switched.api_key, "temp-test-key");
+        assert_eq!(switched.api_url, "https://api.deepseek.com/v1");
+
+        let bad_scheme = resolve_test_api_config(
+            saved,
+            Some(TestApiConfigInput {
+                api_key: "temp-test-key".to_string(),
+                api_url: "file:///etc/passwd".to_string(),
                 model_id: "".to_string(),
                 provider: "".to_string(),
                 profile_id: None,
             }),
         );
-
-        assert_eq!(merged.api_key, "temp-test-key");
-        assert_eq!(merged.api_url, "https://api.openai.com");
-        assert_eq!(merged.model_id, "gpt-4o");
-        assert_eq!(merged.provider, "openai");
+        assert!(bad_scheme.is_err());
     }
 }

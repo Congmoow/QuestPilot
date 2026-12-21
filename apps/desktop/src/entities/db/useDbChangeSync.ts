@@ -39,6 +39,13 @@ export function queryKeyPrefixesForTables(
 }
 
 /**
+ * 判断变更批次是否因 `change_log` 裁剪水位推进而需要全量失效缓存。
+ */
+export function requiresFullRefresh(batch: DbChangedBatch): boolean {
+  return Boolean(batch.fullRefresh);
+}
+
+/**
  * 应用根级实时变更流桥接：监听 Rust 端事务提交后推送的 `DbChangedEvent`，
  * 将 50ms 窗口内的变更合并去重并精准失效受影响的 TanStack Query 缓存。
  */
@@ -57,10 +64,17 @@ export function useDbChangeSync(): void {
     let disposed = false;
     let unlisten: (() => void) | null = null;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingFullRefresh = false;
     const pendingTables = new Set<string>();
 
     const flush = () => {
       flushTimer = null;
+      if (pendingFullRefresh) {
+        pendingFullRefresh = false;
+        pendingTables.clear();
+        void queryClient.invalidateQueries();
+        return;
+      }
       if (pendingTables.size === 0) return;
       const prefixes = queryKeyPrefixesForTables(pendingTables);
       pendingTables.clear();
@@ -71,10 +85,14 @@ export function useDbChangeSync(): void {
 
     const handleBatch = (batch: DbChangedBatch) => {
       if (disposed) return;
-      for (const event of batch.events) {
-        pendingTables.add(event.tableName);
+      if (requiresFullRefresh(batch)) {
+        pendingFullRefresh = true;
+      } else {
+        for (const event of batch.events) {
+          pendingTables.add(event.tableName);
+        }
       }
-      if (!flushTimer && pendingTables.size > 0) {
+      if (!flushTimer && (pendingFullRefresh || pendingTables.size > 0)) {
         flushTimer = setTimeout(flush, 50);
       }
     };

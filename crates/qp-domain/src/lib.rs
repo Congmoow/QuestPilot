@@ -7,7 +7,10 @@ pub mod question;
 pub mod review;
 pub mod validation;
 
-pub use dedup::{compute_content_hash, group_duplicates};
+pub use dedup::{compute_bytes_hash, compute_content_hash, compute_text_hash, group_duplicates};
+
+/// 错题本自动移出连续答对阈值在 `settings` 表中的唯一共享键名。
+pub const WRONG_BOOK_THRESHOLD_KEY: &str = "wrong_book_threshold";
 pub use error::{AppError, DomainError, ErrorCode};
 pub use grading::{
     AttemptAnswer, AttemptGrade, count_fill_blanks, grade_attempt, normalize_fill_answer,

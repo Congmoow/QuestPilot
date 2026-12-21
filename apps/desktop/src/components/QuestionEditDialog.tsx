@@ -32,7 +32,7 @@ type QuestionEditDialogProps = {
   open: boolean;
   onClose: () => void;
   question: EditableQuestion | null;
-  onSave: (data: Partial<CreateQuestionInput>) => Promise<void>;
+  onSave: (data: CreateQuestionInput) => Promise<void>;
   loading?: boolean;
 };
 
@@ -55,7 +55,7 @@ const QuestionEditForm = ({
 }: {
   onClose: () => void;
   question: EditableQuestion;
-  onSave: (data: Partial<CreateQuestionInput>) => Promise<void>;
+  onSave: (data: CreateQuestionInput) => Promise<void>;
   loading: boolean;
   onSubmittingChange: (value: boolean) => void;
 }) => {

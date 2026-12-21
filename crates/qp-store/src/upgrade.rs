@@ -57,6 +57,9 @@ pub async fn open_and_initialize_pool(
     };
 
     ensure_default_prompt(&pool).await?;
+    if let Err(err) = prune_stale_history(&pool).await {
+        tracing::warn!(error = %err, "启动清理历史日志/修订记录失败（不影响正常启动）");
+    }
 
     Ok((
         pool,
@@ -96,20 +99,50 @@ pub async fn open_in_memory_pool() -> Result<(SqlitePool, DbHealthStatus), Domai
 }
 
 pub async fn vacuum_snapshot(pool: &SqlitePool, target_path: &Path) -> Result<(), DomainError> {
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| DomainError::Config(format!("创建备份目录失败: {e}")))?;
-    }
-    if target_path.exists() {
-        fs::remove_file(target_path)
-            .map_err(|e| DomainError::Config(format!("覆盖旧备份文件失败: {e}")))?;
-    }
-    let escaped = target_path.to_string_lossy().replace('\'', "''");
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    let parent = target_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)
+        .map_err(|e| DomainError::Config(format!("创建备份目录失败: {e}")))?;
+
+    let file_name = target_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("snapshot.db");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_path = parent.join(format!(
+        ".{file_name}.{}.{ts}.{seq}.tmp",
+        std::process::id()
+    ));
+
+    let escaped = temp_path.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}'");
-    sqlx::query(&sql)
-        .execute(pool)
-        .await
-        .map_err(|e| DomainError::Database(format!("VACUUM INTO 备份失败: {e}")))?;
+    if let Err(err) = sqlx::query(&sql).execute(pool).await {
+        let _ = fs::remove_file(&temp_path);
+        return Err(DomainError::Database(format!(
+            "VACUUM INTO 备份失败: {err}"
+        )));
+    }
+
+    if !temp_path.is_file() {
+        let _ = fs::remove_file(&temp_path);
+        return Err(DomainError::Database(
+            "VACUUM INTO 未生成有效备份文件".to_string(),
+        ));
+    }
+
+    if let Err(err) = fs::rename(&temp_path, target_path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(DomainError::Config(format!("原子替换备份文件失败: {err}")));
+    }
     Ok(())
 }
 
@@ -455,6 +488,106 @@ async fn table_exists_tx(
     .await
     .map_err(|e| DomainError::Migration(e.to_string()))?;
     Ok(exists == 1)
+}
+
+const MAX_OPERATION_LOGS: i64 = 5000;
+const MAX_REVISIONS_PER_QUESTION: i64 = 20;
+pub(crate) const MAX_CHANGE_LOG_ROWS: i64 = 5000;
+
+/// 按保留行数上限裁剪 `change_log`，并在同一事务内推进 `change_log_meta.min_seq` 水位，
+/// 让持有过期 `since_seq` 游标的订阅端能够触发全量刷新而非静默漏掉事件。
+pub(crate) async fn prune_change_log_with_cap(
+    pool: &SqlitePool,
+    max_rows: i64,
+) -> Result<i64, DomainError> {
+    let safe_max = max_rows.max(1);
+    let mut tx = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|e| DomainError::Database(format!("开启裁剪变更日志事务失败: {e}")))?;
+
+    let cutoff_seq: Option<i64> = sqlx::query_scalar(
+        "SELECT MIN(seq) FROM (
+           SELECT seq FROM change_log ORDER BY seq DESC LIMIT ?1
+         )",
+    )
+    .bind(safe_max)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("计算变更日志保留边界失败: {e}")))?;
+
+    if let Some(cutoff) = cutoff_seq {
+        let pruned_max: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM change_log WHERE seq < ?1")
+                .bind(cutoff)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("计算变更日志裁剪水位失败: {e}")))?;
+
+        if pruned_max > 0 {
+            sqlx::query("DELETE FROM change_log WHERE seq <= ?1")
+                .bind(pruned_max)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| DomainError::Database(format!("裁剪过期变更日志失败: {e}")))?;
+
+            sqlx::query(
+                "INSERT INTO change_log_meta (id, min_seq) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET min_seq = MAX(min_seq, excluded.min_seq)",
+            )
+            .bind(pruned_max)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(format!("更新变更日志水位失败: {e}")))?;
+        }
+    }
+
+    let min_seq: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT min_seq FROM change_log_meta WHERE id = 1), 0)",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| DomainError::Database(format!("读取变更日志水位失败: {e}")))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| DomainError::Database(format!("提交裁剪变更日志事务失败: {e}")))?;
+
+    Ok(min_seq)
+}
+
+/// 限制 `operation_logs`、`question_revisions` 与 `change_log` 的无界增长；
+/// `change_log` 裁剪会同步推进 `change_log_meta.min_seq` 水位供订阅端检测游标失效。
+async fn prune_stale_history(pool: &SqlitePool) -> Result<(), DomainError> {
+    sqlx::query(
+        "DELETE FROM operation_logs
+         WHERE id NOT IN (
+           SELECT id FROM operation_logs ORDER BY id DESC LIMIT ?1
+         )",
+    )
+    .bind(MAX_OPERATION_LOGS)
+    .execute(pool)
+    .await
+    .map_err(|e| DomainError::Database(format!("清理历史操作日志失败: {e}")))?;
+
+    sqlx::query(
+        "DELETE FROM question_revisions
+         WHERE id IN (
+           SELECT id FROM (
+             SELECT id, ROW_NUMBER() OVER (PARTITION BY question_id ORDER BY version DESC, id DESC) AS rn
+             FROM question_revisions
+           )
+           WHERE rn > ?1
+         )",
+    )
+    .bind(MAX_REVISIONS_PER_QUESTION)
+    .execute(pool)
+    .await
+    .map_err(|e| DomainError::Database(format!("清理历史题目修订记录失败: {e}")))?;
+
+    prune_change_log_with_cap(pool, MAX_CHANGE_LOG_ROWS).await?;
+
+    Ok(())
 }
 
 async fn ensure_default_prompt(pool: &SqlitePool) -> Result<(), DomainError> {

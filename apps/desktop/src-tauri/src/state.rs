@@ -7,10 +7,11 @@ use qp_domain::{AppError, DbChangedBatch};
 use qp_mcp::{LocalMcpManager, McpServerStatus, ServicesProvider};
 use qp_store::{
     KeyringSecretStore, LegacyDatabaseReplaceResult, SqliteStore,
-    replace_target_with_legacy_candidate,
+    replace_target_with_legacy_candidate, validate_legacy_replace_candidate,
 };
 use tokio::sync::{RwLock, broadcast, oneshot};
 
+use crate::commands::updater::VerifiedUpdateRelease;
 use crate::security::AuthorizedPathRegistry;
 
 const CHANGE_BROADCAST_CAPACITY: usize = 256;
@@ -25,6 +26,7 @@ pub struct AppState {
     mcp: LocalMcpManager,
     ai_proxy_aborts: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
     semantic_download_abort: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    last_checked_update: Arc<Mutex<Option<VerifiedUpdateRelease>>>,
 }
 
 impl AppState {
@@ -58,6 +60,7 @@ impl AppState {
             mcp: LocalMcpManager::new(),
             ai_proxy_aborts: Arc::new(Mutex::new(HashMap::new())),
             semantic_download_abort: Arc::new(Mutex::new(None)),
+            last_checked_update: Arc::new(Mutex::new(None)),
         };
 
         // 若用户曾按需下载并启用了本地 BGE 语义模型，则在后台懒加载以免拖慢窗口冷启动
@@ -116,6 +119,27 @@ impl AppState {
     pub async fn services(&self) -> AppServices {
         let store = self.store.read().await.clone();
         AppServices::new(store, self.secrets.clone())
+    }
+
+    pub fn store_slot(&self) -> Arc<RwLock<Arc<SqliteStore>>> {
+        self.store.clone()
+    }
+
+    pub fn secrets_handle(&self) -> Arc<dyn SecretStore> {
+        self.secrets.clone()
+    }
+
+    pub fn set_last_checked_update(&self, verified: Option<VerifiedUpdateRelease>) {
+        if let Ok(mut slot) = self.last_checked_update.lock() {
+            *slot = verified;
+        }
+    }
+
+    pub fn last_checked_update(&self) -> Option<VerifiedUpdateRelease> {
+        self.last_checked_update
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
     }
 
     pub async fn current_store(&self) -> Arc<SqliteStore> {
@@ -259,14 +283,19 @@ impl AppState {
         }
     }
 
-    /// 原子替换旧库：先持写锁关闭现有连接池释放 Windows 文件锁，再替换文件并热重载新连接池。
+    /// 原子替换旧库：先在关闭连接池前完成候选库预校验，再持写锁切换并保留原向量模型；
+    /// 若重开失败则记录错误并返回明确“需要重启应用”提示，避免静默留下损坏状态。
     pub async fn replace_from_legacy(
         &self,
         legacy_path: &Path,
         candidates: &[PathBuf],
         confirmation: &str,
     ) -> Result<LegacyDatabaseReplaceResult, AppError> {
+        // 1. 关闭当前连接池前先做只读候选校验，避免无效请求中断正常连接池
+        validate_legacy_replace_candidate(legacy_path, candidates, confirmation).await?;
+
         let mut guard = self.store.write().await;
+        let previous_embedder = guard.current_embedder();
         guard.pool().close().await;
 
         let result = replace_target_with_legacy_candidate(
@@ -278,19 +307,48 @@ impl AppState {
         .await;
 
         match result {
-            Ok(replace_result) => {
-                let reloaded = SqliteStore::open(&self.db_path)
-                    .await?
-                    .with_change_sender(self.change_tx.clone());
-                *guard = Arc::new(reloaded);
-                Ok(replace_result)
-            }
-            Err(err) => {
-                // 替换未成功时重新打开原库保持应用可用
-                if let Ok(reopened) = SqliteStore::open(&self.db_path).await {
-                    *guard = Arc::new(reopened.with_change_sender(self.change_tx.clone()));
+            Ok(replace_result) => match SqliteStore::open(&self.db_path).await {
+                Ok(reloaded) => {
+                    let reloaded = reloaded
+                        .with_change_sender(self.change_tx.clone())
+                        .with_embedder(previous_embedder);
+                    *guard = Arc::new(reloaded);
+                    Ok(replace_result)
                 }
-                Err(err.into())
+                Err(reopen_err) => {
+                    tracing::error!(
+                        error = %reopen_err,
+                        path = %self.db_path.display(),
+                        "数据库替换完成但重新打开连接池失败，需要重启应用"
+                    );
+                    Err(AppError::config(format!(
+                        "数据库已替换，但重新打开连接池失败，请重启应用：{reopen_err}"
+                    )))
+                }
+            },
+            Err(err) => {
+                // 替换未成功时尝试重新打开原库保持应用可用，若重开失败则显式报错提示重启
+                match SqliteStore::open(&self.db_path).await {
+                    Ok(reopened) => {
+                        *guard = Arc::new(
+                            reopened
+                                .with_change_sender(self.change_tx.clone())
+                                .with_embedder(previous_embedder),
+                        );
+                        Err(err.into())
+                    }
+                    Err(reopen_err) => {
+                        tracing::error!(
+                            replace_error = %err,
+                            reopen_error = %reopen_err,
+                            path = %self.db_path.display(),
+                            "数据库替换失败且原库重开失败，需要重启应用"
+                        );
+                        Err(AppError::config(format!(
+                            "数据库替换失败（{err}），且恢复原连接失败，请重启应用：{reopen_err}"
+                        )))
+                    }
+                }
             }
         }
     }

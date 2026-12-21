@@ -152,12 +152,11 @@ pub async fn migrate_legacy_database(
     Ok(())
 }
 
-pub async fn replace_target_with_legacy_candidate(
-    target_path: &Path,
+pub async fn validate_legacy_replace_candidate(
     legacy_path: &Path,
     legacy_candidates: &[PathBuf],
     confirmation: &str,
-) -> Result<LegacyDatabaseReplaceResult, DomainError> {
+) -> Result<(), DomainError> {
     if confirmation != "BACKUP_AND_REPLACE" {
         return Err(DomainError::validation(
             ErrorCode::LegacyMigrationRejected,
@@ -178,6 +177,17 @@ pub async fn replace_target_with_legacy_candidate(
             "旧数据库不存在或没有可迁移的用户数据",
         ));
     }
+
+    Ok(())
+}
+
+pub async fn replace_target_with_legacy_candidate(
+    target_path: &Path,
+    legacy_path: &Path,
+    legacy_candidates: &[PathBuf],
+    confirmation: &str,
+) -> Result<LegacyDatabaseReplaceResult, DomainError> {
+    validate_legacy_replace_candidate(legacy_path, legacy_candidates, confirmation).await?;
 
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)

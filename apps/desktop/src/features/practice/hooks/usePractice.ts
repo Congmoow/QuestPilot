@@ -153,15 +153,14 @@ export const usePractice = () => {
     send({ type: 'RESTART' });
   };
 
-  const finishPractice = async (onlyAnswered = false) => {
+  const finishPractice = async (_onlyAnswered = false) => {
     if (finishing) return;
-    const targetQuestions = onlyAnswered
-      ? questions.filter((q) => {
-          if (!submittedMap[q.id]) return false;
-          if (q.type === 'short') return selfEvaluations[q.id] !== undefined;
-          return true;
-        })
-      : questions;
+    // 防御性策略：无论是否提前交卷，仅结算已提交（且简答题已完成自评/AI评判）的题目，不把未作答题记为错题
+    const targetQuestions = questions.filter((q) => {
+      if (!submittedMap[q.id]) return false;
+      if (q.type === 'short') return selfEvaluations[q.id] !== undefined;
+      return true;
+    });
 
     if (targetQuestions.length === 0) {
       toast.info('当前尚未提交任何题目，已退出练习');
@@ -190,30 +189,19 @@ export const usePractice = () => {
     };
 
     try {
-      if (result.bankId !== null) {
-        await api.practice.saveRecord({
-          bankId: result.bankId,
-          total: result.total,
-          correct: result.correct,
-          wrong: result.wrong,
-          accuracy: result.accuracy,
-        });
-      }
-    } catch (error) {
-      console.error('保存练习记录失败:', error);
-      toast.error('保存练习记录失败，但仍可查看本次结果');
-    }
-
-    try {
-      await api.wrongBook.updateFromPractice(perQuestionResults);
+      await api.practice.finishSession({
+        bankId: activeBankId,
+        mode: 'practice',
+        results: perQuestionResults,
+      });
       void qc.invalidateQueries({ queryKey: ['wrongBook'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      send({ type: 'FINISH_SUCCESS', result });
     } catch (error) {
-      console.error('同步错题本失败:', error);
-      toast.error('同步错题本失败');
+      console.error('结算练习记录与错题本失败:', error);
+      toast.error('保存练习结果失败，请稍后重试');
+      send({ type: 'FINISH_ABORT' });
     }
-
-    send({ type: 'FINISH_SUCCESS', result });
   };
 
   const prevQuestion = () => {

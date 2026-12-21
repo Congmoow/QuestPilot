@@ -3,9 +3,10 @@ use qp_domain::{
     ChangeEvent, ChatHistory, CreateQuestionInput, DailyActivityPoint, DashboardStats,
     DbHealthStatus, DedupResult, DomainError, DueReviewItem, FsrsForecastDay,
     FsrsOptimizationSample, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportResult,
-    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeRecord, PracticeRecordInput,
-    PracticeStats, Prompt, Question, QuestionBank, QuestionRevision, SemanticDedupResult,
-    SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem, WrongBookPracticeResult,
+    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput, PracticeRecord,
+    PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionRevision,
+    SemanticDedupResult, SimilarQuestion, TypeDistribution, WrongBookCount, WrongBookItem,
+    WrongBookPracticeResult,
 };
 use serde_json::Value;
 
@@ -127,6 +128,11 @@ pub trait QuestionPort: Send + Sync {
 #[async_trait]
 pub trait PracticePort: Send + Sync {
     async fn save_record(&self, record: PracticeRecordInput) -> Result<(), DomainError>;
+    async fn finish_session(
+        &self,
+        input: &PracticeFinishInput,
+        threshold: i64,
+    ) -> Result<(), DomainError>;
     async fn get_records(
         &self,
         bank_id: i64,
@@ -219,6 +225,7 @@ pub trait ChatHistoryPort: Send + Sync {
 #[async_trait]
 pub trait MaintenancePort: Send + Sync {
     async fn health_status(&self) -> Result<DbHealthStatus, DomainError>;
+    async fn change_log_watermark(&self) -> Result<(i64, i64), DomainError>;
     async fn list_changes_since(
         &self,
         since_seq: i64,

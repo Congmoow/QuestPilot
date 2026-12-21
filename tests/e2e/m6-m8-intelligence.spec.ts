@@ -492,8 +492,7 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
         matchedPoints: ['SYN 请求', 'SYN-ACK 确认', 'ACK 建连'],
         missingPoints: [],
       },
-      practice_save_record: { success: true },
-      wrong_book_update_from_practice: { success: true },
+      practice_finish_session: { success: true },
     });
 
     await page.goto('/#/practice');
@@ -547,16 +546,16 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     await page.getByRole('button', { name: '查看结果' }).click();
     await expect(page.getByText('100%')).toBeVisible({ timeout: 5000 });
 
-    const saveCalls = await readTauriInvocations(page, 'practice_save_record');
-    expect(saveCalls.length).toBe(1);
-    expect(
-      (saveCalls[0].args as { record?: { correct?: number; wrong?: number } }).record,
-    ).toMatchObject({
-      total: 3,
-      correct: 3,
-      wrong: 0,
-      accuracy: 100,
-    });
+    const finishCalls = await readTauriInvocations(page, 'practice_finish_session');
+    expect(finishCalls.length).toBe(1);
+    const input = (
+      finishCalls[0].args as {
+        input?: { mode?: string; results?: Array<{ isCorrect?: boolean }> };
+      }
+    ).input;
+    expect(input?.mode).toBe('practice');
+    expect(input?.results).toHaveLength(3);
+    expect(input?.results?.every((item) => item.isCorrect === true)).toBe(true);
   });
 
   test('设置页 AI API 配置支持保存多套方案、一键切换、新建与删除', async ({ page }) => {

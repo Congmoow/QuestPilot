@@ -1,12 +1,14 @@
-use std::fs;
-
 use base64::Engine;
 use qp_domain::AppError;
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::security::{read_file_bytes_limited, read_text_file_limited};
 use crate::state::AppState;
 use crate::toml_tools::{self, TomlParseResult};
+
+const MAX_TOML_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_TEXT_FILE_BYTES: u64 = 20 * 1024 * 1024;
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -41,8 +43,7 @@ pub async fn toml_parse_file(
 ) -> Result<TomlParseResult, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        let content = fs::read_to_string(authorized_path)
-            .map_err(|e| AppError::config(format!("读取 TOML 文件失败: {e}")))?;
+        let content = read_text_file_limited(&authorized_path, MAX_TOML_FILE_BYTES, "TOML 文件")?;
         toml_tools::parse_toml_content(content.as_str()).map_err(AppError::config)
     })
     .await
@@ -58,8 +59,7 @@ pub async fn read_text_file(
 ) -> Result<String, AppError> {
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
-        fs::read_to_string(authorized_path)
-            .map_err(|e| AppError::config(format!("读取文件失败: {e}")))
+        read_text_file_limited(&authorized_path, MAX_TEXT_FILE_BYTES, "文本文件")
     })
     .await
     .map_err(|e| AppError::config(format!("读取文件任务失败: {e}")))?
@@ -94,13 +94,7 @@ pub async fn read_image_data_url(
     };
 
     tokio::task::spawn_blocking(move || {
-        let meta = fs::metadata(&authorized_path)
-            .map_err(|e| AppError::config(format!("读取图片信息失败: {e}")))?;
-        if meta.len() > MAX_IMAGE_FILE_BYTES {
-            return Err(AppError::config("单张图片大小不能超过 15 MB"));
-        }
-        let bytes = fs::read(&authorized_path)
-            .map_err(|e| AppError::config(format!("读取图片失败: {e}")))?;
+        let bytes = read_file_bytes_limited(&authorized_path, MAX_IMAGE_FILE_BYTES, "单张图片")?;
         let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
         Ok(format!("data:{mime};base64,{encoded}"))
     })
