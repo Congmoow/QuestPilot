@@ -11,30 +11,32 @@ export const ACCURACY_MID_CUTOFF = 65;
 
 export const SEMANTIC_CHART_COLORS = {
   light: {
-    high: '#3A8E6B', // 森林鼠尾草绿（与 green-500 一致）
-    medium: '#C28833', // 暖赭琥珀（与 amber-500 一致，仅用于题型分布）
-    low: '#C54E4E', // 茜素砖红（与 red-500 一致）
-    slate: '#3E6E96', // 静谧靛蓝（题型主色）
-    slateSoft: '#739CBF', // 浅静谧蓝（题型同色系浅阶）
-    neutral: '#9A9A9A', // 纯无色相中性灰
+    high: '#10B981', // 与每日答对 / 平均正确率 emerald 色系对齐
+    medium: '#D97706', // 与 FSRS 今日到期 amber 色系对齐
+    low: '#EF4444', // 与待复错题 red 色系对齐
+    rose: '#F43F5E', // 与每日答错 rose 色系对齐（填空题）
+    slate: '#2563EB', // 与 FSRS / BKT / 题库对比主蓝对齐
+    slateSoft: '#60A5FA', // 主蓝同色系浅阶
+    neutral: '#64748B', // 冷调中性灰（简答题，浅底高对比）
   },
   dark: {
-    high: '#58A885', // 与 green-400 一致
-    medium: '#D49E4B', // 与 amber-400 一致
-    low: '#D66B6B', // 与 red-400 一致
-    slate: '#699EC7',
-    slateSoft: '#4D7899',
-    neutral: '#6E6E6E',
+    high: '#34D399', // 与暗色 emerald-400 对齐
+    medium: '#F59E0B', // 与暗色 amber-500 对齐
+    low: '#F87171', // 与暗色 red-400 对齐
+    rose: '#FB7185', // 与暗色每日答错 rose-400 对齐（填空题）
+    slate: '#38BDF8', // 与暗色 sky-400 主蓝对齐
+    slateSoft: '#60A5FA', // 与暗色 blue-400 对齐
+    neutral: '#94A3B8', // 暗色冷调中性灰（深底清晰可读）
   },
 } as const;
 
 // 题型分布色板（按 single / multiple / boolean / fill / short 顺序）
-// 复用全站统一的静谧蓝、绿、暖琥珀与中性灰，不引入额外杂色
+// 严格复用其他图表既有蓝、绿、琥珀、玫红与中性灰，与全页视觉统一
 export const TYPE_CHART_COLORS = [
   SEMANTIC_CHART_COLORS.light.slate,
   SEMANTIC_CHART_COLORS.light.high,
   SEMANTIC_CHART_COLORS.light.medium,
-  SEMANTIC_CHART_COLORS.light.slateSoft,
+  SEMANTIC_CHART_COLORS.light.rose,
   SEMANTIC_CHART_COLORS.light.neutral,
 ];
 
@@ -42,7 +44,7 @@ export const TYPE_CHART_COLORS_DARK = [
   SEMANTIC_CHART_COLORS.dark.slate,
   SEMANTIC_CHART_COLORS.dark.high,
   SEMANTIC_CHART_COLORS.dark.medium,
-  SEMANTIC_CHART_COLORS.dark.slateSoft,
+  SEMANTIC_CHART_COLORS.dark.rose,
   SEMANTIC_CHART_COLORS.dark.neutral,
 ];
 
