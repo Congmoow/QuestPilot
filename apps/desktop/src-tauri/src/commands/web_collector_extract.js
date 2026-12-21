@@ -19,6 +19,9 @@
       if (host === 'chaoxing.com' || host.endsWith('.chaoxing.com')) {
         return 'chaoxing';
       }
+      if (host === 'pintia.cn' || host.endsWith('.pintia.cn')) {
+        return 'pta';
+      }
     } catch (_) {
       // ignore
     }

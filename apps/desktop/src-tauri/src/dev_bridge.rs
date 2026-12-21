@@ -1011,6 +1011,7 @@ async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<V
         | "web_collector_navigate"
         | "web_collector_nav_action"
         | "web_collector_extract"
+        | "web_collector_list_pta_problem_sets"
         | "web_collector_clear_session"
         | "web_collector_close" => Err(AppError::config(
             "学习通网页采集窗口依赖 Tauri 原生 WebView2，请在桌面端运行（开发态可使用 pnpm run tauri:dev:lite）",

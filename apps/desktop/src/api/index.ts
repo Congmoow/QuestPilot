@@ -82,6 +82,7 @@ import type {
   PracticeStats,
   PreparedAiChatContext,
   Prompt,
+  PtaProblemSetSummary,
   PublicApiProfile,
   QueryOptions,
   Question,
@@ -169,6 +170,7 @@ export type {
   PracticeStats,
   PreparedAiChatContext,
   Prompt,
+  PtaProblemSetSummary,
   PublicApiProfile,
   QueryOptions,
   Question,
@@ -967,6 +969,10 @@ export const extractWebCollector = async (): Promise<WebCollectorExtractPayload>
   return commands.webCollectorExtract();
 };
 
+export const listWebCollectorPtaProblemSets = async (): Promise<PtaProblemSetSummary[]> => {
+  return commands.webCollectorListPtaProblemSets();
+};
+
 export const clearWebCollectorSession = async (): Promise<SuccessResult> => {
   return commands.webCollectorClearSession();
 };
@@ -1159,6 +1165,7 @@ export default {
     navigate: navigateWebCollector,
     navAction: runWebCollectorNavAction,
     extract: extractWebCollector,
+    listPtaProblemSets: listWebCollectorPtaProblemSets,
     clearSession: clearWebCollectorSession,
     close: closeWebCollector,
     subscribe: subscribeWebCollectorEvent,

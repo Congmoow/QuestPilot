@@ -337,7 +337,7 @@ const AiImport = () => {
       <div className="space-y-6">
         <PageHeader
           title="题目导入"
-          subtitle="支持学习通网页采集（含配图）、Word / PDF / Excel 文档、图片 OCR、文本 AI 解析及 JSON / TOML 批量导入"
+          subtitle="支持学习通 / PTA 网页采集（含配图）、Word / PDF / Excel 文档、图片 OCR、文本 AI 解析及 JSON / TOML 批量导入"
         />
 
         <SegmentedTabs
@@ -384,7 +384,11 @@ const AiImport = () => {
               lastExtract={webCollector.lastExtract}
               clearSessionConfirmOpen={webCollector.clearSessionConfirmOpen}
               onClearSessionConfirmChange={webCollector.setClearSessionConfirmOpen}
+              ptaProblemSets={webCollector.ptaProblemSets}
+              loadingPtaSets={webCollector.loadingPtaSets}
               onOpenChaoxing={() => void webCollector.openChaoxing()}
+              onOpenPta={() => void webCollector.openPta()}
+              onLoadPtaProblemSets={() => void webCollector.loadPtaProblemSets()}
               onOpenCustomUrl={(url) => void webCollector.openCollector(url)}
               onNavigateToUrl={(url) => void webCollector.navigateToUrl(url)}
               onNavAction={(action) => void webCollector.runNavAction(action)}

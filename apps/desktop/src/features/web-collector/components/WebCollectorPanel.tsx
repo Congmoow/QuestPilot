@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Globe,
   Image as ImageIcon,
+  List,
   LogOut,
   Plus,
   RefreshCw,
@@ -14,8 +15,14 @@ import {
   X,
 } from 'lucide-react';
 import ConfirmDialog from '../../../components/ConfirmDialog';
-import { ActionButton, AlertBanner, SurfaceCard, TextInput } from '../../../components/ui';
-import type { WebCollectorNavAction, WebCollectorStatus } from '../../../api';
+import {
+  ActionButton,
+  AlertBanner,
+  SelectInput,
+  SurfaceCard,
+  TextInput,
+} from '../../../components/ui';
+import type { PtaProblemSetSummary, WebCollectorNavAction, WebCollectorStatus } from '../../../api';
 import type { WebExtractSummary } from '../hooks/useWebCollector';
 
 interface WebCollectorPanelProps {
@@ -34,7 +41,11 @@ interface WebCollectorPanelProps {
   lastExtract: WebExtractSummary | null;
   clearSessionConfirmOpen: boolean;
   onClearSessionConfirmChange: (open: boolean) => void;
+  ptaProblemSets: PtaProblemSetSummary[];
+  loadingPtaSets: boolean;
   onOpenChaoxing: () => void;
+  onOpenPta: () => void;
+  onLoadPtaProblemSets: () => void;
   onOpenCustomUrl: (url: string) => void;
   onNavigateToUrl: (url: string) => void;
   onNavAction: (action: WebCollectorNavAction) => void;
@@ -48,6 +59,7 @@ interface WebCollectorPanelProps {
 const STRATEGY_LABELS: Record<string, string> = {
   chaoxing_v2: '学习通新版规则',
   chaoxing_v1: '学习通旧版规则',
+  pta_api: 'PTA 题集接口提取',
   generic_text: '通用正文提取',
   ai_fallback: 'AI 智能兜底',
 };
@@ -68,7 +80,11 @@ export const WebCollectorPanel = ({
   lastExtract,
   clearSessionConfirmOpen,
   onClearSessionConfirmChange,
+  ptaProblemSets,
+  loadingPtaSets,
   onOpenChaoxing,
+  onOpenPta,
+  onLoadPtaProblemSets,
   onOpenCustomUrl,
   onNavigateToUrl,
   onNavAction,
@@ -78,7 +94,7 @@ export const WebCollectorPanel = ({
   onClearSession,
   onCloseCollector,
 }: WebCollectorPanelProps) => {
-  const busy = opening || extracting || parsingAi || importing;
+  const busy = opening || extracting || parsingAi || importing || loadingPtaSets;
 
   const handleUrlSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -97,12 +113,16 @@ export const WebCollectorPanel = ({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold text-gray-900 dark:text-white">
-                学习通网页采集导入
+                学习通 / PTA 网页采集导入
               </h2>
               {status.open && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
                   <span className="size-1.5 rounded-full bg-emerald-500" />
-                  {status.detectedSite === 'chaoxing' ? '已连接学习通' : '采集窗已打开'}
+                  {status.detectedSite === 'chaoxing'
+                    ? '已连接学习通'
+                    : status.detectedSite === 'pta'
+                      ? '已连接 PTA'
+                      : '采集窗已打开'}
                 </span>
               )}
               {browserDevMode === 'mock' && (
@@ -112,7 +132,8 @@ export const WebCollectorPanel = ({
               )}
             </div>
             <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-              在独立隔离窗口中自行登录学习通并打开已提交/已批阅的作业页，一键采集题目与配图（独立保存登录态，无需每次扫码）。
+              在独立隔离窗口中自行登录学习通或
+              PTA（拼题A），打开作业/题集页即可一键采集题目与配图（独立保存登录态，无需每次登录）。
             </p>
           </div>
           {status.open && (
@@ -155,19 +176,19 @@ export const WebCollectorPanel = ({
               <div className="space-y-1">
                 <p className="font-semibold text-gray-900 dark:text-gray-100">1. 打开并登录</p>
                 <p className="leading-5 text-gray-500 dark:text-gray-400">
-                  在官方学习通页扫码或输密码登录，独立目录自动保存登录态。
+                  打开学习通或 PTA（拼题A）官方页登录，独立目录自动保存登录态。
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="font-semibold text-gray-900 dark:text-gray-100">2. 进入已批阅作业</p>
+                <p className="font-semibold text-gray-900 dark:text-gray-100">2. 进入作业 / 题集</p>
                 <p className="leading-5 text-gray-500 dark:text-gray-400">
-                  点击课程作业或章节测验详情，自动在同窗内打开不弹野窗。
+                  学习通打开已批阅作业，PTA 打开任意有权限的题目集（支持列表直达）。
                 </p>
               </div>
               <div className="space-y-1">
                 <p className="font-semibold text-gray-900 dark:text-gray-100">3. 一键采集与追加</p>
                 <p className="leading-5 text-gray-500 dark:text-gray-400">
-                  提取文字与配图到右侧预览区，多份作业可连续追加自动去重。
+                  提取文字与配图到右侧预览区，多份作业/题集可连续追加自动去重。
                 </p>
               </div>
             </div>
@@ -179,9 +200,20 @@ export const WebCollectorPanel = ({
                 loading={opening}
                 disabled={busy}
                 data-testid="web-collector-open-chaoxing"
-                className="min-w-44"
+                className="min-w-40"
               >
                 打开学习通
+              </ActionButton>
+              <ActionButton
+                variant="secondary"
+                icon={Globe}
+                onClick={onOpenPta}
+                loading={opening}
+                disabled={busy}
+                data-testid="web-collector-open-pta"
+                className="min-w-40"
+              >
+                打开 PTA（拼题A）
               </ActionButton>
               <ActionButton
                 variant="secondary"
@@ -260,6 +292,59 @@ export const WebCollectorPanel = ({
               </p>
             )}
 
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionButton
+                size="sm"
+                variant={status.detectedSite === 'chaoxing' ? 'primary' : 'secondary'}
+                onClick={onOpenChaoxing}
+                disabled={busy}
+              >
+                学习通
+              </ActionButton>
+              <ActionButton
+                size="sm"
+                variant={status.detectedSite === 'pta' ? 'primary' : 'secondary'}
+                onClick={onOpenPta}
+                disabled={busy}
+              >
+                PTA（拼题A）
+              </ActionButton>
+              {status.detectedSite === 'pta' && (
+                <ActionButton
+                  size="sm"
+                  variant="secondary"
+                  icon={List}
+                  onClick={onLoadPtaProblemSets}
+                  loading={loadingPtaSets}
+                  disabled={busy}
+                  data-testid="web-collector-load-pta-sets"
+                >
+                  加载我的 PTA 题集
+                </ActionButton>
+              )}
+            </div>
+
+            {status.detectedSite === 'pta' && ptaProblemSets.length > 0 && (
+              <SelectInput
+                value=""
+                onChange={(e) => {
+                  const id = e.target.value;
+                  if (id) {
+                    onNavigateToUrl(`https://pintia.cn/problem-sets/${id}/exam/overview`);
+                  }
+                }}
+                disabled={busy}
+                aria-label="选择 PTA 题集跳转"
+              >
+                <option value="">选择 PTA 题集直达（共 {ptaProblemSets.length} 个）...</option>
+                {ptaProblemSets.map((ps) => (
+                  <option key={ps.id} value={ps.id}>
+                    {ps.name}（{ps.id}）
+                  </option>
+                ))}
+              </SelectInput>
+            )}
+
             <div className="flex flex-wrap gap-2.5">
               {existingDraftCount > 0 ? (
                 <>
@@ -324,7 +409,7 @@ export const WebCollectorPanel = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-              <span>仅用于个人已提交/已批阅作业复习归档，不保存学习通账号密码</span>
+              <span>仅用于个人学习复习归档，不保存学习通 / PTA 账号密码</span>
               <button
                 type="button"
                 onClick={() => onClearSessionConfirmChange(true)}
@@ -406,8 +491,8 @@ export const WebCollectorPanel = ({
 
       <ConfirmDialog
         open={clearSessionConfirmOpen}
-        title="清除学习通登录态"
-        message="将清空内置采集窗口的 Cookie 与本地缓存，下次打开学习通需要重新扫码或登录。不会影响 QuestPilot 中的题库和刷题记录。"
+        title="清除网页采集登录态"
+        message="将清空内置采集窗口的 Cookie 与本地缓存，下次打开学习通或 PTA 需要重新登录。不会影响 QuestPilot 中的题库和刷题记录。"
         confirmText="确认清除"
         type="danger"
         loading={clearingSession}

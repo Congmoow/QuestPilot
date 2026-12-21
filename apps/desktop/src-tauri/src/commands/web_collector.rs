@@ -24,15 +24,19 @@ use tokio::sync::{Semaphore, oneshot};
 use url::Url;
 
 use crate::commands::media::{self, MAX_QUESTION_IMAGE_BYTES};
+use crate::commands::web_collector_pta::{
+    self, PtaProblemSetSummary, extract_pta_problem_set_id, is_pintia_host,
+};
 use crate::commands::{SuccessResult, app_data_dir};
 use crate::state::AppState;
 
 pub const WEB_COLLECTOR_LABEL: &str = "web-collector";
 pub const DEFAULT_CHAOXING_URL: &str = "https://i.chaoxing.com";
+pub const DEFAULT_PTA_URL: &str = web_collector_pta::DEFAULT_PTA_URL;
 const EXTRACT_TIMEOUT_SECS: u64 = 15;
 const IMAGE_DOWNLOAD_TIMEOUT_SECS: u64 = 15;
 const MAX_CONCURRENT_IMAGE_DOWNLOADS: usize = 6;
-const COLLECTOR_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub(super) const COLLECTOR_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const EXTRACT_SCRIPT: &str = include_str!("web_collector_extract.js");
 
@@ -115,13 +119,13 @@ pub struct WebCollectorExtractPayload {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ScriptImageItem {
-    index: usize,
-    src: String,
+pub(super) struct ScriptImageItem {
+    pub index: usize,
+    pub src: String,
     #[serde(default)]
-    alt: String,
+    pub alt: String,
     #[serde(default)]
-    inline_data_url: Option<String>,
+    pub inline_data_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -248,6 +252,8 @@ pub fn detect_site_from_url(url: &Url) -> &'static str {
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     if host == "chaoxing.com" || host.ends_with(".chaoxing.com") {
         "chaoxing"
+    } else if is_pintia_host(&host) {
+        "pta"
     } else {
         "generic"
     }
@@ -521,7 +527,7 @@ pub async fn web_collector_open(
         WEB_COLLECTOR_LABEL,
         WebviewUrl::External(parsed_url.clone()),
     )
-    .title("QuestPilot 网页采集 · 学习通")
+    .title("QuestPilot 网页采集 · 学习通 / PTA")
     .inner_size(1120.0, 780.0)
     .min_inner_size(820.0, 600.0)
     .resizable(true)
@@ -587,7 +593,7 @@ pub async fn web_collector_open(
         &app,
         WebCollectorEvent::Opened {
             url: parsed_url.to_string(),
-            title: "QuestPilot 网页采集 · 学习通".to_string(),
+            title: "QuestPilot 网页采集 · 学习通 / PTA".to_string(),
             detected_site: detected_site.clone(),
         },
     );
@@ -595,7 +601,7 @@ pub async fn web_collector_open(
     Ok(WebCollectorStatus {
         open: true,
         url: Some(parsed_url.to_string()),
-        title: Some("QuestPilot 网页采集 · 学习通".to_string()),
+        title: Some("QuestPilot 网页采集 · 学习通 / PTA".to_string()),
         loading: true,
         detected_site,
     })
@@ -675,8 +681,64 @@ pub async fn web_collector_extract(
     state: State<'_, AppState>,
 ) -> Result<WebCollectorExtractPayload, AppError> {
     let Some(win) = app.get_webview_window(WEB_COLLECTOR_LABEL) else {
-        return Err(AppError::config("请先打开网页采集窗口并进入目标作业页"));
+        return Err(AppError::config(
+            "请先打开网页采集窗口并进入目标作业/题集页",
+        ));
     };
+
+    let mut pta_fallback_warning: Option<String> = None;
+    if let Ok(current_url) = win.url()
+        && detect_site_from_url(&current_url) == "pta"
+        && let Some(problem_set_id) = extract_pta_problem_set_id(current_url.as_str())
+    {
+        match web_collector_pta::extract_pta_problem_set(&win, &problem_set_id).await {
+            Ok(mut pta) if !pta.questions.is_empty() => {
+                let (replacements, localized_image_count, failed_image_count, img_warnings) =
+                    download_and_localize_images(
+                        &win,
+                        state.media_dir(),
+                        current_url.as_str(),
+                        pta.images,
+                    )
+                    .await;
+                for q in &mut pta.questions {
+                    q.content = replace_placeholders_in_text(&q.content, &replacements);
+                    for opt in &mut q.options {
+                        opt.text = replace_placeholders_in_text(&opt.text, &replacements);
+                    }
+                    q.analysis = replace_placeholders_in_text(&q.analysis, &replacements);
+                }
+                let raw_page_text = replace_placeholders_in_text(&pta.raw_page_text, &replacements);
+                pta.warnings.extend(img_warnings);
+
+                return Ok(WebCollectorExtractPayload {
+                    url: current_url.to_string(),
+                    title: pta.title,
+                    detected_site: "pta".to_string(),
+                    strategy: "pta_api".to_string(),
+                    questions: pta.questions,
+                    raw_page_text,
+                    warnings: pta.warnings,
+                    has_font_obfuscation: false,
+                    cross_origin_frame_urls: Vec::new(),
+                    localized_image_count,
+                    failed_image_count,
+                });
+            }
+            Ok(pta) => {
+                pta_fallback_warning =
+                    pta.warnings.into_iter().next().or_else(|| {
+                        Some("PTA 题集接口未返回题目，已回退为页面正文提取。".to_string())
+                    });
+            }
+            Err(err) => {
+                pta_fallback_warning = Some(format!(
+                    "PTA 接口提取未成功（{}），已回退为页面正文提取。",
+                    err.message
+                ));
+            }
+        }
+    }
 
     let (tx, rx) = oneshot::channel::<String>();
     let tx_slot = Arc::new(std::sync::Mutex::new(Some(tx)));
@@ -719,6 +781,9 @@ pub async fn web_collector_extract(
         q.analysis = replace_placeholders_in_text(&q.analysis, &replacements);
     }
     let raw_page_text = replace_placeholders_in_text(&parsed.raw_page_text, &replacements);
+    if let Some(warning) = pta_fallback_warning {
+        parsed.warnings.insert(0, warning);
+    }
     parsed.warnings.extend(img_warnings);
 
     Ok(WebCollectorExtractPayload {
@@ -759,6 +824,19 @@ pub async fn web_collector_clear_session(app: AppHandle) -> Result<SuccessResult
     Ok(SuccessResult::ok())
 }
 
+/// 读取当前已登录 PTA（拼题A）账号的题集列表，便于在采集面板一键跳转目标题集。
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(app), err)]
+pub async fn web_collector_list_pta_problem_sets(
+    app: AppHandle,
+) -> Result<Vec<PtaProblemSetSummary>, AppError> {
+    let Some(win) = app.get_webview_window(WEB_COLLECTOR_LABEL) else {
+        return Err(AppError::config("请先打开网页采集窗口并登录 PTA"));
+    };
+    web_collector_pta::fetch_pta_problem_sets(&win).await
+}
+
 /// 关闭伴随采集窗。
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -779,6 +857,9 @@ mod tests {
     fn validate_collector_url_allows_public_http_and_blocks_ssrf_or_non_http() {
         let cx = validate_collector_url("https://i.chaoxing.com/base").unwrap();
         assert_eq!(detect_site_from_url(&cx), "chaoxing");
+
+        let pta = validate_collector_url("https://pintia.cn/problem-sets/dashboard").unwrap();
+        assert_eq!(detect_site_from_url(&pta), "pta");
 
         let bare = validate_collector_url("mooc1.chaoxing.com/mooc2/work/view").unwrap();
         assert_eq!(bare.scheme(), "https");

@@ -151,5 +151,18 @@ describe('browserDevRuntime', () => {
     expect(extracted.questions.length).toBeGreaterThanOrEqual(2);
     expect(extracted.questions[0].content).toContain('qp-media://');
     expect(extracted.localizedImageCount).toBe(1);
+
+    const ptaOpened = (await bridge.invoke('web_collector_open', {
+      url: 'https://pintia.cn/problem-sets/dashboard',
+    })) as { open: boolean; detectedSite: string };
+    expect(ptaOpened.open).toBe(true);
+    expect(ptaOpened.detectedSite).toBe('pta');
+
+    const ptaSets = (await bridge.invoke('web_collector_list_pta_problem_sets')) as Array<{
+      id: string;
+      name: string;
+    }>;
+    expect(ptaSets.length).toBeGreaterThanOrEqual(1);
+    expect(ptaSets[0].id).toMatch(/^\d+$/);
   });
 });
