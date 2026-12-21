@@ -279,6 +279,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                )
+            {
+                commands::web_collector::shutdown_collector_on_app_exit(window.app_handle());
+            }
             if let WindowEvent::DragDrop(drag_event) = event
                 && let Some(state) = window.try_state::<AppState>()
             {

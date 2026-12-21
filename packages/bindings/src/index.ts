@@ -155,7 +155,7 @@ export const commands = {
 	webCollectorListPtaProblemSets: (options?: InvokeOptions) => __TAURI_INVOKE<PtaProblemSetSummary[]>("web_collector_list_pta_problem_sets", undefined, options),
 	/**  清除伴随采集窗的独立登录态（Cookie / LocalStorage / 缓存）。 */
 	webCollectorClearSession: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("web_collector_clear_session", undefined, options),
-	/**  关闭伴随采集窗。 */
+	/**  关闭（隐藏）伴随采集窗，保留独立进程与持久化登录态以便下次秒开。 */
 	webCollectorClose: (options?: InvokeOptions) => __TAURI_INVOKE<SuccessResult>("web_collector_close", undefined, options),
 };
 
