@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseTomlQuestions } from '../../../src/features/ai-import/utils/tomlImport';
+import {
+  detectStructuredImportFormat,
+  parseTomlQuestions,
+} from '../../../src/features/ai-import/utils/tomlImport';
 import { selectTomlDropPath } from '../../../src/features/ai-import/utils/tomlFileDrop';
 
 describe('TOML 批量导入解析', () => {
@@ -99,5 +102,23 @@ text = "Node.js"
       'D:\\Desktop\\questions.TOML',
     );
     expect(selectTomlDropPath(['D:\\Desktop\\notes.txt'])).toBeNull();
+  });
+
+  it('自动识别可本地解析的 JSON 与 TOML 结构化输入并放行普通题目文本', () => {
+    expect(
+      detectStructuredImportFormat(
+        '[{"题型":"判断题","题目":"二分查找要求数组有序。","答案":"正确"}]',
+      ),
+    ).toBe('json');
+    expect(detectStructuredImportFormat('{"type":"single","content":"测试题","answer":"A"}')).toBe(
+      'json',
+    );
+    expect(
+      detectStructuredImportFormat(
+        '[[questions]]\ntype = "判断题"\ncontent = "栈后进先出"\nanswer = "正确"',
+      ),
+    ).toBe('toml');
+    expect(detectStructuredImportFormat('1. 下列选项正确的是？\nA. 1\nB. 2')).toBeNull();
+    expect(detectStructuredImportFormat('[{"broken":', 'json')).toBe('json');
   });
 });

@@ -9,13 +9,13 @@ export const MAX_DOCUMENT_BYTES = 30 * 1024 * 1024;
 
 export const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
 export const OFFICE_PDF_EXT_RE = /\.(docx|doc|pdf|xlsx|xlsm|xls|xlsb|ods)$/i;
-export const AI_IMPORT_TEXT_EXT_RE = /\.(md|markdown|txt)$/i;
+export const AI_IMPORT_TEXT_EXT_RE = /\.(md|markdown|txt|json|toml)$/i;
 export const BATCH_IMPORT_DOC_EXT_RE = /\.(docx|doc|pdf|xlsx|xlsm|xls|xlsb|ods)$/i;
 export const CHAT_TEXT_EXT_RE =
   /\.(md|markdown|txt|json|toml|csv|tsv|py|js|mjs|cjs|ts|tsx|jsx|java|c|cc|cpp|h|hpp|rs|go|sql|html?|css|scss|xml|ya?ml|log|ini|conf|sh|ps1)$/i;
 
 export const AI_IMPORT_FILE_ACCEPT =
-  '.docx,.doc,.pdf,.xlsx,.xlsm,.xls,.xlsb,.ods,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif,.bmp';
+  '.docx,.doc,.pdf,.xlsx,.xlsm,.xls,.xlsb,.ods,.md,.markdown,.txt,.json,.toml,.png,.jpg,.jpeg,.webp,.gif,.bmp';
 
 export const CHAT_FILE_ACCEPT =
   '.docx,.doc,.pdf,.xlsx,.xlsm,.xls,.xlsb,.ods,.md,.markdown,.txt,.json,.toml,.csv,.tsv,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.h,.rs,.go,.sql,.html,.css,.xml,.yaml,.yml,.log,.ini,.conf';
@@ -63,6 +63,8 @@ export function describeDocumentKind(name: string): string {
     return 'Excel';
   }
   if (lower.endsWith('.csv')) return 'CSV';
+  if (lower.endsWith('.json')) return 'JSON';
+  if (lower.endsWith('.toml')) return 'TOML';
   return '文档';
 }
 

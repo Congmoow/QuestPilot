@@ -29,11 +29,7 @@ import { toast } from 'sonner';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Dialog from '../components/Dialog';
 import { ThemeContext } from '../components/Layout';
-import {
-  DuotoneBracketsCurly,
-  DuotoneFileText,
-  DuotoneMagicWand,
-} from '../components/MinimalIcons';
+import { DuotoneMagicWand } from '../components/MinimalIcons';
 import QuestionEditDialog from '../components/QuestionEditDialog';
 import {
   ActionButton,
@@ -63,11 +59,9 @@ import { useWebCollector } from '../features/web-collector/hooks/useWebCollector
 const MODE_TABS: Array<{ id: ImportMode; label: string; icon: ElementType }> = [
   { id: 'ai', label: 'AI 智能解析', icon: DuotoneMagicWand },
   { id: 'web', label: '网页采集', icon: Globe },
-  { id: 'json', label: 'JSON 批量导入', icon: DuotoneBracketsCurly },
-  { id: 'toml', label: 'TOML 批量导入', icon: DuotoneFileText },
 ];
 
-const AI_PLACEHOLDER = `请粘贴题目内容，例如：
+const AI_PLACEHOLDER = `请粘贴题目文本、JSON 数组或 TOML 题目，例如：
 
 1. 以下哪个是JavaScript的基本数据类型？
 A. String
@@ -81,66 +75,9 @@ D. Function
 答案：正确
 
 3. HTML的全称是___。
-答案：HyperText Markup Language`;
+答案：HyperText Markup Language
 
-const JSON_PLACEHOLDER = `[
-  {
-    "题型": "单选题",
-    "题目": "以下哪个是基本数据类型？",
-    "选项": ["A. String", "B. Array", "C. Object"],
-    "答案": "A",
-    "解析": "String 是基本数据类型"
-  },
-  {
-    "题型": "多选题",
-    "题目": "请选择正确选项",
-    "选项": ["A. xxx", "B. xxx", "C. xxx"],
-    "答案": "A|B"
-  },
-  {
-    "题型": "判断题",
-    "题目": "React 是前端框架。",
-    "答案": "正确"
-  },
-  {
-    "题型": "填空题",
-    "题目": "___ 是中国首都",
-    "答案": "北京"
-  },
-  {
-    "题型": "简答题",
-    "题目": "请简述 MVC。",
-    "答案": "..."
-  }
-]`;
-
-const TOML_PLACEHOLDER = `[[questions]]
-type = "单选题"
-content = "以下哪个是基本数据类型？"
-options = ["A. String", "B. Array", "C. Object"]
-answer = "A"
-analysis = "String 是基本数据类型"
-
-[[questions]]
-type = "多选题"
-content = "请选择正确选项"
-options = ["A. xxx", "B. xxx", "C. xxx"]
-answer = "A|B"
-
-[[questions]]
-type = "判断题"
-content = "React 是前端框架。"
-answer = "正确"
-
-[[questions]]
-type = "填空题"
-content = "___ 是中国首都"
-answer = "北京"
-
-[[questions]]
-type = "简答题"
-content = "请简述 MVC。"
-answer = "..."`;
+也支持直接拖入 / 选择 .json、.toml、Word、PDF、Excel、Markdown、TXT 或图片文件`;
 
 function formatFileSize(bytes?: number): string | null {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
@@ -166,10 +103,7 @@ const AiImport = () => {
     mode,
     inputText,
     setInputText,
-    jsonInput,
-    setJsonInput,
-    tomlInput,
-    setTomlInput,
+    detectedStructuredFormat,
     loadedFile,
     loadedFileIconUrl,
     showFileRawEditor,
@@ -203,8 +137,6 @@ const AiImport = () => {
     handleUpdateQuestion,
     handleImport,
     handleClearCurrent,
-    handleJsonParse,
-    handleTomlParse,
     handleSelectLocalFile,
     handleModeChange,
     applyExternalQuestions,
@@ -217,19 +149,8 @@ const AiImport = () => {
     onParseRawTextWithAi: parseAiText,
   });
 
-  const currentInput = mode === 'ai' ? inputText : mode === 'json' ? jsonInput : tomlInput;
-  const currentPlaceholder =
-    mode === 'ai' ? AI_PLACEHOLDER : mode === 'json' ? JSON_PLACEHOLDER : TOML_PLACEHOLDER;
-  const currentTitle =
-    mode === 'ai' ? '输入题目文本' : mode === 'json' ? '输入 JSON 数据' : '输入 TOML 数据';
   const currentSupportText =
-    mode === 'toml'
-      ? '拖拽 .toml 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴'
-      : mode === 'json'
-        ? '拖拽 .json 文件到左侧编辑区自动解析，也可点击选择文件或直接粘贴'
-        : '支持粘贴文本、Ctrl+V 粘贴截图、上传或拖入 Word / PDF / Excel、图片（OCR 识别）及 .md / .txt 文件';
-  const currentFileAccept =
-    mode === 'toml' ? '.toml' : mode === 'json' ? '.json,application/json' : AI_IMPORT_FILE_ACCEPT;
+    '支持粘贴文本或 JSON / TOML、Ctrl+V 粘贴截图，上传或拖入 Word / PDF / Excel、图片（OCR）、.json / .toml / .md / .txt 文件';
 
   const handleOpenFilePicker = () => {
     if (!fileInputRef.current) return;
@@ -288,12 +209,6 @@ const AiImport = () => {
     return () => window.removeEventListener('paste', handleWindowPaste);
   }, [clearConfirmOpen, editingDraft, handleAddImageFiles, mode, previewImage]);
 
-  const handleEditorChange = (value: string) => {
-    if (mode === 'ai') setInputText(value);
-    if (mode === 'json') setJsonInput(value);
-    if (mode === 'toml') setTomlInput(value);
-  };
-
   useEffect(() => {
     if (!importResult) return;
     if (importResult.failed === 0 && importResult.success > 0) {
@@ -321,39 +236,35 @@ const AiImport = () => {
       ? (draggingFilePaths[0].split(/[/\\]/).pop() ?? draggingFilePaths[0])
       : null;
 
-  const activeLoadedFile = loadedFile?.mode === mode ? loadedFile : null;
+  const activeLoadedFile = loadedFile?.mode === 'ai' ? loadedFile : null;
+  const isStructuredFileLoaded = Boolean(activeLoadedFile?.structuredFormat);
   const showAiAttachmentsView =
     mode === 'ai' && !showFileRawEditor && (attachedImages.length > 0 || Boolean(activeLoadedFile));
-  const showStructuredFileView = mode !== 'ai' && Boolean(activeLoadedFile) && !showFileRawEditor;
   const activeFileSizeLabel = formatFileSize(activeLoadedFile?.size);
   const hasContentToClear =
-    currentInput.trim().length > 0 ||
+    inputText.trim().length > 0 ||
     parsedQuestions.length > 0 ||
     Boolean(activeLoadedFile) ||
-    (mode === 'ai' && (attachedImages.length > 0 || aiInstruction.trim().length > 0));
+    attachedImages.length > 0 ||
+    aiInstruction.trim().length > 0;
 
   return (
     <div className="relative">
       <div className="space-y-6">
         <PageHeader
           title="题目导入"
-          subtitle="支持学习通 / PTA 网页采集（含配图）、Word / PDF / Excel 文档、图片 OCR、文本 AI 解析及 JSON / TOML 批量导入"
+          subtitle="支持文本、Word / PDF / Excel、图片 OCR、JSON / TOML 本地解析，以及学习通 / PTA 网页采集（含配图）"
         />
 
-        <SegmentedTabs
-          tabs={MODE_TABS.map((tab) => ({
-            ...tab,
-            disabled: tab.id === 'ai' && apiChecked && !hasApiKey,
-            title: tab.id === 'ai' && apiChecked && !hasApiKey ? '请先在设置中配置 API Key' : '',
-          }))}
-          value={mode}
-          onChange={handleModeChange}
-        />
+        <SegmentedTabs tabs={MODE_TABS} value={mode} onChange={handleModeChange} />
 
         {apiChecked && !hasApiKey && (
-          <AlertBanner type="warning" title="AI 智能解析暂不可用">
+          <AlertBanner type="warning" title="未配置 API Key（AI 识别暂不可用）">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>请先在系统设置中配置 API Key；当前可直接使用 JSON 或 TOML 批量导入。</span>
+              <span>
+                配置 API Key 后可使用文本 / 文档 / 图片 OCR 智能解析；当前仍可直接导入或粘贴 JSON /
+                TOML 文件，或使用网页采集。
+              </span>
               <ActionButton
                 size="sm"
                 variant="secondary"
@@ -403,7 +314,7 @@ const AiImport = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept={currentFileAccept}
+                accept={AI_IMPORT_FILE_ACCEPT}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -423,13 +334,13 @@ const AiImport = () => {
                 }}
               />
               <JsonEditorPanel
-                title={currentTitle}
+                title="输入题目内容"
                 supportText={currentSupportText}
-                value={currentInput}
-                onChange={(e) => handleEditorChange(e.target.value)}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
                 onPaste={handlePasteInAiEditor}
-                placeholder={currentPlaceholder}
-                monospace={mode !== 'ai'}
+                placeholder={AI_PLACEHOLDER}
+                monospace={Boolean(detectedStructuredFormat)}
                 headerExtra={
                   <div className="flex items-center gap-2">
                     {activeLoadedFile && showFileRawEditor && (
@@ -443,17 +354,15 @@ const AiImport = () => {
                         文件视图
                       </ActionButton>
                     )}
-                    {mode === 'ai' && (
-                      <ActionButton
-                        size="sm"
-                        variant="secondary"
-                        icon={ImagePlus}
-                        onClick={handleOpenImagePicker}
-                        disabled={extractingFile || parsing || importing}
-                      >
-                        上传图片
-                      </ActionButton>
-                    )}
+                    <ActionButton
+                      size="sm"
+                      variant="secondary"
+                      icon={ImagePlus}
+                      onClick={handleOpenImagePicker}
+                      disabled={extractingFile || parsing || importing}
+                    >
+                      上传图片
+                    </ActionButton>
                     <ActionButton
                       size="sm"
                       variant="secondary"
@@ -592,75 +501,38 @@ const AiImport = () => {
                         </div>
                       </div>
 
-                      <textarea
-                        value={aiInstruction}
-                        onChange={(e) => setAiInstruction(e.target.value)}
-                        onPaste={handlePasteInAiEditor}
-                        placeholder={
-                          attachedImages.length > 0
-                            ? '（可选）输入 OCR 解析要求，例如：只提取选择题、补全解析、公式转为 LaTeX，或按 Ctrl+V 继续贴图...'
-                            : '（可选）输入针对该文件的解析要求，例如：只提取简答题、补充详细解析、统一公式格式，或按 Ctrl+V 贴图...'
-                        }
-                        className="min-h-0 flex-1 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 py-3.5 text-sm leading-6 text-gray-800 placeholder:text-gray-400 focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500"
-                      />
-                    </div>
-                  ) : showStructuredFileView && activeLoadedFile ? (
-                    <div className="flex h-full flex-col">
-                      <div className="shrink-0 border-b border-gray-200/80 bg-gray-50/40 p-3 dark:border-[#242424] dark:bg-[#171717]">
-                        <div className="flex items-center justify-between gap-3">
-                          <div
-                            data-testid="desktop-file-tile"
-                            title={`${activeLoadedFile.name}（双击查看原文）`}
-                            onDoubleClick={() => setShowFileRawEditor(true)}
-                            className="group relative flex w-[112px] cursor-default flex-col items-center rounded-xl border border-gray-200/90 bg-white px-2.5 pb-2 pt-3 text-center transition-colors hover:border-gray-300 dark:border-[#2c2c2c] dark:bg-[#1d1d1d] dark:hover:border-[#3d3d3d]"
+                      {isStructuredFileLoaded && attachedImages.length === 0 ? (
+                        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs leading-5 text-gray-500 dark:text-gray-400">
+                          <p>
+                            已本地识别{' '}
+                            <span className="font-semibold text-gray-800 dark:text-gray-200">
+                              {activeLoadedFile?.structuredFormat?.toUpperCase()}
+                            </span>{' '}
+                            文件并自动解析（不消耗 AI 额度），可在右侧逐题核对、编辑或导入题库。
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setShowFileRawEditor(true)}
+                            disabled={parsing || importing}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-gray-200/85 bg-white px-2.5 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50 dark:border-[#2e2e2e] dark:bg-[#1a1a1a] dark:text-gray-300 dark:hover:border-[#3d3d3d] dark:hover:bg-[#242424] dark:hover:text-gray-100"
                           >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (parsedQuestions.length > 0) setClearConfirmOpen(true);
-                                else handleClearCurrent();
-                              }}
-                              disabled={parsing || importing}
-                              aria-label={`移除文件 ${activeLoadedFile.name}`}
-                              title="移除文件"
-                              className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-full bg-black/55 text-white opacity-80 transition-colors hover:bg-red-600 hover:opacity-100 disabled:opacity-40"
-                            >
-                              <X size={11} />
-                            </button>
-                            <DesktopFileIcon
-                              fileName={activeLoadedFile.name}
-                              iconUrl={loadedFileIconUrl}
-                              size={36}
-                            />
-                            <p className="mt-1.5 w-full truncate text-[11px] font-medium text-gray-900 dark:text-gray-100">
-                              {activeLoadedFile.name}
-                            </p>
-                            {activeFileSizeLabel && (
-                              <p className="mt-0.5 text-[10px] tabular-nums text-gray-400 dark:text-gray-500">
-                                {activeFileSizeLabel}
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="flex min-w-0 flex-1 flex-col items-start gap-2 pl-1">
-                            <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
-                              文件已载入并自动解析，可在右侧逐题核对、编辑或导入题库；双击左侧图标或点击下方按钮可查看并修改源码。
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => setShowFileRawEditor(true)}
-                              disabled={parsing || importing}
-                              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-gray-200/85 bg-white px-2.5 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50 dark:border-[#2e2e2e] dark:bg-[#1a1a1a] dark:text-gray-300 dark:hover:border-[#3d3d3d] dark:hover:bg-[#242424] dark:hover:text-gray-100"
-                            >
-                              <Eye size={13} />
-                              查看原文
-                            </button>
-                          </div>
+                            <Eye size={13} />
+                            查看原文
+                          </button>
                         </div>
-                      </div>
-                      <div className="flex flex-1 items-center justify-center p-4 text-xs text-gray-400 dark:text-gray-500">
-                        可继续拖入新的 {mode === 'json' ? '.json' : '.toml'} 文件替换当前文件
-                      </div>
+                      ) : (
+                        <textarea
+                          value={aiInstruction}
+                          onChange={(e) => setAiInstruction(e.target.value)}
+                          onPaste={handlePasteInAiEditor}
+                          placeholder={
+                            attachedImages.length > 0
+                              ? '（可选）输入 OCR 解析要求，例如：只提取选择题、补全解析、公式转为 LaTeX，或按 Ctrl+V 继续贴图...'
+                              : '（可选）输入针对该文件的解析要求，例如：只提取简答题、补充详细解析、统一公式格式，或按 Ctrl+V 贴图...'
+                          }
+                          className="min-h-0 flex-1 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 py-3.5 text-sm leading-6 text-gray-800 placeholder:text-gray-400 focus:outline-none dark:text-gray-100 dark:placeholder:text-gray-500"
+                        />
+                      )}
                     </div>
                   ) : undefined
                 }
@@ -672,63 +544,47 @@ const AiImport = () => {
               />
 
               <div className="flex flex-wrap gap-3">
-                {mode === 'ai' ? (
-                  <>
-                    <ActionButton
-                      icon={attachedImages.length > 0 ? ScanText : Wand2}
-                      onClick={handleParse}
-                      disabled={
-                        extractingFile ||
-                        parsing ||
-                        importing ||
-                        !hasApiKey ||
-                        (!inputText.trim() && attachedImages.length === 0)
-                      }
-                      loading={extractingFile || parsing}
-                      className="min-w-48 flex-1"
-                    >
-                      {extractingFile
-                        ? '正在提取文档内容...'
-                        : parsing
-                          ? streamProgress && streamProgress.totalChunks > 1
-                            ? `${attachedImages.length > 0 ? 'OCR 流式识别' : 'AI 流式解析'} (${streamProgress.currentChunk}/${streamProgress.totalChunks} 段 · 已出 ${parsedQuestions.length} 题)...`
-                            : parsedQuestions.length > 0
-                              ? `${attachedImages.length > 0 ? 'OCR 流式识别中' : 'AI 流式解析中'} (已出 ${parsedQuestions.length} 题)...`
-                              : attachedImages.length > 0
-                                ? 'OCR 识别解析中...'
-                                : 'AI 解析中...'
+                <ActionButton
+                  icon={
+                    attachedImages.length > 0 ? ScanText : detectedStructuredFormat ? Code : Wand2
+                  }
+                  onClick={handleParse}
+                  disabled={
+                    extractingFile ||
+                    parsing ||
+                    importing ||
+                    (!detectedStructuredFormat && !hasApiKey) ||
+                    (!inputText.trim() && attachedImages.length === 0)
+                  }
+                  loading={extractingFile || parsing}
+                  className="min-w-48 flex-1"
+                >
+                  {extractingFile
+                    ? '正在提取文档内容...'
+                    : parsing
+                      ? streamProgress && streamProgress.totalChunks > 1
+                        ? `${attachedImages.length > 0 ? 'OCR 流式识别' : 'AI 流式解析'} (${streamProgress.currentChunk}/${streamProgress.totalChunks} 段 · 已出 ${parsedQuestions.length} 题)...`
+                        : parsedQuestions.length > 0
+                          ? `${attachedImages.length > 0 ? 'OCR 流式识别中' : 'AI 流式解析中'} (已出 ${parsedQuestions.length} 题)...`
                           : attachedImages.length > 0
-                            ? `OCR 识别并解析 (${attachedImages.length} 张图)`
+                            ? 'OCR 识别解析中...'
+                            : 'AI 解析中...'
+                      : attachedImages.length > 0
+                        ? `OCR 识别并解析 (${attachedImages.length} 张图)`
+                        : detectedStructuredFormat === 'json'
+                          ? '本地解析 JSON'
+                          : detectedStructuredFormat === 'toml'
+                            ? '本地解析 TOML'
                             : 'AI 智能解析'}
-                    </ActionButton>
-                    {parsing && (
-                      <ActionButton
-                        variant="secondary"
-                        icon={Square}
-                        onClick={handleStopParsing}
-                        data-testid="ai-import-stop-button"
-                      >
-                        停止解析
-                      </ActionButton>
-                    )}
-                  </>
-                ) : mode === 'json' ? (
+                </ActionButton>
+                {parsing && (
                   <ActionButton
-                    icon={Code}
-                    onClick={handleJsonParse}
-                    disabled={importing || !jsonInput.trim()}
-                    className="min-w-48 flex-1"
+                    variant="secondary"
+                    icon={Square}
+                    onClick={handleStopParsing}
+                    data-testid="ai-import-stop-button"
                   >
-                    解析 JSON
-                  </ActionButton>
-                ) : (
-                  <ActionButton
-                    icon={Code}
-                    onClick={handleTomlParse}
-                    disabled={parsing || importing || !tomlInput.trim()}
-                    className="min-w-48 flex-1"
-                  >
-                    解析 TOML
+                    停止解析
                   </ActionButton>
                 )}
                 <ActionButton
@@ -863,7 +719,7 @@ const AiImport = () => {
         </div>
       </div>
 
-      {draggingTomlFile && dragPosition && (
+      {mode === 'ai' && draggingTomlFile && dragPosition && (
         <div
           className="pointer-events-none fixed z-50"
           style={{ left: dragPosition.x, top: dragPosition.y, transform: 'translate(-50%, -75%)' }}
@@ -885,19 +741,13 @@ const AiImport = () => {
               )}
               {draggingFilePaths.length > 1 && (
                 <span className="text-xs text-amber-600 dark:text-amber-400">
-                  {mode === 'ai'
-                    ? `共 ${draggingFilePaths.length} 个文件`
-                    : '仅载入第 1 个匹配文件'}
+                  共 {draggingFilePaths.length} 个文件
                 </span>
               )}
               <span
                 className={`mt-0.5 text-xs ${draggingOverEditor ? 'font-medium text-gray-900 dark:text-gray-100' : 'text-gray-400'}`}
               >
-                {draggingOverEditor
-                  ? mode === 'ai'
-                    ? '松开即可添加到输入区'
-                    : '松开即可自动解析'
-                  : '拖至左侧输入区（区外松手取消）'}
+                {draggingOverEditor ? '松开即可添加到输入区' : '拖至左侧输入区（区外松手取消）'}
               </span>
             </div>
           </div>

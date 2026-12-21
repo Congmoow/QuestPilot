@@ -123,3 +123,52 @@ export const parseTomlQuestions = (input: string): CreateQuestionInput[] => {
   if (questions.length === 0) throw new Error('未能解析出有效的题目');
   return questions;
 };
+
+export type StructuredImportFormat = 'json' | 'toml';
+
+const TOML_QUESTIONS_HEADER_RE = /^\s*\[\[\s*(?:questions|题目列表|"题目列表")\s*\]\]/m;
+
+const hasQuestionLikeKey = (value: unknown): boolean => {
+  if (!isRecord(value)) return false;
+  return (
+    value.content !== undefined ||
+    value.题目 !== undefined ||
+    value.question !== undefined ||
+    value.type !== undefined ||
+    value.题型 !== undefined ||
+    value.answer !== undefined ||
+    value.答案 !== undefined
+  );
+};
+
+/**
+ * 识别输入文本是否为可直接本地解析的结构化题目（JSON / TOML），
+ * 以便在统一的「AI 智能解析」入口中实现零 token 自动本地解析。
+ */
+export const detectStructuredImportFormat = (
+  input: string,
+  fileFormat?: StructuredImportFormat,
+): StructuredImportFormat | null => {
+  if (fileFormat) return fileFormat;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  if (TOML_QUESTIONS_HEADER_RE.test(trimmed)) {
+    return 'toml';
+  }
+
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        if (parsed.length > 0 && parsed.some(hasQuestionLikeKey)) return 'json';
+      } else if (hasQuestionLikeKey(parsed)) {
+        return 'json';
+      }
+    } catch {
+      // 非合法 JSON 时交回 AI 智能解析，避免误拦截普通方括号文本
+    }
+  }
+
+  return null;
+};
