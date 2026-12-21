@@ -946,18 +946,7 @@ fn format_http_error(
 }
 
 fn shared_ai_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> =
-        std::sync::OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(25))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|error| format!("创建 AI 请求客户端失败: {error}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)
+    crate::http_client::shared_no_redirect_client()
 }
 
 async fn send_request_with_timeout(
@@ -1476,7 +1465,7 @@ fn normalize_ai_answer(question_type: &str, answer: &Value, option_ids: &[String
         "single" => normalize_single_answer(answer, option_ids),
         "multiple" => normalize_multiple_answer(answer, option_ids),
         "boolean" => normalize_boolean_answer(answer),
-        "fill" => normalize_fill_answer(answer),
+        "fill" => format_fill_answer_value(answer),
         _ => value_to_string(answer),
     }
 }
@@ -1556,7 +1545,7 @@ fn normalize_boolean_answer(answer: &Value) -> String {
     value
 }
 
-fn normalize_fill_answer(answer: &Value) -> String {
+fn format_fill_answer_value(answer: &Value) -> String {
     if let Some(items) = answer.as_array() {
         return items
             .iter()

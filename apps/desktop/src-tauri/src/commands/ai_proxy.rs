@@ -7,7 +7,6 @@
 //! - 配合 `ai_proxy_abort` 将前端 `AbortSignal` 映射为真实 `reqwest` 连接取消，停止计费与后台消耗。
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine;
@@ -26,7 +25,6 @@ use crate::state::AppState;
 
 const DEFAULT_PROXY_TIMEOUT_SECS: u64 = 180;
 const MAX_PROXY_TIMEOUT_SECS: u64 = 600;
-const CONNECT_TIMEOUT_SECS: u64 = 25;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -256,52 +254,6 @@ fn parse_proxy_method(raw: &str) -> Result<Method, AppError> {
     }
 }
 
-const FORBIDDEN_METADATA_HOSTS: &[&str] = &[
-    "metadata.google.internal",
-    "metadata.goog",
-    "metadata.azure.internal",
-    "metadata.internal",
-    "instance-data",
-];
-
-fn reject_forbidden_ipv4(ip: std::net::Ipv4Addr) -> Result<(), AppError> {
-    let octets = ip.octets();
-    if octets[0] == 0 || ip.is_link_local() || ip.is_multicast() || ip.is_broadcast() {
-        return Err(AppError::config(
-            "安全代理拒绝访问链路本地、未指定或云元数据地址",
-        ));
-    }
-    Ok(())
-}
-
-fn reject_forbidden_proxy_host(url: &Url) -> Result<(), AppError> {
-    match url.host() {
-        Some(url::Host::Ipv4(ip)) => reject_forbidden_ipv4(ip),
-        Some(url::Host::Ipv6(ip)) => {
-            if let Some(v4) = ip.to_ipv4_mapped() {
-                return reject_forbidden_ipv4(v4);
-            }
-            let segs = ip.segments();
-            let is_link_local = (segs[0] & 0xffc0) == 0xfe80;
-            let is_ec2_metadata = segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
-            if ip.is_unspecified() || ip.is_multicast() || is_link_local || is_ec2_metadata {
-                return Err(AppError::config(
-                    "安全代理拒绝访问链路本地、未指定或云元数据地址",
-                ));
-            }
-            Ok(())
-        }
-        Some(url::Host::Domain(domain)) => {
-            let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
-            if FORBIDDEN_METADATA_HOSTS.contains(&normalized.as_str()) {
-                return Err(AppError::config("安全代理拒绝访问云元数据主机"));
-            }
-            Ok(())
-        }
-        None => Err(AppError::config("安全代理拒绝缺少主机名的地址")),
-    }
-}
-
 /// 严格校验代理目标 URL 与已配置的 API URL 同源（同协议、同主机、同端口），防止 SSRF。
 pub(crate) fn validate_proxy_target_url(
     requested_url: &str,
@@ -316,7 +268,7 @@ pub(crate) fn validate_proxy_target_url(
         return Err(AppError::config("AI 安全代理仅允许 HTTP / HTTPS 协议"));
     }
 
-    reject_forbidden_proxy_host(&requested)?;
+    crate::security::net::reject_forbidden_ai_proxy_host(&requested)?;
 
     let same_origin = requested.scheme() == configured.scheme()
         && requested.host_str() == configured.host_str()
@@ -347,17 +299,7 @@ pub(crate) fn validate_proxy_target_url(
 }
 
 fn shared_proxy_client() -> Result<&'static reqwest::Client, AppError> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|e| format!("创建流式代理客户端失败: {e}"))
-        })
-        .as_ref()
-        .map_err(|msg| AppError::ai(msg.clone()))
+    crate::http_client::shared_no_redirect_client().map_err(AppError::ai)
 }
 
 /// 过滤前端占位认证头、凭据头与逐跳头（含 `Connection` 指定的自定义头），去重 `Content-Type`，并按 Provider 注入 OS 密钥链真实密钥。

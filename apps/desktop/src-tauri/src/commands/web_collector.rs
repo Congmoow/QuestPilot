@@ -8,7 +8,6 @@
 //! - 仅在用户点击「采集当前页」时由 Rust 主动调用 `eval_with_callback` 读取只读 DOM，并通过 `spawn_blocking` 读取 `cookies_for_url` 并发抓图落盘至 `media/`。
 
 use std::collections::HashMap;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -160,56 +159,8 @@ struct ScriptExtractResult {
     cross_origin_frame_urls: Vec<String>,
 }
 
-const BLOCKED_METADATA_HOSTS: &[&str] = &[
-    "metadata.google.internal",
-    "metadata.goog",
-    "metadata.azure.internal",
-    "metadata.internal",
-    "instance-data",
-];
-
-fn is_blocked_ipv4(v4: std::net::Ipv4Addr) -> bool {
-    v4.is_loopback()
-        || v4.is_unspecified()
-        || v4.octets()[0] == 0
-        || v4.is_link_local()
-        || v4.is_multicast()
-        || v4.is_broadcast()
-}
-
 fn is_blocked_local_host(host: &str) -> bool {
-    let lower = host
-        .trim()
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
-    if lower.is_empty()
-        || lower == "localhost"
-        || lower.ends_with(".localhost")
-        || BLOCKED_METADATA_HOSTS.contains(&lower.as_str())
-    {
-        return true;
-    }
-    if let Ok(ip) = lower.parse::<IpAddr>() {
-        return match ip {
-            IpAddr::V4(v4) => is_blocked_ipv4(v4),
-            IpAddr::V6(v6) => {
-                if let Some(mapped) = v6.to_ipv4_mapped() {
-                    return is_blocked_ipv4(mapped);
-                }
-                let segs = v6.segments();
-                let is_link_local = (segs[0] & 0xffc0) == 0xfe80;
-                let is_ec2_metadata = segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_multicast()
-                    || is_link_local
-                    || is_ec2_metadata
-            }
-        };
-    }
-    false
+    crate::security::net::is_blocked_public_web_host(host)
 }
 
 /// 严格校验采集窗允许访问的 URL：仅放行公网 `http/https`，阻止本地文件协议与回环 SSRF。

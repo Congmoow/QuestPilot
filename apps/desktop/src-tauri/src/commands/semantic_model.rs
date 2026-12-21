@@ -9,8 +9,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::Arc;
 
 use qp_app::SettingsPort;
 use qp_domain::AppError;
@@ -288,19 +287,7 @@ pub async fn semantic_model_get_status(
 }
 
 fn shared_download_client() -> Result<&'static reqwest::Client, AppError> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(600))
-                .redirect(reqwest::redirect::Policy::limited(10))
-                .user_agent("QuestPilot/2.0")
-                .build()
-                .map_err(|e| format!("初始化下载客户端失败: {e}"))
-        })
-        .as_ref()
-        .map_err(|msg| AppError::config(msg.clone()))
+    crate::http_client::shared_model_download_client()
 }
 
 #[tauri::command(rename_all = "camelCase")]

@@ -1370,4 +1370,47 @@ mod tests {
                 .contains("tauri:dev:lite")
         );
     }
+
+    #[tokio::test]
+    async fn dev_bridge_accounts_for_every_registered_tauri_command() {
+        // 由专用路由或仅桌面原生处理的显式清单；任何新增 Tauri 命令必须加入 dispatch_command 或显式登记于此
+        const DEDICATED_OR_DESKTOP_ONLY: &[&str] = &[
+            "ai_proxy_stream", // 专用 SSE 路由 `/stream/ai-proxy`
+            "csv_parse_file",
+            "toml_parse_file",
+            "read_text_file",
+            "read_image_data_url",
+            "semantic_model_download",
+            "ingest_parse_file",
+            "document_extract_file",
+            "app_download_and_install_update",
+        ];
+
+        let dir = tempfile::tempdir().expect("创建临时测试目录失败");
+        let state = Arc::new(
+            AppState::initialize(dir.path().join("parity.db"), &[])
+                .await
+                .expect("初始化 AppState 失败"),
+        );
+
+        let mut unaccounted = Vec::new();
+        for &cmd in crate::REGISTERED_COMMAND_NAMES {
+            if DEDICATED_OR_DESKTOP_ONLY.contains(&cmd) {
+                continue;
+            }
+            // 以空参数探测是否落入兜底 `other =>` 分支；业务参数报错均说明分支已显式匹配
+            let res = dispatch_command(&state, cmd, &json!({})).await;
+            if let Err(err) = res
+                && err.message.contains("开发态 HTTP 桥暂不支持桌面原生命令:")
+            {
+                unaccounted.push(cmd);
+            }
+        }
+
+        assert!(
+            unaccounted.is_empty(),
+            "以下已注册 Tauri 命令未在 dev_bridge::dispatch_command 中覆盖且未显式登记为桌面专用: {:?}",
+            unaccounted
+        );
+    }
 }

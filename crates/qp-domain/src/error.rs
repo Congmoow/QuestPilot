@@ -96,6 +96,13 @@ impl DomainError {
         }
     }
 
+    pub fn conflict(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::Conflict {
+            code,
+            message: message.into(),
+        }
+    }
+
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Validation { code, .. }
@@ -142,6 +149,18 @@ impl AppError {
         }
     }
 
+    pub fn validation(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::new(code, "Validation", message)
+    }
+
+    pub fn not_found(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::new(code, "NotFound", message)
+    }
+
+    pub fn conflict(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::new(code, "Conflict", message)
+    }
+
     pub fn database(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::DatabaseError, "Database", message)
     }
@@ -152,6 +171,18 @@ impl AppError {
 
     pub fn config(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::IoError, "Config", message)
+    }
+
+    pub fn io(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::IoError, "Io", message)
+    }
+
+    pub fn network(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InternalError, "Network", message)
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InternalError, "Internal", message)
     }
 
     pub fn unauthorized_path(message: impl Into<String>) -> Self {
@@ -172,9 +203,14 @@ impl From<DomainError> for AppError {
         let code = err.code();
         let details = err.details();
         let kind = match &err {
+            DomainError::Validation { .. } => "Validation",
+            DomainError::NotFound { .. } => "NotFound",
+            DomainError::Conflict { .. } => "Conflict",
+            DomainError::Database(_) | DomainError::Corrupted(_) | DomainError::Migration(_) => {
+                "Database"
+            }
+            DomainError::SecretStore(_) | DomainError::Config(_) => "Config",
             DomainError::Ai(_) => "Ai",
-            DomainError::Config(_) | DomainError::SecretStore(_) => "Config",
-            _ => "Database",
         };
         Self {
             code,
@@ -185,14 +221,81 @@ impl From<DomainError> for AppError {
     }
 }
 
-impl From<String> for AppError {
-    fn from(message: String) -> Self {
-        Self::database(message)
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl From<&str> for AppError {
-    fn from(message: &str) -> Self {
-        Self::database(message)
+    #[test]
+    fn from_domain_error_maps_all_variants_to_accurate_kind_and_code() {
+        let cases: Vec<(DomainError, ErrorCode, &str)> = vec![
+            (
+                DomainError::validation(ErrorCode::InvalidBankName, "bad name"),
+                ErrorCode::InvalidBankName,
+                "Validation",
+            ),
+            (
+                DomainError::validation_with_details(
+                    ErrorCode::BlankCountMismatch,
+                    "mismatch",
+                    serde_json::json!({ "expected": 2 }),
+                ),
+                ErrorCode::BlankCountMismatch,
+                "Validation",
+            ),
+            (
+                DomainError::not_found(ErrorCode::BankNotFound, "missing"),
+                ErrorCode::BankNotFound,
+                "NotFound",
+            ),
+            (
+                DomainError::conflict(ErrorCode::DefaultPromptProtected, "protected"),
+                ErrorCode::DefaultPromptProtected,
+                "Conflict",
+            ),
+            (
+                DomainError::Database("locked".into()),
+                ErrorCode::DatabaseError,
+                "Database",
+            ),
+            (
+                DomainError::Corrupted("checksum".into()),
+                ErrorCode::DatabaseCorrupted,
+                "Database",
+            ),
+            (
+                DomainError::Migration("v6 failed".into()),
+                ErrorCode::MigrationFailed,
+                "Database",
+            ),
+            (
+                DomainError::SecretStore("keyring unavailable".into()),
+                ErrorCode::SecretStoreUnavailable,
+                "Config",
+            ),
+            (
+                DomainError::Config("bad path".into()),
+                ErrorCode::IoError,
+                "Config",
+            ),
+            (
+                DomainError::Ai("upstream 500".into()),
+                ErrorCode::AiError,
+                "Ai",
+            ),
+        ];
+
+        for (domain_err, expected_code, expected_kind) in cases {
+            let expected_has_details = matches!(
+                domain_err,
+                DomainError::Validation {
+                    details: Some(_),
+                    ..
+                }
+            );
+            let app_err = AppError::from(domain_err);
+            assert_eq!(app_err.code, expected_code);
+            assert_eq!(app_err.kind, expected_kind);
+            assert_eq!(app_err.details.is_some(), expected_has_details);
+        }
     }
 }

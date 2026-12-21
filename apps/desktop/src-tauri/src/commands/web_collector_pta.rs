@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::sync::OnceLock;
-use std::time::Duration;
 
 use qp_domain::{AppError, ErrorCode};
 use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, COOKIE, REFERER, USER_AGENT};
@@ -16,8 +14,6 @@ use super::web_collector::{
 
 pub const DEFAULT_PTA_URL: &str = "https://pintia.cn/problem-sets/dashboard";
 const PTA_ORIGIN: &str = "https://pintia.cn";
-const CONNECT_TIMEOUT_SECS: u64 = 15;
-const REQUEST_TIMEOUT_SECS: u64 = 20;
 const PAGE_LIMIT: u32 = 100;
 const MAX_PAGES_PER_TYPE: u32 = 20;
 const MAX_TOTAL_PROBLEMS: usize = 500;
@@ -58,18 +54,7 @@ fn pta_network_error(message: impl Into<String>) -> AppError {
 }
 
 fn shared_pta_client() -> Result<&'static reqwest::Client, AppError> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
-                .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|e| format!("创建 PTA 请求客户端失败: {e}"))
-        })
-        .as_ref()
-        .map_err(|msg| pta_network_error(msg.clone()))
+    crate::http_client::shared_pta_client()
 }
 
 fn is_numeric_id(value: &str) -> bool {

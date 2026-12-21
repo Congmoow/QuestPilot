@@ -4,6 +4,7 @@ pub mod csv_tools;
 #[cfg(feature = "dev-bridge")]
 pub mod dev_bridge;
 pub mod error;
+pub mod http_client;
 pub mod security;
 pub mod state;
 pub mod toml_tools;
@@ -94,10 +95,11 @@ use tauri_specta::{Builder as SpectaBuilder, Event, collect_commands, collect_ev
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type, tauri_specta::Event)]
 pub struct DbChangedEvent(pub DbChangedBatch);
 
-/// 构建统一的 Tauri + Specta IPC 契约，供运行时与 TypeScript 绑定导出共用。
-pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
-    SpectaBuilder::<tauri::Wry>::new()
-        .commands(collect_commands![
+/// 单一命令注册表宏：同时驱动 `tauri_specta::collect_commands!` 与 `REGISTERED_COMMAND_NAMES`，
+/// 供 `dev_bridge` 一致性测试在编译与测试期自动校验零遗漏。
+macro_rules! with_registered_commands {
+    ($callback:ident) => {
+        $callback![
             question_bank_create,
             question_bank_get_all,
             question_bank_get_by_id,
@@ -232,7 +234,23 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             web_collector_list_pta_problem_sets,
             web_collector_clear_session,
             web_collector_close,
-        ])
+        ]
+    };
+}
+
+macro_rules! command_name_slice {
+    ($($cmd:ident),* $(,)?) => {
+        &[$(stringify!($cmd)),*]
+    };
+}
+
+/// 宿主已注册的全部 Tauri IPC 命令名清单（与 `collect_commands!` 单源同构）。
+pub const REGISTERED_COMMAND_NAMES: &[&str] = with_registered_commands!(command_name_slice);
+
+/// 构建统一的 Tauri + Specta IPC 契约，供运行时与 TypeScript 绑定导出共用。
+pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
+    SpectaBuilder::<tauri::Wry>::new()
+        .commands(with_registered_commands!(collect_commands))
         .events(collect_events![DbChangedEvent, WebCollectorEvent])
         .typ::<AppError>()
         .typ::<QuestionRecord>()

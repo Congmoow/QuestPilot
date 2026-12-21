@@ -204,6 +204,103 @@ fn normalize_target_path(path: &Path) -> Option<PathBuf> {
     Some(canonical_parent.join(file_name))
 }
 
+/// 统一的网络安全策略模块：集中维护云元数据黑名单、链路本地/未指定/广播 IP 阻断与公网采集主机校验，
+/// 消除 `ai_proxy` 与 `web_collector` 之间的重复实现。
+pub mod net {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    use qp_domain::AppError;
+    use url::{Host, Url};
+
+    /// 常见云厂商元数据主机名黑名单（GCP / Azure / AWS / 通用内网元数据）。
+    pub const CLOUD_METADATA_HOSTS: &[&str] = &[
+        "metadata.google.internal",
+        "metadata.goog",
+        "metadata.azure.internal",
+        "metadata.internal",
+        "instance-data",
+    ];
+
+    fn is_forbidden_metadata_or_special_ipv4(ip: Ipv4Addr) -> bool {
+        ip.octets()[0] == 0
+            || ip.is_unspecified()
+            || ip.is_link_local()
+            || ip.is_multicast()
+            || ip.is_broadcast()
+    }
+
+    fn is_forbidden_metadata_or_special_ipv6(ip: Ipv6Addr) -> bool {
+        if let Some(mapped) = ip.to_ipv4_mapped() {
+            return is_forbidden_metadata_or_special_ipv4(mapped);
+        }
+        let segs = ip.segments();
+        let is_link_local = (segs[0] & 0xffc0) == 0xfe80;
+        let is_ec2_metadata = segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
+        ip.is_unspecified() || ip.is_multicast() || is_link_local || is_ec2_metadata
+    }
+
+    /// 校验 AI 代理目标主机：允许本机回环/局域网（兼容本地 Ollama / vLLM），
+    /// 但严格拒绝链路本地（含 169.254.169.254）、未指定、多播、广播与云元数据地址。
+    pub fn reject_forbidden_ai_proxy_host(url: &Url) -> Result<(), AppError> {
+        match url.host() {
+            Some(Host::Ipv4(ip)) => {
+                if is_forbidden_metadata_or_special_ipv4(ip) {
+                    return Err(AppError::config(
+                        "安全代理拒绝访问链路本地、未指定或云元数据地址",
+                    ));
+                }
+                Ok(())
+            }
+            Some(Host::Ipv6(ip)) => {
+                if is_forbidden_metadata_or_special_ipv6(ip) {
+                    return Err(AppError::config(
+                        "安全代理拒绝访问链路本地、未指定或云元数据地址",
+                    ));
+                }
+                Ok(())
+            }
+            Some(Host::Domain(domain)) => {
+                let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+                if CLOUD_METADATA_HOSTS.contains(&normalized.as_str()) {
+                    return Err(AppError::config("安全代理拒绝访问云元数据主机"));
+                }
+                Ok(())
+            }
+            None => Err(AppError::config("安全代理拒绝缺少主机名的地址")),
+        }
+    }
+
+    /// 校验公网采集目标主机：在阻断云元数据与特殊网段的基础上，进一步拒绝 `localhost` 与回环地址。
+    pub fn is_blocked_public_web_host(host: &str) -> bool {
+        let lower = host
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        if lower.is_empty()
+            || lower == "localhost"
+            || lower.ends_with(".localhost")
+            || CLOUD_METADATA_HOSTS.contains(&lower.as_str())
+        {
+            return true;
+        }
+        if let Ok(ip) = lower.parse::<IpAddr>() {
+            return match ip {
+                IpAddr::V4(v4) => v4.is_loopback() || is_forbidden_metadata_or_special_ipv4(v4),
+                IpAddr::V6(v6) => {
+                    if let Some(mapped) = v6.to_ipv4_mapped() {
+                        return mapped.is_loopback()
+                            || is_forbidden_metadata_or_special_ipv4(mapped);
+                    }
+                    v6.is_loopback() || is_forbidden_metadata_or_special_ipv6(v6)
+                }
+            };
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

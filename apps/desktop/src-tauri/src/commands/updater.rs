@@ -3,7 +3,6 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qp_domain::AppError;
@@ -484,50 +483,16 @@ fn build_update_redirect_policy(allow_local_http: bool) -> reqwest::redirect::Po
 }
 
 fn shared_update_api_client() -> Result<&'static reqwest::Client, AppError> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(10))
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
-                .build()
-                .map_err(|e| format!("初始化更新检测客户端失败: {e}"))
-        })
-        .as_ref()
-        .map_err(|msg| AppError::config(msg.clone()))
+    crate::http_client::shared_update_api_client()
 }
 
 fn shared_update_download_client(
     allow_local_http: bool,
 ) -> Result<&'static reqwest::Client, AppError> {
-    if allow_local_http {
-        static TEST_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-        TEST_CLIENT
-            .get_or_init(|| {
-                reqwest::Client::builder()
-                    .connect_timeout(Duration::from_secs(15))
-                    .redirect(build_update_redirect_policy(true))
-                    .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
-                    .build()
-                    .map_err(|e| format!("初始化下载客户端失败: {e}"))
-            })
-            .as_ref()
-            .map_err(|msg| AppError::config(msg.clone()))
-    } else {
-        static PROD_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-        PROD_CLIENT
-            .get_or_init(|| {
-                reqwest::Client::builder()
-                    .connect_timeout(Duration::from_secs(15))
-                    .redirect(build_update_redirect_policy(false))
-                    .user_agent(format!("QuestPilot/{}", env!("CARGO_PKG_VERSION")))
-                    .build()
-                    .map_err(|e| format!("初始化下载客户端失败: {e}"))
-            })
-            .as_ref()
-            .map_err(|msg| AppError::config(msg.clone()))
-    }
+    crate::http_client::shared_update_download_client(
+        allow_local_http,
+        build_update_redirect_policy,
+    )
 }
 
 async fn resolve_expected_sha256(
