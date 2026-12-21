@@ -133,7 +133,7 @@ export const WebCollectorPanel = ({
             </div>
             <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
               在独立隔离窗口中自行登录学习通或
-              PTA（拼题A），打开作业/题集页即可一键采集题目与配图（独立保存登录态，无需每次登录）。
+              PTA，打开作业/题集页即可一键采集题目与配图（独立保存登录态，无需每次登录）。
             </p>
           </div>
           {status.open && (
@@ -176,7 +176,7 @@ export const WebCollectorPanel = ({
               <div className="space-y-1">
                 <p className="font-semibold text-gray-900 dark:text-gray-100">1. 打开并登录</p>
                 <p className="leading-5 text-gray-500 dark:text-gray-400">
-                  打开学习通或 PTA（拼题A）官方页登录，独立目录自动保存登录态。
+                  打开学习通或 PTA 官方页登录，独立目录自动保存登录态。
                 </p>
               </div>
               <div className="space-y-1">
@@ -213,7 +213,7 @@ export const WebCollectorPanel = ({
                 data-testid="web-collector-open-pta"
                 className="min-w-40"
               >
-                打开 PTA（拼题A）
+                打开 PTA
               </ActionButton>
               <ActionButton
                 variant="secondary"
@@ -307,7 +307,7 @@ export const WebCollectorPanel = ({
                 onClick={onOpenPta}
                 disabled={busy}
               >
-                PTA（拼题A）
+                PTA
               </ActionButton>
               {status.detectedSite === 'pta' && (
                 <ActionButton

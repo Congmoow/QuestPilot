@@ -1779,7 +1779,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           title: isChaoxing
             ? '超星学习通 · 计算机视觉作业（模拟预览）'
             : isPta
-              ? 'PTA（拼题A）· 题集列表（模拟预览）'
+              ? 'PTA · 题集列表（模拟预览）'
               : '网页采集（模拟预览）',
           loading: false,
           detectedSite: isChaoxing ? 'chaoxing' : isPta ? 'pta' : 'generic',
@@ -1796,7 +1796,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           title: isChaoxing
             ? '超星学习通 · 已批阅作业详情（模拟）'
             : isPta
-              ? 'PTA（拼题A）· 题集详情（模拟）'
+              ? 'PTA · 题集详情（模拟）'
               : targetUrl,
           loading: false,
           detectedSite: isChaoxing ? 'chaoxing' : isPta ? 'pta' : 'generic',
