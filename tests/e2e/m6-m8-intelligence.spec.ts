@@ -1826,4 +1826,111 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     expect(importCalls[0].args.bankId).toBe(14);
     expect((importCalls[0].args.questions as unknown[]).length).toBe(3);
   });
+
+  test('看板 BKT 掌握度支持后台自动归纳、按题库筛选与弹窗内增改及开关控制', async ({ page }) => {
+    await injectTauriSmokeHarness(page, {
+      question_bank_get_all: [MOCK_BANK],
+      stats_get_dashboard: {
+        totalQuestions: 2,
+        todayQuestions: 2,
+        weekQuestions: 2,
+        typeDistribution: [{ type: 'single', count: 2 }],
+      },
+      stats_get_type_distribution: [{ type: 'single', count: 2 }],
+      knowledge_point_get_bank_overview: {
+        bankId: 1,
+        totalQuestions: 2,
+        linkedQuestions: 2,
+        unlinkedQuestions: 0,
+        manualPointCount: 1,
+        autoAiPointCount: 2,
+        autoLocalPointCount: 0,
+      },
+      knowledge_point_get_mastery: [
+        {
+          kpId: 1,
+          bankId: 1,
+          name: '传输层协议',
+          source: 'auto_ai',
+          pMastered: 0.82,
+          evidenceCount: 5,
+          questionCount: 2,
+          updatedAt: '2026-12-08 00:00:00',
+        },
+        {
+          kpId: 2,
+          bankId: 1,
+          name: '路由算法',
+          source: 'manual',
+          pMastered: 0.45,
+          evidenceCount: 3,
+          questionCount: 1,
+          updatedAt: '2026-12-08 00:00:00',
+        },
+        {
+          kpId: 3,
+          bankId: 1,
+          name: '应用层安全',
+          source: 'auto_local',
+          pMastered: 0.2,
+          evidenceCount: 0,
+          questionCount: 1,
+          updatedAt: '2026-12-08 00:00:00',
+        },
+      ],
+      knowledge_point_create: {
+        id: 4,
+        bankId: 1,
+        name: '数据链路层',
+        parentId: null,
+        source: 'manual',
+        createdAt: '2026-12-08 00:00:00',
+      },
+      knowledge_point_rename: {
+        id: 1,
+        bankId: 1,
+        name: 'TCP 与 UDP',
+        parentId: null,
+        source: 'manual',
+        createdAt: '2026-12-08 00:00:00',
+      },
+      settings_get_auto_knowledge_ai_enabled: true,
+      settings_set_auto_knowledge_ai_enabled: false,
+    });
+
+    await page.goto('/#/dashboard');
+    await expect(page.getByText('知识点掌握度（BKT 模型）')).toBeVisible({ timeout: 8000 });
+
+    const manageBtn = page.getByTestId('bkt-manage-btn');
+    await expect(manageBtn).toBeVisible();
+    await manageBtn.click();
+
+    await expect(page.getByRole('heading', { name: '调整知识点分类' })).toBeVisible({
+      timeout: 5000,
+    });
+    await expect(page.getByText('AI 自动')).toBeVisible();
+    await expect(page.getByText('本地聚类')).toBeVisible();
+    await expect(page.getByText('未练习')).toBeVisible();
+
+    // 新增手动知识点
+    await page.getByTestId('kp-create-input').fill('数据链路层');
+    await page.getByTestId('kp-create-btn').click();
+    const createCalls = await readTauriInvocations(page, 'knowledge_point_create');
+    expect(createCalls).toHaveLength(1);
+    expect(createCalls[0].args).toMatchObject({ bankId: 1, name: '数据链路层' });
+
+    // 内联重命名
+    await page.getByRole('button', { name: '重命名 传输层协议' }).click();
+    await page.getByTestId('kp-rename-input').fill('TCP 与 UDP');
+    await page.getByTestId('kp-rename-confirm').click();
+    const renameCalls = await readTauriInvocations(page, 'knowledge_point_rename');
+    expect(renameCalls).toHaveLength(1);
+    expect(renameCalls[0].args).toMatchObject({ id: 1, name: 'TCP 与 UDP' });
+
+    // 关闭后台 AI 自动归纳开关
+    await page.getByTestId('kp-auto-ai-toggle').click();
+    const toggleCalls = await readTauriInvocations(page, 'settings_set_auto_knowledge_ai_enabled');
+    expect(toggleCalls).toHaveLength(1);
+    expect(toggleCalls[0].args).toMatchObject({ enabled: false });
+  });
 });

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   BookOpen,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   ScanSearch,
   Search,
+  Tags,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -36,9 +38,15 @@ import {
   TableSkeleton,
   TypeBadge,
 } from '../../../components/ui';
-import type { Question, QuestionType } from '../../../api';
+import api, { type Question, type QuestionType } from '../../../api';
+import { queryKeys } from '../../../api/queryKeys';
 import type { QuestionPreviewState } from '../hooks/useQuestionPreview';
 import { parseUtcDate } from '../../dashboard/hooks/useDashboard';
+import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
+
+const KnowledgeManageDialog = lazy(
+  () => import('../../knowledge/components/KnowledgeManageDialog'),
+);
 
 const typeMap: Record<QuestionType, { label: string }> = {
   single: { label: '单选题' },
@@ -138,14 +146,68 @@ const QuestionListPanel = ({
   setDuplicateDialogOpen,
   handleConfirmDedup,
 }: QuestionListPanelProps) => {
+  const qc = useQueryClient();
   const [viewingQuestion, setViewingQuestion] = useState<Question | null>(null);
   const [trashDialogOpen, setTrashDialogOpen] = useState(false);
   const [examExportOpen, setExamExportOpen] = useState(false);
+  const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
+
+  const selectedBankId = selectedBank?.id ?? null;
+  const bankTotal = selectedBank?.questionCount ?? total;
+
+  const { data: knowledgePoints = [], refetch: refetchKnowledgePoints } = useQuery({
+    queryKey: queryKeys.knowledge.list(selectedBankId ?? 0),
+    queryFn: () => api.knowledge.list(selectedBankId as number).catch(() => []),
+    enabled: selectedBankId !== null,
+  });
+
+  const { data: questionKnowledgeLinks = [], refetch: refetchKnowledgeLinks } = useQuery({
+    queryKey: queryKeys.knowledge.questionLinks(selectedBankId ?? 0),
+    queryFn: () => api.knowledge.listQuestionLinks(selectedBankId as number).catch(() => []),
+    enabled: selectedBankId !== null,
+  });
+
+  useEffect(() => {
+    if (selectedBankId === null || bankTotal <= 0) return;
+    let cancelled = false;
+    void syncBankKnowledgeInBackground(selectedBankId).then((res) => {
+      if (!cancelled && res && (res.createdPoints > 0 || res.linkedQuestions > 0)) {
+        void refetchKnowledgePoints();
+        void refetchKnowledgeLinks();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBankId, bankTotal, refetchKnowledgePoints, refetchKnowledgeLinks]);
+
+  const kpNameById = useMemo(
+    () => new Map(knowledgePoints.map((kp) => [kp.id, kp.name])),
+    [knowledgePoints],
+  );
+
+  const kpIdsByQuestionId = useMemo(() => {
+    const map = new Map<number, number[]>();
+    for (const link of questionKnowledgeLinks) {
+      const list = map.get(link.questionId);
+      if (list) list.push(link.kpId);
+      else map.set(link.questionId, [link.kpId]);
+    }
+    return map;
+  }, [questionKnowledgeLinks]);
 
   if (!selectedBank) return null;
 
-  const bankTotal = selectedBank.questionCount ?? total;
   const isFiltered = Boolean(searchKeyword || filterType);
+
+  const handleSaveQuestionKnowledgePoints = async (questionId: number, kpIds: number[]) => {
+    await api.knowledge.linkQuestion(questionId, kpIds);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['knowledge'] }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+      refetchKnowledgeLinks(),
+    ]);
+  };
 
   const handleSheetEdit = (question: Question) => {
     setViewingQuestion(null);
@@ -182,6 +244,14 @@ const QuestionListPanel = ({
                 CSV导入
               </ActionButton>
             </Link>
+            <ActionButton
+              variant="secondary"
+              icon={Tags}
+              onClick={() => setKnowledgeDialogOpen(true)}
+              data-testid="bank-knowledge-manage-btn"
+            >
+              知识点{knowledgePoints.length > 0 ? ` (${knowledgePoints.length})` : ''}
+            </ActionButton>
             <ActionButton
               variant="secondary"
               icon={ScanSearch}
@@ -348,8 +418,25 @@ const QuestionListPanel = ({
                       aria-label={`选择题目 ${q.id}`}
                     />
                     <div className="min-w-0 flex-1 space-y-4">
-                      <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         <TypeBadge type={q.type} label={typeMap[q.type]?.label || q.type} />
+                        {(kpIdsByQuestionId.get(q.id) ?? []).slice(0, 3).map((kpId) => {
+                          const name = kpNameById.get(kpId);
+                          if (!name) return null;
+                          return (
+                            <span
+                              key={kpId}
+                              className="inline-flex items-center rounded-full border border-blue-200/70 bg-blue-50/70 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300"
+                            >
+                              {name}
+                            </span>
+                          );
+                        })}
+                        {(kpIdsByQuestionId.get(q.id)?.length ?? 0) > 3 && (
+                          <span className="text-[11px] text-gray-400">
+                            +{(kpIdsByQuestionId.get(q.id)?.length ?? 0) - 3}
+                          </span>
+                        )}
                         <span className="ml-auto text-xs text-gray-400">
                           {formatCreatedAt(q.createdAt)}
                         </span>
@@ -502,8 +589,28 @@ const QuestionListPanel = ({
           onClose={() => setEditQuestionDialogOpen(false)}
           question={editingQuestion}
           onSave={handleSaveEditQuestion}
+          knowledgePoints={knowledgePoints}
+          initialKnowledgePointIds={kpIdsByQuestionId.get(editingQuestion.id) ?? []}
+          onSaveKnowledgePoints={(kpIds) =>
+            handleSaveQuestionKnowledgePoints(editingQuestion.id, kpIds)
+          }
         />
       )}
+
+      <Suspense fallback={null}>
+        {knowledgeDialogOpen && (
+          <KnowledgeManageDialog
+            open={knowledgeDialogOpen}
+            onClose={() => setKnowledgeDialogOpen(false)}
+            banks={[selectedBank]}
+            initialBankId={selectedBank.id}
+            onChanged={() => {
+              void refetchKnowledgePoints();
+              void refetchKnowledgeLinks();
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };
