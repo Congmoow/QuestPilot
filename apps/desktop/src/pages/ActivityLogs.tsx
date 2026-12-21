@@ -14,7 +14,7 @@ import {
   SurfaceCard,
   TimelineLog,
 } from '../components/ui';
-import { formatOperationTime } from '../features/dashboard/hooks/useDashboard';
+import { formatOperationTime } from '../lib/date';
 import { cn } from '../lib/utils';
 
 type LogCategory = 'all' | 'bank' | 'question' | 'practice' | 'ai_fsrs';

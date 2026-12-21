@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { getLocale as getLocaleApi, setLocale as setLocaleApi, type LocaleCode } from '../../api';
 import {
   baseLocale,
   overwriteGetLocale,
   setLocale as setParaglideLocale,
 } from '../../paraglide/runtime';
 import * as m from '../../paraglide/messages';
+
+export type LocaleCode = 'zh-CN' | 'en';
 
 const LOCALE_STORAGE_KEY = 'questpilot_locale';
 
@@ -64,7 +65,13 @@ const LocaleContext = createContext<LocaleContextValue>({
   t: (fn, inputs) => fn(inputs, { locale: baseLocale }),
 });
 
-export function LocaleProvider({ children }: { children: ReactNode }) {
+export type LocaleProviderProps = {
+  children: ReactNode;
+  loadLocale?: () => Promise<LocaleCode>;
+  saveLocale?: (locale: LocaleCode) => Promise<unknown>;
+};
+
+export function LocaleProvider({ children, loadLocale, saveLocale }: LocaleProviderProps) {
   const [locale, setLocaleState] = useState<LocaleCode>(() => {
     const initial = readInitialLocale();
     syncRuntimeLocale(initial);
@@ -72,6 +79,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
+    if (!loadLocale) return;
     let active = true;
     const hydrateLocale = async () => {
       try {
@@ -80,7 +88,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
         if (isSupportedLocale(storedInLocal)) {
           return;
         }
-        const saved = await getLocaleApi();
+        const saved = await loadLocale();
         if (active && isSupportedLocale(saved)) {
           syncRuntimeLocale(saved);
           setLocaleState(saved);
@@ -93,22 +101,26 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadLocale]);
 
-  const setLocale = useCallback(async (next: LocaleCode) => {
-    syncRuntimeLocale(next);
-    setLocaleState(next);
-    try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {
-      // 忽略
-    }
-    try {
-      await setLocaleApi(next);
-    } catch (error) {
-      console.warn('保存语言设置失败:', error);
-    }
-  }, []);
+  const setLocale = useCallback(
+    async (next: LocaleCode) => {
+      syncRuntimeLocale(next);
+      setLocaleState(next);
+      try {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      } catch {
+        // 忽略
+      }
+      if (!saveLocale) return;
+      try {
+        await saveLocale(next);
+      } catch (error) {
+        console.warn('保存语言设置失败:', error);
+      }
+    },
+    [saveLocale],
+  );
 
   const t = useCallback<TranslateFn>((fn, inputs) => fn(inputs, { locale }), [locale]);
 

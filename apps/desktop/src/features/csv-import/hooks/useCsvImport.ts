@@ -16,7 +16,8 @@ import { queryKeys } from '../../../api/queryKeys';
 import type { ImportResult, ParseResult, QuestionBank } from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { isBatchImportDocumentPath, isBatchImportSupportedPath } from '../../../lib/documentUpload';
-import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
+import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
+import { subscribeWebviewDragDrop } from '../../../platform/webviewDragDrop';
 
 type UploadStatus = 'idle' | 'uploading' | 'parsing' | 'parsed' | 'importing' | 'success' | 'error';
 
@@ -60,48 +61,30 @@ export const useCsvImport = () => {
 
   // 支持将 .csv 文件直接拖入窗口
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
-
-    void import('@tauri-apps/api/webview')
-      .then(({ getCurrentWebview }) =>
-        getCurrentWebview().onDragDropEvent((event) => {
-          const payload = event.payload;
-          if (payload.type === 'enter' || payload.type === 'over') {
-            setDraggingCsv(true);
-            return;
-          }
-          if (payload.type === 'leave') {
-            setDraggingCsv(false);
-            return;
-          }
-          setDraggingCsv(false);
-          const supportedPath = payload.paths?.find((p) => isBatchImportSupportedPath(p));
-          if (!supportedPath) {
-            setErrorMessage('请拖入 .csv / .docx / .doc / .pdf / .xlsx / .xls 格式的文件');
-            return;
-          }
-          const fileName = supportedPath.split(/[/\\]/).pop() || supportedPath;
-          setFile({ name: fileName, path: supportedPath });
-          setFilePath(supportedPath);
-          setUploadStatus('idle');
-          setParseResult(null);
-          setImportResult(null);
-          setErrorMessage('');
-        }),
-      )
-      .then((cleanup) => {
-        if (cancelled) cleanup();
-        else unlisten = cleanup;
-      })
-      .catch(() => {
-        // 非 Tauri 环境忽略
-      });
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return subscribeWebviewDragDrop((event) => {
+      const payload = event.payload;
+      if (payload.type === 'enter' || payload.type === 'over') {
+        setDraggingCsv(true);
+        return;
+      }
+      if (payload.type === 'leave') {
+        setDraggingCsv(false);
+        return;
+      }
+      setDraggingCsv(false);
+      const supportedPath = payload.paths?.find((p) => isBatchImportSupportedPath(p));
+      if (!supportedPath) {
+        setErrorMessage('请拖入 .csv / .docx / .doc / .pdf / .xlsx / .xls 格式的文件');
+        return;
+      }
+      const fileName = supportedPath.split(/[/\\]/).pop() || supportedPath;
+      setFile({ name: fileName, path: supportedPath });
+      setFilePath(supportedPath);
+      setUploadStatus('idle');
+      setParseResult(null);
+      setImportResult(null);
+      setErrorMessage('');
+    });
   }, []);
 
   const handleDownloadTemplate = async () => {
@@ -198,9 +181,9 @@ export const useCsvImport = () => {
       const result = await importQuestions(selectedBankId, parseResult.valid);
       setImportResult(result);
       setUploadStatus('success');
-      void qc.invalidateQueries({ queryKey: ['questions', selectedBankId] });
+      void qc.invalidateQueries({ queryKey: queryKeys.questions.byBank(selectedBankId) });
       void qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
-      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() });
       void fetchBanks();
       if (result.success > 0) {
         void syncBankKnowledgeInBackground(selectedBankId);

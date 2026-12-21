@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import api, { type UpdateCheckResult, type UpdateDownloadProgress } from '../../../api';
-import { queryKeys } from '../../../api/queryKeys';
+import api, { type UpdateCheckResult, type UpdateDownloadProgress } from '../../api';
+import { queryKeys } from '../../api/queryKeys';
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 

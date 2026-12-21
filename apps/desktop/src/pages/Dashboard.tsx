@@ -42,7 +42,7 @@ import {
 import { cn } from '../lib/utils';
 
 const KnowledgeManageDialog = lazy(
-  () => import('../features/knowledge/components/KnowledgeManageDialog'),
+  () => import('../entities/knowledge/components/KnowledgeManageDialog'),
 );
 
 function formatIsoDate(date: Date): string {

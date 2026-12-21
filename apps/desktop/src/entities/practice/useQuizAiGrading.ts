@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { type AiGradeAnswerResult } from '../../../api';
-import { getEffectiveBlankCount } from '../../../lib/fillBlank';
-import { isFillAnswerCorrect, normalizeFillAnswer } from '../../../lib/practiceHelpers';
-import type { PracticeAnswerValue, PracticeQuestion } from '../../../types/viewModels';
+import api, { type AiGradeAnswerResult } from '../../api';
+import { getEffectiveBlankCount } from '../../lib/fillBlank';
+import { isFillAnswerCorrect, normalizeFillAnswer } from '../../lib/practiceHelpers';
+import type { PracticeAnswerValue, PracticeQuestion } from '../../types/viewModels';
 
 const AI_GRADING_PREF_KEY = 'questpilot.practice.aiGradingEnabled';
 

@@ -1,11 +1,4 @@
-import {
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type ElementType,
-} from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type ElementType } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Code,
@@ -28,7 +21,7 @@ import {
 import { toast } from 'sonner';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Dialog from '../components/Dialog';
-import { ThemeContext } from '../components/Layout';
+import { useAppUi } from '../app/AppUiContext';
 import { DuotoneMagicWand } from '../components/MinimalIcons';
 import QuestionEditDialog from '../components/QuestionEditDialog';
 import {
@@ -52,7 +45,7 @@ import {
   type ImportMode,
   type ParsedQuestionDraft,
 } from '../features/ai-import/hooks/useAiImport';
-import { getChunkIndex } from '../features/ai-import/utils/normalize';
+import { getChunkIndex } from '../lib/questionNormalize';
 import { WebCollectorPanel } from '../features/web-collector/components/WebCollectorPanel';
 import { useWebCollector } from '../features/web-collector/hooks/useWebCollector';
 
@@ -88,7 +81,7 @@ function formatFileSize(bytes?: number): string | null {
 
 const AiImport = () => {
   const navigate = useNavigate();
-  const { openSettings } = useContext(ThemeContext);
+  const { openSettings } = useAppUi();
   const editorRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);

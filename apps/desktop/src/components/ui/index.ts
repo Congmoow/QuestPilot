@@ -13,4 +13,3 @@ export * from './toaster';
 export * from './table-skeleton';
 export * from './card-skeleton';
 export * from './data-table-shell';
-export * from './question-detail-sheet';

@@ -6,9 +6,10 @@ import {
   DuotonePalette,
   DuotoneSun,
 } from '../../../components/MinimalIcons';
-import { ThemeContext } from '../../../components/Layout';
+import { ThemeContext } from '../../../shared/theme/ThemeContext';
+import { useAppUi } from '../../../app/AppUiContext';
 import { ActionButton, SurfaceCard } from '../../../components/ui';
-import { useAppUpdater } from '../../updater/hooks/useAppUpdater';
+import { useAppUpdater } from '../../../entities/updater/useAppUpdater';
 import {
   DEFAULT_APPEARANCE_PREFERENCES,
   FONT_FAMILY_META,
@@ -30,15 +31,9 @@ const LOCALE_OPTIONS: Array<{ value: LocaleCode; label: string }> = [
 
 const AppearanceSection = ({ embedded = false }: { embedded?: boolean }) => {
   const { locale, setLocale, t } = useLocale();
-  const {
-    theme,
-    resolvedTheme,
-    setTheme,
-    appearance,
-    updateAppearance,
-    resetAppearance,
-    openUpdateDialog,
-  } = useContext(ThemeContext);
+  const { theme, resolvedTheme, setTheme, appearance, updateAppearance, resetAppearance } =
+    useContext(ThemeContext);
+  const { openUpdateDialog } = useAppUi();
   const { updateInfo, hasUpdate, checking: checkingUpdate, checkForUpdate } = useAppUpdater();
 
   const themeOptions = [

@@ -25,17 +25,21 @@ import {
   streamParseQuestions,
   streamParseQuestionsFromImages,
   type StreamParseProgress,
-} from '../../ai-sdk/importStream';
-import type { ParseChunkError } from '../utils/normalize';
-import { normalizeBooleanAnswer, normalizeChoiceAnswer } from '../utils/normalize';
+} from '../../../entities/ai/importStream';
+import {
+  mergeQuestionsWithDedup,
+  normalizeBooleanAnswer,
+  normalizeChoiceAnswer,
+  type ParseChunkError,
+} from '../../../lib/questionNormalize';
+import { subscribeWebviewDragDrop } from '../../../platform/webviewDragDrop';
 import { isImageFileName, selectAiDropPath, selectAiImageDropPaths } from '../utils/tomlFileDrop';
 import {
   detectStructuredImportFormat,
   parseTomlQuestions,
   type StructuredImportFormat,
 } from '../utils/tomlImport';
-import { mergeQuestionsWithDedup } from '../../web-collector/utils/normalizeExtracted';
-import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
+import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
 
 export type ImportMode = 'ai' | 'web';
 
@@ -627,9 +631,9 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
             }),
           );
         }
-        void qc.invalidateQueries({ queryKey: ['questions', selectedBankId] });
+        void qc.invalidateQueries({ queryKey: queryKeys.questions.byBank(selectedBankId) });
         void qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
-        void qc.invalidateQueries({ queryKey: ['dashboard'] });
+        void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() });
         void fetchBanks();
         void syncBankKnowledgeInBackground(selectedBankId);
       } else if (errors.length > 0) {
@@ -1049,87 +1053,76 @@ export const useAiImport = (dropZoneRef?: RefObject<HTMLElement | null>) => {
       : null;
 
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
-
-    void import('@tauri-apps/api/webview')
-      .then(({ getCurrentWebview }) =>
-        getCurrentWebview().onDragDropEvent((event) => {
-          const payload = event.payload;
-          const dpr = window.devicePixelRatio || 1;
-          const checkOver = (rawX: number, rawY: number) => {
-            if (!dropZoneRef?.current) return true;
-            const r = dropZoneRef.current.getBoundingClientRect();
-            const x = rawX / dpr;
-            const y = rawY / dpr;
-            return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-          };
-          if (payload.type === 'enter') {
-            setDraggingFilePaths(payload.paths ?? []);
-            setDraggingTomlFile(true);
-            setDragPosition({ x: payload.position.x / dpr, y: payload.position.y / dpr });
-            setDraggingOverEditor(checkOver(payload.position.x, payload.position.y));
-            return;
-          }
-          if (payload.type === 'over') {
-            setDraggingTomlFile(true);
-            setDragPosition({ x: payload.position.x / dpr, y: payload.position.y / dpr });
-            setDraggingOverEditor(checkOver(payload.position.x, payload.position.y));
-            return;
-          }
-          if (payload.type === 'leave') {
-            setDraggingTomlFile(false);
-            setDraggingFilePaths([]);
-            setDragPosition(null);
-            setDraggingOverEditor(false);
-            return;
-          }
-
-          const overEditor = checkOver(payload.position.x, payload.position.y);
+    return subscribeWebviewDragDrop(
+      (event) => {
+        const payload = event.payload;
+        const dpr = window.devicePixelRatio || 1;
+        const checkOver = (rawX: number, rawY: number) => {
+          if (!dropZoneRef?.current) return true;
+          const r = dropZoneRef.current.getBoundingClientRect();
+          const x = rawX / dpr;
+          const y = rawY / dpr;
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        };
+        if (payload.type === 'enter') {
+          setDraggingFilePaths(payload.paths ?? []);
+          setDraggingTomlFile(true);
+          setDragPosition({ x: payload.position.x / dpr, y: payload.position.y / dpr });
+          setDraggingOverEditor(checkOver(payload.position.x, payload.position.y));
+          return;
+        }
+        if (payload.type === 'over') {
+          setDraggingTomlFile(true);
+          setDragPosition({ x: payload.position.x / dpr, y: payload.position.y / dpr });
+          setDraggingOverEditor(checkOver(payload.position.x, payload.position.y));
+          return;
+        }
+        if (payload.type === 'leave') {
           setDraggingTomlFile(false);
           setDraggingFilePaths([]);
           setDragPosition(null);
           setDraggingOverEditor(false);
+          return;
+        }
 
-          // 先判断是否松手在左侧投放区内，再做格式校验，避免用户拖出取消还弹报错
-          if (!overEditor) {
-            return;
-          }
+        const overEditor = checkOver(payload.position.x, payload.position.y);
+        setDraggingTomlFile(false);
+        setDraggingFilePaths([]);
+        setDragPosition(null);
+        setDraggingOverEditor(false);
 
-          if (mode !== 'ai') {
-            return;
-          }
+        // 先判断是否松手在左侧投放区内，再做格式校验，避免用户拖出取消还弹报错
+        if (!overEditor) {
+          return;
+        }
 
-          const imagePaths = selectAiImageDropPaths(payload.paths);
-          if (imagePaths.length > 0) {
-            void handleLoadImagePaths(imagePaths);
-            return;
-          }
+        if (mode !== 'ai') {
+          return;
+        }
 
-          const filePath = selectAiDropPath(payload.paths);
-          if (!filePath) {
-            showError(
-              '文件格式不匹配',
-              '请拖入 Word (.docx/.doc)、PDF (.pdf)、Excel (.xlsx/.xls)、.json / .toml / .md / .txt 或图片文件',
-            );
-            return;
-          }
+        const imagePaths = selectAiImageDropPaths(payload.paths);
+        if (imagePaths.length > 0) {
+          void handleLoadImagePaths(imagePaths);
+          return;
+        }
 
-          void loadAiFilePath(filePath);
-        }),
-      )
-      .then((cleanup) => {
-        if (cancelled) cleanup();
-        else unlisten = cleanup;
-      })
-      .catch((err) => {
-        console.warn('初始化文件拖拽监听失败:', err);
-      });
+        const filePath = selectAiDropPath(payload.paths);
+        if (!filePath) {
+          showError(
+            '文件格式不匹配',
+            '请拖入 Word (.docx/.doc)、PDF (.pdf)、Excel (.xlsx/.xls)、.json / .toml / .md / .txt 或图片文件',
+          );
+          return;
+        }
 
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+        void loadAiFilePath(filePath);
+      },
+      {
+        onError: (err) => {
+          console.warn('初始化文件拖拽监听失败:', err);
+        },
+      },
+    );
   }, [mode, dropZoneRef, loadAiFilePath, handleLoadImagePaths, showError]);
 
   const handleInputTextChange = (val: string) => {

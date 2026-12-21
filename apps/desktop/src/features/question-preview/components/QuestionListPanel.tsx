@@ -31,7 +31,6 @@ import {
   EmptyState,
   IconButton,
   PageHeader,
-  QuestionDetailSheet,
   SearchInput,
   SelectInput,
   SurfaceCard,
@@ -41,11 +40,12 @@ import {
 import api, { type Question, type QuestionType } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
 import type { QuestionPreviewState } from '../hooks/useQuestionPreview';
-import { parseUtcDate } from '../../dashboard/hooks/useDashboard';
-import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
+import { parseUtcDate } from '../../../lib/date';
+import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
+import { QuestionDetailSheet } from './QuestionDetailSheet';
 
 const KnowledgeManageDialog = lazy(
-  () => import('../../knowledge/components/KnowledgeManageDialog'),
+  () => import('../../../entities/knowledge/components/KnowledgeManageDialog'),
 );
 
 const typeMap: Record<QuestionType, { label: string }> = {
@@ -203,8 +203,8 @@ const QuestionListPanel = ({
   const handleSaveQuestionKnowledgePoints = async (questionId: number, kpIds: number[]) => {
     await api.knowledge.linkQuestion(questionId, kpIds);
     await Promise.all([
-      qc.invalidateQueries({ queryKey: ['knowledge'] }),
-      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+      qc.invalidateQueries({ queryKey: queryKeys.knowledge.all() }),
+      qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() }),
       refetchKnowledgeLinks(),
     ]);
   };

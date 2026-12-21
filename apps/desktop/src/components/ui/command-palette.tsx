@@ -1,111 +1,33 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, type ComponentType } from 'react';
 import { Command } from 'cmdk';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
-import {
-  DuotoneBookBookmark,
-  DuotoneChatsCircle,
-  DuotoneClockCounterClockwise,
-  DuotoneFiles,
-  DuotoneNotebook,
-  DuotonePlayCircle,
-  DuotoneSlidersHorizontal,
-  DuotoneSquaresFour,
-  DuotoneUploadSimple,
-} from '../MinimalIcons';
 import { cn } from '../../lib/utils';
 import { useLocale } from '../../shared/i18n/locale';
 import * as m from '../../paraglide/messages.js';
 
+export type CommandPaletteNavItem = {
+  path: string;
+  label: string;
+  description: string;
+  keywords: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+};
+
 type CommandPaletteProps = {
   open: boolean;
+  items: readonly CommandPaletteNavItem[];
   onClose: () => void;
   onOpenSettings?: () => void;
 };
 
-const getNavItems = (t: ReturnType<typeof useLocale>['t']) => [
-  {
-    path: '/dashboard' as const,
-    label: t(m.nav_dashboard),
-    description: '查看多维学习数据与可视化图表',
-    keywords: 'dashboard home 首页 看板 统计 图表',
-    icon: DuotoneSquaresFour,
-  },
-  {
-    path: '/question-preview' as const,
-    label: t(m.nav_question_preview),
-    description: '浏览和管理题目',
-    keywords: 'bank question 题库预览 题库 题目 列表',
-    icon: DuotoneFiles,
-  },
-  {
-    path: '/practice' as const,
-    label: t(m.nav_practice),
-    description: '开始随机刷题练习',
-    keywords: 'practice quiz 随机练题 刷题 练习 测验',
-    icon: DuotonePlayCircle,
-  },
-  {
-    path: '/wrong-book' as const,
-    label: t(m.nav_wrong_book),
-    description: '复习做错的题目',
-    keywords: 'wrong book 错题本 错题 复习',
-    icon: DuotoneBookBookmark,
-  },
-  {
-    path: '/ai-import' as const,
-    label: t(m.nav_ai_import),
-    description: 'AI 解析题目、JSON 与 TOML 批量导入',
-    keywords: 'ai json toml import 题目导入 导入 解析',
-    icon: DuotoneUploadSimple,
-  },
-  {
-    path: '/csv-import' as const,
-    label: t(m.nav_csv_import),
-    description: '下载 CSV 模板并批量导入题目',
-    keywords: 'csv template import 表格导入 模板 导入 表格',
-    icon: DuotoneUploadSimple,
-  },
-  {
-    path: '/manual-entry' as const,
-    label: t(m.nav_manual_entry),
-    description: '手动添加单道题目',
-    keywords: 'manual entry add 手动录入 新建 录题',
-    icon: DuotoneNotebook,
-  },
-  {
-    path: '/ai-chat' as const,
-    label: t(m.nav_ai_chat),
-    description: '与 AI 进行题目问答',
-    keywords: 'ai chat AI问答 问答 对话 助手',
-    icon: DuotoneChatsCircle,
-  },
-  {
-    path: '/activity-logs' as const,
-    label: t(m.nav_activity_logs),
-    description: '查看操作历史、练习动态与变更时间线',
-    keywords: 'logs activity history 操作日志 日志 动态 历史',
-    icon: DuotoneClockCounterClockwise,
-  },
-  {
-    path: '/settings' as const,
-    label: t(m.nav_settings),
-    description: '配置 AI、主题与应用偏好',
-    keywords: 'settings config api theme key 系统设置 设置 主题',
-    icon: DuotoneSlidersHorizontal,
-  },
-];
-
-type NavItemPath = ReturnType<typeof getNavItems>[number]['path'];
-
-export function CommandPalette({ open, onClose, onOpenSettings }: CommandPaletteProps) {
+export function CommandPalette({ open, items, onClose, onOpenSettings }: CommandPaletteProps) {
   const { t } = useLocale();
   const navigate = useNavigate();
-  const navItems = getNavItems(t);
 
   const handleSelect = useCallback(
-    (path: NavItemPath) => {
+    (path: string) => {
       onClose();
       if (path === '/settings' && onOpenSettings) {
         onOpenSettings();
@@ -173,7 +95,7 @@ export function CommandPalette({ open, onClose, onOpenSettings }: CommandPalette
                 heading={t(m.cmd_group_nav)}
                 className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-gray-400"
               >
-                {navItems.map((item) => {
+                {items.map((item) => {
                   const Icon = item.icon;
                   return (
                     <Command.Item

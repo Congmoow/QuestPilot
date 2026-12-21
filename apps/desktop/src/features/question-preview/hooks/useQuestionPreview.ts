@@ -15,7 +15,7 @@ import {
   useQuestionMutations,
   useQuestionsPageQuery,
 } from '../../../entities/questions/useQuestions';
-import { parseUtcDate } from '../../dashboard/hooks/useDashboard';
+import { parseUtcDate } from '../../../lib/date';
 
 type TypeFilterValue = QuestionType | 'all';
 

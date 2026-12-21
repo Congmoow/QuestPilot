@@ -19,7 +19,7 @@ vi.mock('../../../src/api', () => ({
   },
 }));
 
-vi.mock('../../../src/features/knowledge/aiTaxonomyRunner', () => ({
+vi.mock('../../../src/entities/knowledge/aiTaxonomyRunner', () => ({
   runAiBankTaxonomy: (...args: unknown[]) => mockRunAiBankTaxonomy(...args),
 }));
 
@@ -27,7 +27,7 @@ import {
   __resetAutoClassifyStateForTests,
   syncAllBanksKnowledgeInBackground,
   syncBankKnowledgeInBackground,
-} from '../../../src/features/knowledge/autoClassify';
+} from '../../../src/entities/knowledge/autoClassify';
 
 describe('knowledge autoClassify coordinator', () => {
   beforeEach(() => {

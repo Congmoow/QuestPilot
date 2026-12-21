@@ -1,6 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ScrollContainerContext } from '../../components/Layout';
+import { ScrollContainerContext } from '../theme/ThemeContext';
 
 type VirtualStackProps<T> = {
   items: readonly T[];

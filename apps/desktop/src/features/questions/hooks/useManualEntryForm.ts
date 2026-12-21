@@ -7,7 +7,7 @@ import type { DraftData, QuestionOption, QuestionType } from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { useQuestionMutations } from '../../../entities/questions/useQuestions';
 import { countFillBlanks } from '../../../lib/fillBlank';
-import { syncBankKnowledgeInBackground } from '../../knowledge/autoClassify';
+import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
 import {
   buildManualEntrySubmitPayload,
   validateManualEntry,

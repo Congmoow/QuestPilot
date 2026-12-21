@@ -1,32 +1,15 @@
-import { Suspense, lazy, useState, useEffect, useCallback, useRef, type FC } from 'react';
+import { Suspense, lazy, useState, useEffect, useCallback, useMemo, useRef, type FC } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { ArrowUp, Loader2, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
+import { AppUiContext } from '../app/AppUiContext';
+import { APP_NAV_ITEMS, SIDEBAR_NAV_ITEMS } from '../app/navigation';
 import { cn } from '../lib/utils';
-import {
-  applyAppearancePreferences,
-  DEFAULT_APPEARANCE_PREFERENCES,
-  loadAppearancePreferences,
-  saveAppearancePreferences,
-  type AppearancePreferences,
-} from '../lib/appearance';
-import { getTheme, setTheme as setThemeApi } from '../api';
-import {
-  SidebarActivityLogsIcon,
-  SidebarAiChatIcon,
-  SidebarAiImportIcon,
-  SidebarDashboardIcon,
-  SidebarPracticeIcon,
-  SidebarQuestionBankIcon,
-  SidebarSettingsIcon,
-  SidebarWrongBookIcon,
-} from './SidebarIcons';
-import type { SettingsTabId } from '../features/settings/components/SettingsDialog';
-import { useAppUpdater } from '../features/updater/hooks/useAppUpdater';
+import { SidebarSettingsIcon } from './SidebarIcons';
+import type { SettingsTabId } from '../types/navigation';
+import { useAppUpdater } from '../entities/updater/useAppUpdater';
 import * as m from '../paraglide/messages';
 import { useLocale } from '../shared/i18n/locale';
-import { ScrollContainerContext, ThemeContext, type Theme } from '../shared/theme/ThemeContext';
-
-export { ScrollContainerContext, ThemeContext };
+import { ScrollContainerContext } from '../shared/theme/ThemeContext';
 
 const LazyCommandPalette = lazy(() =>
   import('./ui/command-palette').then((mod) => ({ default: mod.CommandPalette })),
@@ -45,15 +28,6 @@ const Layout: FC = () => {
   );
   const wasCompactRef = useRef(
     typeof window !== 'undefined' ? window.innerWidth < SIDEBAR_COLLAPSE_WIDTH : false,
-  );
-  const [theme, setThemeState] = useState<Theme>('system');
-  const [appearance, setAppearance] = useState<AppearancePreferences>(() =>
-    loadAppearancePreferences(),
-  );
-  const [systemDark, setSystemDark] = useState(() =>
-    typeof window !== 'undefined'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false,
   );
   const [commandOpen, setCommandOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -81,6 +55,11 @@ const Layout: FC = () => {
     setUpdateDialogOpen(true);
   }, []);
 
+  const appUiValue = useMemo(
+    () => ({ openSettings, openUpdateDialog }),
+    [openSettings, openUpdateDialog],
+  );
+
   // 仅在跨越断点宽度时自动调整侧边栏，避免拖拽窗口高度或微调时覆盖用户的手动折叠状态
   useEffect(() => {
     const handleResize = () => {
@@ -95,92 +74,17 @@ const Layout: FC = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // 从数据库读取主题设置
-  useEffect(() => {
-    const loadTheme = async () => {
-      try {
-        const savedTheme = await getTheme();
-        if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') {
-          setThemeState(savedTheme);
-        }
-      } catch (error) {
-        console.error('加载主题设置失败:', error);
-        const stored = localStorage.getItem('theme');
-        if (stored === 'light' || stored === 'dark' || stored === 'system') {
-          setThemeState(stored);
-        }
-      }
-    };
-
-    void loadTheme();
-  }, []);
-
-  // 设置主题并持久化到数据库
-  const setTheme = useCallback(async (newTheme: Theme) => {
-    setThemeState(newTheme);
-    localStorage.setItem('theme', newTheme);
-
-    try {
-      await setThemeApi(newTheme);
-    } catch (error) {
-      console.error('保存主题设置失败:', error);
-    }
-  }, []);
-
-  const updateAppearance = useCallback((patch: Partial<AppearancePreferences>) => {
-    setAppearance((prev) => {
-      const next = { ...prev, ...patch };
-      saveAppearancePreferences(next);
-      return next;
-    });
-  }, []);
-
-  const resetAppearance = useCallback(() => {
-    setAppearance(DEFAULT_APPEARANCE_PREFERENCES);
-    saveAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);
-  }, []);
-
-  useEffect(() => {
-    applyAppearancePreferences(appearance);
-  }, [appearance]);
-
-  // 监听系统主题变化并同步 html.dark class（初始值已在 useState 中读取，避免 effect 同步 setState）
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleChange = (e: MediaQueryListEvent) => {
-      setSystemDark(e.matches);
-    };
-
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
-
-  const resolvedTheme: 'light' | 'dark' =
-    theme === 'dark' || (theme === 'system' && systemDark) ? 'dark' : 'light';
-  const isDarkActive = resolvedTheme === 'dark';
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDarkActive);
-  }, [isDarkActive]);
-
-  const navItems = [
-    { path: '/dashboard' as const, label: t(m.nav_dashboard), icon: SidebarDashboardIcon },
-    {
-      path: '/question-preview' as const,
-      label: t(m.nav_question_preview),
-      icon: SidebarQuestionBankIcon,
-      matchPaths: ['/question-preview', '/manual-entry', '/csv-import'],
-    },
-    { path: '/practice' as const, label: t(m.nav_practice), icon: SidebarPracticeIcon },
-    { path: '/wrong-book' as const, label: t(m.nav_wrong_book), icon: SidebarWrongBookIcon },
-    { path: '/ai-import' as const, label: t(m.nav_ai_import), icon: SidebarAiImportIcon },
-    { path: '/ai-chat' as const, label: t(m.nav_ai_chat), icon: SidebarAiChatIcon },
-    {
-      path: '/activity-logs' as const,
-      label: t(m.nav_activity_logs),
-      icon: SidebarActivityLogsIcon,
-    },
-  ];
+  const commandItems = useMemo(
+    () =>
+      APP_NAV_ITEMS.map((item) => ({
+        path: item.path,
+        label: t(item.label),
+        description: item.description,
+        keywords: item.keywords,
+        icon: item.paletteIcon,
+      })),
+    [t],
+  );
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -196,22 +100,12 @@ const Layout: FC = () => {
   const isSettingsHighlighted = settingsOpen || pathname === '/settings';
 
   return (
-    <ThemeContext.Provider
-      value={{
-        theme,
-        resolvedTheme,
-        setTheme,
-        appearance,
-        updateAppearance,
-        resetAppearance,
-        openSettings,
-        openUpdateDialog,
-      }}
-    >
+    <AppUiContext.Provider value={appUiValue}>
       {commandOpen && (
         <Suspense fallback={null}>
           <LazyCommandPalette
             open={commandOpen}
+            items={commandItems}
             onClose={() => setCommandOpen(false)}
             onOpenSettings={() => openSettings('appearance')}
           />
@@ -329,9 +223,11 @@ const Layout: FC = () => {
           )}
 
           <nav className="flex-1 space-y-1 px-2.5 py-2.5">
-            {navItems.map((item) => {
+            {SIDEBAR_NAV_ITEMS.map((item) => {
+              const label = t(item.label);
+              const Icon = item.sidebar.icon;
               const active =
-                pathname === item.path || (item.matchPaths?.includes(pathname) ?? false);
+                pathname === item.path || (item.sidebar.matchPaths?.includes(pathname) ?? false);
               return (
                 <Link
                   key={item.path}
@@ -344,11 +240,11 @@ const Layout: FC = () => {
                     !isSidebarOpen && 'justify-center px-0',
                   )}
                 >
-                  <item.icon size={19} className="shrink-0" />
-                  {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
+                  <Icon size={19} className="shrink-0" />
+                  {isSidebarOpen && <span className="whitespace-nowrap">{label}</span>}
                   {!isSidebarOpen && (
                     <span className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg border border-gray-200 bg-gray-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-popover transition-opacity group-hover:opacity-100 dark:border-gray-700 dark:bg-gray-100 dark:text-gray-900">
-                      {item.label}
+                      {label}
                     </span>
                   )}
                 </Link>
@@ -395,7 +291,7 @@ const Layout: FC = () => {
           </main>
         </div>
       </div>
-    </ThemeContext.Provider>
+    </AppUiContext.Provider>
   );
 };
 

@@ -1,20 +1,20 @@
 import { Edit, Trash2 } from 'lucide-react';
-import type { Question, QuestionType } from '../../api';
-import CodeAwareText from '../CodeAwareText';
-import { cn } from '../../lib/utils';
-import { parseUtcDate } from '../../features/dashboard/hooks/useDashboard';
+import type { Question, QuestionType } from '../../../api';
+import CodeAwareText from '../../../components/CodeAwareText';
+import { cn } from '../../../lib/utils';
+import { parseUtcDate } from '../../../lib/date';
 import {
+  ActionButton,
+  ScrollArea,
   Sheet,
+  SheetBody,
   SheetContent,
+  SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
-  SheetDescription,
-  SheetBody,
-  SheetFooter,
-} from './sheet';
-import { ScrollArea } from './scroll-area';
-import { StatusBadge } from './base';
-import { ActionButton } from './base';
+  StatusBadge,
+} from '../../../components/ui';
 
 const typeMap: Record<QuestionType, string> = {
   single: '单选题',

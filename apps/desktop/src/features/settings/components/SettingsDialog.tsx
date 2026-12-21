@@ -12,6 +12,7 @@ import { IconButton } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import * as m from '../../../paraglide/messages';
 import { useLocale } from '../../../shared/i18n/locale';
+import type { SettingsTabId } from '../../../types/navigation';
 import ApiConfigSection from './ApiConfigSection';
 import AppearanceSection from './AppearanceSection';
 import McpSection from './McpSection';
@@ -19,7 +20,7 @@ import MigrationSection from './MigrationSection';
 import PromptsSection from './PromptsSection';
 import ThresholdSection from './ThresholdSection';
 
-export type SettingsTabId = 'appearance' | 'api' | 'wrong-book' | 'prompts' | 'migration' | 'mcp';
+export type { SettingsTabId };
 
 type SettingsDialogProps = {
   open: boolean;

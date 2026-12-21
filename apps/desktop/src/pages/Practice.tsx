@@ -2,7 +2,7 @@ import { Play, RotateCcw } from 'lucide-react';
 import { DuotoneTrophy } from '../components/MinimalIcons';
 import { ActionButton, ResultSummary } from '../components/ui';
 import BankSelector from '../features/practice/components/BankSelector';
-import PracticeQuiz from '../features/practice/components/PracticeQuiz';
+import PracticeQuiz from '../entities/practice/PracticeQuiz';
 import { usePractice } from '../features/practice/hooks/usePractice';
 
 const Practice = () => {

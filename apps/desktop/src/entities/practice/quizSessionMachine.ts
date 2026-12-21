@@ -1,12 +1,12 @@
 import { assign, setup } from 'xstate';
-import { getEffectiveBlankCount } from '../../../lib/fillBlank';
-import { isFillAnswerCorrect, normalizeFillAnswer } from '../../../lib/practiceHelpers';
+import { getEffectiveBlankCount } from '../../lib/fillBlank';
+import { isFillAnswerCorrect, normalizeFillAnswer } from '../../lib/practiceHelpers';
 import type {
   PracticeAnswerMap,
   PracticeAnswerValue,
   PracticeQuestion,
   PracticeResultView,
-} from '../../../types/viewModels';
+} from '../../types/viewModels';
 
 export type QuizSessionContext = {
   bankId: number | null;

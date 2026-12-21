@@ -1,29 +1,26 @@
 import React, { useContext, useEffect, useState, type RefObject } from 'react';
 import { DEFAULT_APPEARANCE_PREFERENCES, type AppearancePreferences } from '../../lib/appearance';
-import type { SettingsTabId } from '../../features/settings/components/SettingsDialog';
 
 export type Theme = 'light' | 'dark' | 'system';
 
 export type ThemeContextValue = {
   theme: Theme;
   resolvedTheme: 'light' | 'dark';
+  isDark: boolean;
   setTheme: (t: Theme) => void;
   appearance: AppearancePreferences;
   updateAppearance: (patch: Partial<AppearancePreferences>) => void;
   resetAppearance: () => void;
-  openSettings: (tab?: SettingsTabId) => void;
-  openUpdateDialog: () => void;
 };
 
 export const ThemeContext = React.createContext<ThemeContextValue>({
   theme: 'system',
   resolvedTheme: 'light',
+  isDark: false,
   setTheme: () => {},
   appearance: DEFAULT_APPEARANCE_PREFERENCES,
   updateAppearance: () => {},
   resetAppearance: () => {},
-  openSettings: () => {},
-  openUpdateDialog: () => {},
 });
 
 export const ScrollContainerContext = React.createContext<RefObject<HTMLDivElement | null>>({

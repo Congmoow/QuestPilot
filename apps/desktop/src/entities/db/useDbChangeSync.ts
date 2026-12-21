@@ -1,17 +1,30 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { listenDbChangedEvent, type DbChangedBatch } from '../../api';
+import { queryKeys } from '../../api/queryKeys';
 
-const TABLE_TO_QUERY_PREFIXES: Record<string, ReadonlyArray<readonly string[]>> = {
-  banks: [['questionBanks'], ['dashboard'], ['wrongBook'], ['review'], ['knowledge']],
-  questions: [['questions'], ['questionBanks'], ['dashboard'], ['wrongBook'], ['review']],
-  practice_sessions: [['dashboard']],
-  review_states: [['wrongBook'], ['dashboard'], ['review']],
-  knowledge_points: [['knowledge'], ['dashboard']],
-  mastery_states: [['knowledge'], ['dashboard']],
-  ai_prompts: [['prompts']],
-  chat_threads: [['chatHistory']],
-  settings: [['settings']],
+const TABLE_TO_QUERY_PREFIXES: Record<string, ReadonlyArray<readonly unknown[]>> = {
+  banks: [
+    queryKeys.questionBanks.all(),
+    queryKeys.dashboard.all(),
+    queryKeys.wrongBook.all(),
+    queryKeys.review.all(),
+    queryKeys.knowledge.all(),
+  ],
+  questions: [
+    queryKeys.questions.all(),
+    queryKeys.questionBanks.all(),
+    queryKeys.dashboard.all(),
+    queryKeys.wrongBook.all(),
+    queryKeys.review.all(),
+  ],
+  practice_sessions: [queryKeys.dashboard.all()],
+  review_states: [queryKeys.wrongBook.all(), queryKeys.dashboard.all(), queryKeys.review.all()],
+  knowledge_points: [queryKeys.knowledge.all(), queryKeys.dashboard.all()],
+  mastery_states: [queryKeys.knowledge.all(), queryKeys.dashboard.all()],
+  ai_prompts: [queryKeys.prompts.all()],
+  chat_threads: [queryKeys.chatHistory.all()],
+  settings: [queryKeys.settings.all()],
 };
 
 /**
@@ -19,15 +32,15 @@ const TABLE_TO_QUERY_PREFIXES: Record<string, ReadonlyArray<readonly string[]>> 
  */
 export function queryKeyPrefixesForTables(
   tables: Iterable<string>,
-): ReadonlyArray<readonly string[]> {
+): ReadonlyArray<readonly unknown[]> {
   const seen = new Set<string>();
-  const result: Array<readonly string[]> = [];
+  const result: Array<readonly unknown[]> = [];
 
   for (const table of tables) {
     const prefixes = TABLE_TO_QUERY_PREFIXES[table];
     if (!prefixes) continue;
     for (const prefix of prefixes) {
-      const key = prefix.join(':');
+      const key = prefix.map((part) => String(part ?? '')).join(':');
       if (!seen.has(key)) {
         seen.add(key);
         result.push(prefix);

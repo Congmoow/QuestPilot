@@ -6,6 +6,8 @@ export const queryKeys = {
     byId: (id: number) => ['questionBanks', id] as const,
   },
   questions: {
+    all: () => ['questions'] as const,
+    byBank: (bankId: number) => ['questions', bankId] as const,
     list: (bankId: number, page: number, pageSize: number, filterType: QuestionType | null) =>
       ['questions', bankId, 'list', page, pageSize, filterType] as const,
     search: (
@@ -18,6 +20,7 @@ export const queryKeys = {
     trash: (bankId: number | null) => ['questions', 'trash', bankId] as const,
   },
   dashboard: {
+    all: () => ['dashboard'] as const,
     stats: () => ['dashboard', 'stats'] as const,
     operationLogs: (limit: number) => ['dashboard', 'operationLogs', limit] as const,
     typeDistribution: (bankId: number | null) => ['dashboard', 'typeDistribution', bankId] as const,
@@ -29,9 +32,11 @@ export const queryKeys = {
     knowledgeMastery: (bankId: number | null) => ['dashboard', 'knowledgeMastery', bankId] as const,
   },
   review: {
+    all: () => ['review'] as const,
     dueQueue: (bankId: number | null) => ['review', 'dueQueue', bankId] as const,
   },
   knowledge: {
+    all: () => ['knowledge'] as const,
     list: (bankId: number) => ['knowledge', 'list', bankId] as const,
     questionLinks: (bankId: number) => ['knowledge', 'questionLinks', bankId] as const,
     overview: (bankId: number) => ['knowledge', 'overview', bankId] as const,
@@ -43,6 +48,7 @@ export const queryKeys = {
     modelStatus: () => ['semantic', 'modelStatus'] as const,
   },
   wrongBook: {
+    all: () => ['wrongBook'] as const,
     items: (bankId: number | null, page: number, pageSize: number) =>
       ['wrongBook', 'items', bankId, page, pageSize] as const,
     counts: () => ['wrongBook', 'counts'] as const,
@@ -51,9 +57,11 @@ export const queryKeys = {
     all: () => ['prompts'] as const,
   },
   chatHistory: {
-    all: (limit?: number) => ['chatHistory', limit] as const,
+    all: (limit?: number) =>
+      limit === undefined ? (['chatHistory'] as const) : (['chatHistory', limit] as const),
   },
   settings: {
+    all: () => ['settings'] as const,
     wrongBookThreshold: () => ['settings', 'wrongBookThreshold'] as const,
     autoKnowledgeAiEnabled: () => ['settings', 'autoKnowledgeAiEnabled'] as const,
     apiConfig: () => ['settings', 'apiConfig'] as const,

@@ -14,8 +14,8 @@ import {
   isQuestionCorrect,
   needsShortSelfEval,
   quizSessionMachine,
-} from '../../practice/machines/quizSessionMachine';
-import { useQuizAiGrading } from '../../practice/hooks/useQuizAiGrading';
+} from '../../../entities/practice/quizSessionMachine';
+import { useQuizAiGrading } from '../../../entities/practice/useQuizAiGrading';
 import {
   normalizeFillAnswer,
   shuffleArray,
@@ -128,8 +128,8 @@ export const useWrongBook = () => {
   }, [rawItems, searchKeyword]);
 
   const invalidateItems = () => {
-    void qc.invalidateQueries({ queryKey: ['wrongBook'] });
-    void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    void qc.invalidateQueries({ queryKey: queryKeys.wrongBook.all() });
+    void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() });
   };
 
   const { mutateAsync: removeMutation } = useMutation({

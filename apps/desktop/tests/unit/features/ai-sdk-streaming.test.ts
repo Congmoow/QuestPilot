@@ -4,17 +4,17 @@ import {
   normalizeAnthropicBaseUrl,
   normalizeGeminiBaseUrl,
   normalizeOpenAiBaseUrl,
-} from '../../../src/features/ai-sdk/providerFactory';
+} from '../../../src/entities/ai/providerFactory';
 import {
   createTauriProxyFetch,
   type ProxyFetchTransport,
-} from '../../../src/features/ai-sdk/proxyFetch';
+} from '../../../src/entities/ai/proxyFetch';
 import {
   normalizeStreamedQuestion,
   splitTextIntoParseChunks,
   streamParseQuestions,
-} from '../../../src/features/ai-sdk/importStream';
-import { streamAiChat } from '../../../src/features/ai-sdk/chatStream';
+} from '../../../src/entities/ai/importStream';
+import { streamAiChat } from '../../../src/entities/ai/chatStream';
 import api from '../../../src/api';
 
 function toBase64(bytes: Uint8Array): string {

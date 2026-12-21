@@ -15,10 +15,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { cn } from '../../../lib/utils';
-import { getEffectiveBlankCount } from '../../../lib/fillBlank';
-import CodeAwareText from '../../../components/CodeAwareText';
-import ConfirmDialog from '../../../components/ConfirmDialog';
+import { cn } from '../../lib/utils';
+import { getEffectiveBlankCount } from '../../lib/fillBlank';
+import CodeAwareText from '../../components/CodeAwareText';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import {
   ActionButton,
   AlertBanner,
@@ -27,20 +27,16 @@ import {
   TextareaInput,
   TextInput,
   TypeBadge,
-} from '../../../components/ui';
-import type {
-  AnswerCardState,
-  PracticeAnswerMap,
-  PracticeQuestion,
-} from '../../../types/viewModels';
-import { TYPE_LABELS } from '../../../lib/questionLabels';
-import { preloadMathEngine } from '../../../lib/mathGrading';
+} from '../../components/ui';
+import type { AnswerCardState, PracticeAnswerMap, PracticeQuestion } from '../../types/viewModels';
+import { TYPE_LABELS } from '../../lib/questionLabels';
+import { preloadMathEngine } from '../../lib/mathGrading';
 import {
   isFillAnswerCorrect,
   isFillBlankCorrect,
   normalizeFillAnswer,
-} from '../../../lib/practiceHelpers';
-import type { QuestionAiGradeState } from '../hooks/useQuizAiGrading';
+} from '../../lib/practiceHelpers';
+import type { QuestionAiGradeState } from './useQuizAiGrading';
 
 export type SharedQuizProps = {
   questions: PracticeQuestion[];

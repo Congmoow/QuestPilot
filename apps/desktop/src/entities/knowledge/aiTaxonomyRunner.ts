@@ -1,7 +1,7 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import api, { type AutoKnowledgeAssignment, type AutoKnowledgeResult } from '../../api';
-import { createProxyLanguageModel } from '../ai-sdk/providerFactory';
+import { createProxyLanguageModel } from '../ai/providerFactory';
 
 const MAX_QUESTIONS_PER_TAXONOMY_CALL = 120;
 const MAX_STEM_SUMMARY_CHARS = 85;

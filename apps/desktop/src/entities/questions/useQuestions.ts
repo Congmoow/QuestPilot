@@ -85,13 +85,13 @@ export function useQuestionMutations(bankId?: number | null) {
     (targetBankId?: number | null) => {
       const resolved = targetBankId ?? bankId;
       if (resolved !== null && resolved !== undefined) {
-        void qc.invalidateQueries({ queryKey: ['questions', resolved] });
+        void qc.invalidateQueries({ queryKey: queryKeys.questions.byBank(resolved) });
       } else {
-        void qc.invalidateQueries({ queryKey: ['questions'] });
+        void qc.invalidateQueries({ queryKey: queryKeys.questions.all() });
       }
       void qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() });
-      void qc.invalidateQueries({ queryKey: ['dashboard'] });
-      void qc.invalidateQueries({ queryKey: ['wrongBook'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() });
+      void qc.invalidateQueries({ queryKey: queryKeys.wrongBook.all() });
     },
     [qc, bankId],
   );

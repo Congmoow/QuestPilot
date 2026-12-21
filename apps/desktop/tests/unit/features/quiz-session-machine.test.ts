@@ -5,7 +5,7 @@ import {
   isQuestionCorrect,
   needsShortSelfEval,
   quizSessionMachine,
-} from '../../../src/features/practice/machines/quizSessionMachine';
+} from '../../../src/entities/practice/quizSessionMachine';
 import type { PracticeQuestion } from '../../../src/types/viewModels';
 
 const SAMPLE_QUESTIONS: PracticeQuestion[] = [

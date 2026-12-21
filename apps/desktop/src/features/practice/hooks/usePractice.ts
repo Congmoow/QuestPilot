@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMachine } from '@xstate/react';
 import { toast } from 'sonner';
 import api from '../../../api';
+import { queryKeys } from '../../../api/queryKeys';
 import type { QuestionType, WrongBookPracticeResult } from '../../../api';
 import { normalizeFillAnswer, shuffleQuestionOptions } from '../../../lib/practiceHelpers';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
@@ -13,8 +14,8 @@ import {
   isQuestionCorrect,
   needsShortSelfEval,
   quizSessionMachine,
-} from '../machines/quizSessionMachine';
-import { useQuizAiGrading } from './useQuizAiGrading';
+} from '../../../entities/practice/quizSessionMachine';
+import { useQuizAiGrading } from '../../../entities/practice/useQuizAiGrading';
 
 export type PracticeLimitOption = 10 | 20 | 50 | 1000;
 
@@ -194,8 +195,8 @@ export const usePractice = () => {
         mode: 'practice',
         results: perQuestionResults,
       });
-      void qc.invalidateQueries({ queryKey: ['wrongBook'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.wrongBook.all() });
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() });
       send({ type: 'FINISH_SUCCESS', result });
     } catch (error) {
       console.error('结算练习记录与错题本失败:', error);

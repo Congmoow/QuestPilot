@@ -1,4 +1,4 @@
-import { useContext, useRef, useState, type ClipboardEvent } from 'react';
+import { useRef, useState, type ClipboardEvent } from 'react';
 import {
   ArrowDown,
   Check,
@@ -15,7 +15,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import Dialog from '../components/Dialog';
-import { ThemeContext } from '../components/Layout';
+import { useAppUi } from '../app/AppUiContext';
 import { AiChatFeatureIcon } from '../components/MinimalIcons';
 import {
   ActionButton,
@@ -85,7 +85,7 @@ function formatBytes(bytes?: number | null): string | null {
 }
 
 const AiChat = () => {
-  const { openSettings } = useContext(ThemeContext);
+  const { openSettings } = useAppUi();
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [previewImage, setPreviewImage] = useState<{ name: string; src: string } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);

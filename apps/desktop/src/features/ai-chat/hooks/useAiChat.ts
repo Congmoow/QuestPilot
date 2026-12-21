@@ -22,7 +22,8 @@ import {
   isOfficeOrPdfFileName,
   readFileAsBase64,
 } from '../../../lib/documentUpload';
-import { streamAiChat, type AiChatToolTrace } from '../../ai-sdk/chatStream';
+import { streamAiChat, type AiChatToolTrace } from '../../../entities/ai/chatStream';
+import { subscribeWebviewDragDrop } from '../../../platform/webviewDragDrop';
 import type { AiConfigView } from '../utils/providers';
 
 export type ChatAttachedImage = {
@@ -455,104 +456,86 @@ export const useAiChat = () => {
 
   // 支持在桌面端直接拖拽 Word / PDF / Excel / 文本 / 图片文件到 AI 对话区
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
+    return subscribeWebviewDragDrop((event) => {
+      const payload = event.payload;
+      if (payload.type === 'enter' || payload.type === 'over') {
+        setDraggingFiles(true);
+        return;
+      }
+      if (payload.type === 'leave') {
+        setDraggingFiles(false);
+        return;
+      }
+      setDraggingFiles(false);
 
-    void import('@tauri-apps/api/webview')
-      .then(({ getCurrentWebview }) =>
-        getCurrentWebview().onDragDropEvent((event) => {
-          const payload = event.payload;
-          if (payload.type === 'enter' || payload.type === 'over') {
-            setDraggingFiles(true);
-            return;
-          }
-          if (payload.type === 'leave') {
-            setDraggingFiles(false);
-            return;
-          }
-          setDraggingFiles(false);
+      const paths = payload.paths ?? [];
+      if (paths.length === 0) return;
 
-          const paths = payload.paths ?? [];
-          if (paths.length === 0) return;
+      void (async () => {
+        setExtractingFiles(true);
+        try {
+          const newFiles: ChatAttachedFile[] = [];
+          const newImages: ChatAttachedImage[] = [];
 
-          void (async () => {
-            setExtractingFiles(true);
-            try {
-              const newFiles: ChatAttachedFile[] = [];
-              const newImages: ChatAttachedImage[] = [];
-
-              for (const filePath of paths) {
-                const fileName = filePath.split(/[/\\]/).pop() || filePath;
-                if (isImageFileName(fileName)) {
-                  try {
-                    const dataUrl = await api.file.readImageDataUrl(filePath);
-                    newImages.push({
-                      id: `chat-drop-img-${Date.now()}-${++attachmentUid}`,
-                      name: fileName,
-                      mimeType: inferImageMime(fileName),
-                      dataUrl,
-                      size: estimateDataUrlBytes(dataUrl),
-                    });
-                  } catch (err) {
-                    toast.error(`读取图片「${fileName}」失败：${errorMessage(err, '未知错误')}`);
-                  }
-                } else if (isOfficeOrPdfFileName(fileName)) {
-                  try {
-                    const [extracted, iconUrl] = await Promise.all([
-                      api.document.extractFile(filePath),
-                      fetchDesktopIconUrl(filePath),
-                    ]);
-                    const result = appendExtractedDocument(fileName, extracted, 0, iconUrl);
-                    if (result.file) newFiles.push(result.file);
-                    if (result.images.length > 0) newImages.push(...result.images);
-                  } catch (err) {
-                    toast.error(`解析文档「${fileName}」失败：${errorMessage(err, '未知错误')}`);
-                  }
-                } else if (CHAT_TEXT_EXT_RE.test(fileName)) {
-                  try {
-                    const [content, iconUrl] = await Promise.all([
-                      api.file.readText(filePath),
-                      fetchDesktopIconUrl(filePath),
-                    ]);
-                    newFiles.push({
-                      id: `chat-drop-file-${Date.now()}-${++attachmentUid}`,
-                      name: fileName,
-                      content,
-                      size: new Blob([content]).size,
-                      iconUrl,
-                    });
-                  } catch (err) {
-                    toast.error(`读取文件「${fileName}」失败：${errorMessage(err, '未知错误')}`);
-                  }
-                } else {
-                  toast.error(`暂不支持「${fileName}」，请拖入 Word / PDF / Excel、文本或图片文件`);
-                }
+          for (const filePath of paths) {
+            const fileName = filePath.split(/[/\\]/).pop() || filePath;
+            if (isImageFileName(fileName)) {
+              try {
+                const dataUrl = await api.file.readImageDataUrl(filePath);
+                newImages.push({
+                  id: `chat-drop-img-${Date.now()}-${++attachmentUid}`,
+                  name: fileName,
+                  mimeType: inferImageMime(fileName),
+                  dataUrl,
+                  size: estimateDataUrlBytes(dataUrl),
+                });
+              } catch (err) {
+                toast.error(`读取图片「${fileName}」失败：${errorMessage(err, '未知错误')}`);
               }
-
-              if (newFiles.length > 0) {
-                setAttachedFiles((prev) => [...prev, ...newFiles].slice(0, MAX_CHAT_FILES));
+            } else if (isOfficeOrPdfFileName(fileName)) {
+              try {
+                const [extracted, iconUrl] = await Promise.all([
+                  api.document.extractFile(filePath),
+                  fetchDesktopIconUrl(filePath),
+                ]);
+                const result = appendExtractedDocument(fileName, extracted, 0, iconUrl);
+                if (result.file) newFiles.push(result.file);
+                if (result.images.length > 0) newImages.push(...result.images);
+              } catch (err) {
+                toast.error(`解析文档「${fileName}」失败：${errorMessage(err, '未知错误')}`);
               }
-              if (newImages.length > 0) {
-                setAttachedImages((prev) => [...prev, ...newImages].slice(0, MAX_CHAT_IMAGES));
+            } else if (CHAT_TEXT_EXT_RE.test(fileName)) {
+              try {
+                const [content, iconUrl] = await Promise.all([
+                  api.file.readText(filePath),
+                  fetchDesktopIconUrl(filePath),
+                ]);
+                newFiles.push({
+                  id: `chat-drop-file-${Date.now()}-${++attachmentUid}`,
+                  name: fileName,
+                  content,
+                  size: new Blob([content]).size,
+                  iconUrl,
+                });
+              } catch (err) {
+                toast.error(`读取文件「${fileName}」失败：${errorMessage(err, '未知错误')}`);
               }
-            } finally {
-              setExtractingFiles(false);
+            } else {
+              toast.error(`暂不支持「${fileName}」，请拖入 Word / PDF / Excel、文本或图片文件`);
             }
-          })();
-        }),
-      )
-      .then((cleanup) => {
-        if (cancelled) cleanup();
-        else unlisten = cleanup;
-      })
-      .catch(() => {
-        // 非 Tauri 环境忽略
-      });
+          }
 
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+          if (newFiles.length > 0) {
+            setAttachedFiles((prev) => [...prev, ...newFiles].slice(0, MAX_CHAT_FILES));
+          }
+          if (newImages.length > 0) {
+            setAttachedImages((prev) => [...prev, ...newImages].slice(0, MAX_CHAT_IMAGES));
+          }
+        } finally {
+          setExtractingFiles(false);
+        }
+      })();
+    });
   }, [appendExtractedDocument]);
 
   const handleRemoveImage = useCallback((id: string) => {

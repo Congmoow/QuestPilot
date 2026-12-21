@@ -93,8 +93,8 @@ const KnowledgeManageDialog = ({
 
   const refreshAll = async () => {
     await Promise.all([
-      qc.invalidateQueries({ queryKey: ['knowledge'] }),
-      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+      qc.invalidateQueries({ queryKey: queryKeys.knowledge.all() }),
+      qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() }),
       refetchList(),
       refetchOverview(),
     ]);

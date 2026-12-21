@@ -84,8 +84,8 @@ export function FsrsReviewDialog({ open, onClose, bankId }: FsrsReviewDialogProp
       setCompletedCount((c) => c + 1);
       setRevealed(false);
       setIndex((i) => i + 1);
-      void qc.invalidateQueries({ queryKey: ['dashboard'] });
-      void qc.invalidateQueries({ queryKey: ['wrongBook'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() });
+      void qc.invalidateQueries({ queryKey: queryKeys.wrongBook.all() });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '提交评分失败');
     } finally {

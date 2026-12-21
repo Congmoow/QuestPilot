@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import SettingsDialog, { type SettingsTabId } from '../features/settings/components/SettingsDialog';
+import SettingsDialog from '../features/settings/components/SettingsDialog';
 import { useMigration } from '../features/settings/hooks/useMigration';
+import type { SettingsTabId } from '../types/navigation';
 import Dashboard from './Dashboard';
 
 /**

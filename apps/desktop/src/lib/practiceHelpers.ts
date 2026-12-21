@@ -1,4 +1,4 @@
-import type { Question } from '../api';
+import type { Question } from '@questpilot/bindings';
 import { getEffectiveBlankCount } from './fillBlank';
 import { areMathExpressionsEquivalentSync } from './mathGrading';
 import type { PracticeAnswerValue, PracticeQuestion } from '../types/viewModels';

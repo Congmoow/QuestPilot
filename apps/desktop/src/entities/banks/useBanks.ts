@@ -35,7 +35,7 @@ export function useQuestionBanks() {
   const invalidateBanksAndDashboard = useCallback(async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
-      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+      qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() }),
     ]);
   }, [qc]);
 

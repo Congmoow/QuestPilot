@@ -5,7 +5,7 @@ import {
   normalizeBooleanAnswer,
   normalizeChoiceAnswer,
   type ParseChunkError,
-} from '../ai-import/utils/normalize';
+} from '../../lib/questionNormalize';
 import { isAbortError } from './chatStream';
 import { createProxyLanguageModel } from './providerFactory';
 import type { ProxyFetchTransport } from './proxyFetch';

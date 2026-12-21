@@ -49,9 +49,9 @@ export function TrashDialog({ open, onClose, bankId }: TrashDialogProps) {
       toast.success(`已从回收站恢复 ${restored} 道题目`);
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.questions.trash(bankId) }),
-        qc.invalidateQueries({ queryKey: ['questions'] }),
+        qc.invalidateQueries({ queryKey: queryKeys.questions.all() }),
         qc.invalidateQueries({ queryKey: queryKeys.questionBanks.all() }),
-        qc.invalidateQueries({ queryKey: ['dashboard'] }),
+        qc.invalidateQueries({ queryKey: queryKeys.dashboard.all() }),
       ]);
       await refetch();
     } catch (err) {
