@@ -55,10 +55,16 @@ jobs:
       - name: Format check (oxfmt)
         run: pnpm run format:check
 
+      - name: Architecture boundary check (Frontend & Rust)
+        run: pnpm run arch:check && pnpm run arch:check:rust
+
       - name: Type check
         run: pnpm run typecheck
 
-      - name: Unit tests (includes API contract tests)
+      - name: API & cross-layer contract tests
+        run: pnpm run test:api-contract
+
+      - name: Unit tests
         run: pnpm run test:unit
 
       - name: Build desktop frontend
@@ -139,6 +145,14 @@ jobs:
             }
           }
           exit $exitCode
+
+      - name: dev-bridge clippy & parity tests
+        shell: pwsh
+        run: |
+          cargo clippy --locked -p questpilot-tauri --features dev-bridge -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p questpilot-tauri --features dev-bridge dev_bridge
+          exit $LASTEXITCODE
 
       - name: Check TypeScript bindings drift
         run: git diff --ignore-cr-at-eol --exit-code packages/bindings/src/index.ts

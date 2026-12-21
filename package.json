@@ -47,6 +47,7 @@
     "i18n:build": "pnpm --filter @questpilot/desktop i18n:build",
     "i18n:check": "node scripts/check-i18n.mjs",
     "arch:check": "node scripts/check-arch-boundaries.mjs",
+    "arch:check:rust": "node scripts/check-rust-arch.mjs",
     "size-check": "node scripts/check-bundle-size.mjs",
     "lint-staged": "lint-staged",
     "clean": "pnpm --filter @questpilot/desktop clean",
