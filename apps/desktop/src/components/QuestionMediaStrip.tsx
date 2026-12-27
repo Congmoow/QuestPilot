@@ -1,14 +1,8 @@
 import { useRef, useState, type ClipboardEvent, type RefObject } from 'react';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import api from '../api';
-import {
-  extractQuestionMediaTokens,
-  readImageFileAsDataUrl,
-  resolveQuestionMediaUrl,
-} from '../lib/questionMedia';
-
-const MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024;
+import { saveAndFormatQuestionImage } from '../entities/questions/questionMediaUpload';
+import { extractQuestionMediaTokens, resolveQuestionMediaUrl } from '../lib/questionMedia';
 
 export function insertMarkdownImageAtCursor(
   currentValue: string,
@@ -29,22 +23,7 @@ export function insertMarkdownImageAtCursor(
   return next;
 }
 
-export async function saveAndFormatQuestionImage(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('请选择图片文件（PNG / JPEG / WebP / GIF / BMP）');
-  }
-  if (file.size > MAX_UPLOAD_IMAGE_BYTES) {
-    throw new Error('单张题目图片不能超过 10 MB');
-  }
-  const dataUrl = await readImageFileAsDataUrl(file);
-  const saved = await api.media.saveImageBase64(dataUrl);
-  const baseName = file.name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[[\]()\r\n]/g, '')
-    .trim();
-  const alt = baseName && baseName.length <= 24 ? baseName : '配图';
-  return `![${alt}](${saved.uri})`;
-}
+export { saveAndFormatQuestionImage } from '../entities/questions/questionMediaUpload';
 
 export async function handleTextareaImagePaste(
   event: ClipboardEvent<HTMLTextAreaElement>,

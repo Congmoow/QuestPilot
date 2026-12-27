@@ -1,10 +1,9 @@
-import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { optimizeFsrsParameters, type FsrsOptimizationResult } from '../../../api';
 import { DuotoneBookBookmark } from '../../../components/MinimalIcons';
 import { ActionButton, Field, SurfaceCard, TextInput } from '../../../components/ui';
 import { useWrongBookThreshold } from '../hooks/useWrongBookThreshold';
+import { useFsrsOptimization } from '../hooks/useFsrsOptimization';
 
 const ThresholdSection = ({ embedded = false }: { embedded?: boolean }) => {
   const {
@@ -14,14 +13,16 @@ const ThresholdSection = ({ embedded = false }: { embedded?: boolean }) => {
     handleSaveWrongBookThreshold,
   } = useWrongBookThreshold();
 
-  const [optimizingFsrs, setOptimizingFsrs] = useState(false);
-  const [optResult, setOptResult] = useState<FsrsOptimizationResult | null>(null);
+  const {
+    busy: optimizingFsrs,
+    result: optResult,
+    error: fsrsError,
+    optimize,
+  } = useFsrsOptimization();
 
   const handleOptimizeFsrs = async () => {
-    setOptimizingFsrs(true);
-    try {
-      const res = await optimizeFsrsParameters();
-      setOptResult(res);
+    const res = await optimize();
+    if (res) {
       if (res.sampleCount < 4) {
         toast.info(`当前复习记录仅 ${res.sampleCount} 条，至少累积 4 条后可进一步拟合个性参数`);
       } else {
@@ -29,10 +30,6 @@ const ThresholdSection = ({ embedded = false }: { embedded?: boolean }) => {
           `FSRS-5 参数已优化（样本 ${res.sampleCount} 条，Loss ${(res.initialLoss ?? 0).toFixed(4)} → ${(res.optimizedLoss ?? 0).toFixed(4)}）`,
         );
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'FSRS 参数优化失败');
-    } finally {
-      setOptimizingFsrs(false);
     }
   };
 
@@ -111,6 +108,7 @@ const ThresholdSection = ({ embedded = false }: { embedded?: boolean }) => {
             </strong>
           </div>
         )}
+        {fsrsError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{fsrsError}</p>}
       </div>
     </div>
   );

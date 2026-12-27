@@ -155,6 +155,61 @@ test.describe('M6-M8 智能学习、排版导出与本地 MCP 生态', () => {
     await expect(page.getByText(/QuestPilot v3 Offline Typeset Engine/)).toBeVisible();
   });
 
+  test('查重失败时隐藏后端细节，重试成功后清除错误状态', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await injectTauriSmokeHarness(page, {
+      question_bank_get_all: [MOCK_BANK],
+      question_bank_get_by_id: MOCK_BANK,
+      question_get_by_bank_id: {
+        data: MOCK_QUESTIONS,
+        total: 2,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      },
+      question_find_duplicates: { groups: [], totalDuplicateCount: 0 },
+    });
+    await page.goto('/#/question-preview?bankId=1');
+    await expect(page.getByText(MOCK_BANK.name)).toBeVisible();
+    await page.evaluate(() => {
+      const ipc = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const invoke = ipc.invoke;
+      let firstAttempt = true;
+      ipc.invoke = (cmd, args) => {
+        if (cmd === 'question_find_duplicates' && firstAttempt) {
+          firstAttempt = false;
+          return Promise.reject({
+            code: 'DATABASE_ERROR',
+            kind: 'Database',
+            message: 'private-database-detail',
+            details: { path: 'private-database-path' },
+          });
+        }
+        return invoke(cmd, args);
+      };
+    });
+    await page.getByRole('button', { name: '查重去重' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: /精确查重/ }).click();
+    const failure = dialog.getByText('本地数据库读写失败，请稍后重试。');
+    await expect(failure).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('private-database-');
+    await dialog.getByRole('button', { name: '重试' }).click();
+    await dialog.getByRole('button', { name: /精确查重/ }).click();
+    await expect(dialog.getByText('未发现重复题目')).toBeVisible();
+    await expect(failure).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeInViewport();
+    expect(
+      (await readTauriInvocations(page)).some((call) => call.command === 'question_delete'),
+    ).toBe(false);
+  });
+
   test('错题本支持 FSRS-5 间隔记忆复习与四档评分', async ({ page }) => {
     await injectTauriSmokeHarness(page, {
       question_bank_get_all: [MOCK_BANK],

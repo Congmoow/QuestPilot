@@ -1,17 +1,10 @@
 import { useState } from 'react';
 import { Code2, Download, Eye, FileText, Layers, Printer } from 'lucide-react';
-import { toast } from 'sonner';
-import {
-  exportAnkiApkg,
-  exportTypesetBank,
-  previewTypesetBank,
-  type TypesetAnswerMode,
-  type TypesetExportFormat,
-  type TypesetPreview,
-  type TypesetTemplate,
-} from '../../../api';
+import type { TypesetAnswerMode, TypesetExportFormat, TypesetTemplate } from '../../../api';
 import Dialog from '../../../components/Dialog';
 import { ActionButton, Field, SelectInput, TextInput } from '../../../components/ui';
+import { useExamExport } from '../hooks/useExamExport';
+import { buildExamExportOptions } from '../hooks/useExamExport';
 
 type ExamExportDialogProps = {
   open: boolean;
@@ -34,59 +27,33 @@ export function ExamExportDialog({
   const [answerMode, setAnswerMode] = useState<TypesetAnswerMode>('withAnswers');
   const [showSealingLine, setShowSealingLine] = useState(true);
   const [useSelectedOnly, setUseSelectedOnly] = useState(false);
-  const [busyFormat, setBusyFormat] = useState<string | null>(null);
-  const [preview, setPreview] = useState<TypesetPreview | null>(null);
   const [previewTab, setPreviewTab] = useState<'html' | 'typst'>('html');
+  const { busyFormat, preview, error, previewExam, exportExam, exportAnki } = useExamExport();
 
-  const buildOptions = (format: TypesetExportFormat | null) => ({
-    bankId,
-    title: title.trim() || bankName,
-    subtitle: subtitle.trim() || null,
-    template,
-    answerMode,
-    showSealingLine,
-    format,
-    questionIds: useSelectedOnly && selectedQuestionIds.length > 0 ? selectedQuestionIds : null,
-  });
+  const buildOptions = (format: TypesetExportFormat | null) =>
+    buildExamExportOptions(
+      {
+        bankId,
+        title: title.trim() || bankName,
+        subtitle: subtitle.trim() || null,
+        template,
+        answerMode,
+        showSealingLine,
+        questionIds: useSelectedOnly && selectedQuestionIds.length > 0 ? selectedQuestionIds : null,
+      },
+      format,
+    );
 
   const handlePreview = async () => {
-    setBusyFormat('preview');
-    try {
-      const res = await previewTypesetBank(buildOptions(null));
-      setPreview(res);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '生成排版预览失败');
-    } finally {
-      setBusyFormat(null);
-    }
+    await previewExam(buildOptions(null));
   };
 
   const handleExport = async (format: TypesetExportFormat) => {
-    setBusyFormat(format);
-    try {
-      const res = await exportTypesetBank(buildOptions(format));
-      if (res.success) {
-        toast.success(`已导出 ${res.count ?? ''} 道题目到 ${res.filePath ?? '目标文件'}`);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '导出试卷失败');
-    } finally {
-      setBusyFormat(null);
-    }
+    await exportExam(buildOptions(format));
   };
 
   const handleExportAnki = async () => {
-    setBusyFormat('apkg');
-    try {
-      const res = await exportAnkiApkg(bankId);
-      if (res.success) {
-        toast.success(`已导出 Anki 牌组（${res.count ?? 0} 张卡片）`);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '导出 Anki .apkg 失败');
-    } finally {
-      setBusyFormat(null);
-    }
+    await exportAnki(bankId);
   };
 
   return (
@@ -203,6 +170,8 @@ export function ExamExportDialog({
             实时预览
           </ActionButton>
         </div>
+
+        {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
 
         {preview && (
           <div className="space-y-2 rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 dark:border-[#292929] dark:bg-[#121212]">
