@@ -54,8 +54,10 @@ uuid = { version = "1", features = ["v4"] }
 windows = "0.62"
 
 [profile.dev]
-# 仅保留行号表以支持 panic 回溯，大幅缩减本地开发产物与 PDB 体积；需要完整变量单步调试时可改为 "full"
-debug = "line-tables-only"
+# 关闭本地开发与测试的调试符号（避免每个可执行文件/测试二进制生成 ~180MB PDB 与巨型增量缓存）
+# panic 仍会通过编译期位置信息打印精确 file:line；如需单步调试或完整栈行号可临时传：
+#   CARGO_PROFILE_DEV_DEBUG=line-tables-only 或 CARGO_PROFILE_DEV_DEBUG=full
+debug = false
 
 [profile.dev.package."*"]
 # 第三方重型依赖（typst / candle / pdf_oxide / windows 等）不生成调试符号，避免 target/ 膨胀

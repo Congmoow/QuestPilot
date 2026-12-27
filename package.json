@@ -52,7 +52,8 @@
     "lint-staged": "lint-staged",
     "clean": "pnpm --filter @questpilot/desktop clean",
     "clean:rust": "cargo clean",
-    "clean:rust:stale": "cargo sweep --time 7",
+    "clean:rust:stale": "node scripts/clean-rust-cache.mjs --compress",
+    "clean:rust:stale:dry": "node scripts/clean-rust-cache.mjs --dry-run",
     "optimize:assets": "node scripts/optimize-assets.cjs"
   },
   "devDependencies": {
