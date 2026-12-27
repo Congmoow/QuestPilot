@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
-use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
+use tokio_stream::wrappers::ReceiverStream;
 use url::Url;
 
 use crate::ai;
@@ -300,6 +300,15 @@ async fn handle_invoke(
     }
 }
 
+async fn send_proxy_event(
+    tx: &mpsc::Sender<AiProxyStreamEvent>,
+    event: AiProxyStreamEvent,
+) -> Result<(), AppError> {
+    tx.send(event)
+        .await
+        .map_err(|_| AppError::io("AI 流式接收端已断开"))
+}
+
 async fn handle_ai_proxy_stream(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -310,13 +319,13 @@ async fn handle_ai_proxy_stream(
     }
 
     let (tx, rx) = mpsc::channel::<AiProxyStreamEvent>(64);
-    let state_clone = state.clone();
     tokio::spawn(async move {
-        let tx_emit = tx.clone();
-        let res = stream_ai_proxy_with_state(state_clone.as_ref(), body.request, |event| {
-            let _ = tx_emit.try_send(event);
-        })
-        .await;
+        // 浏览器断开时即使上游尚未发来响应头，也应停止本次请求并注销取消句柄。
+        let res = tokio::select! {
+            biased;
+            _ = tx.closed() => return,
+            result = stream_ai_proxy_with_state(&state, body.request, |event| send_proxy_event(&tx, event)) => result,
+        };
         if let Err(err) = res {
             let _ = tx
                 .send(AiProxyStreamEvent::Error {
@@ -343,13 +352,16 @@ async fn handle_db_events(State(state): State<Arc<AppState>>, headers: HeaderMap
         return resp;
     }
 
-    let rx = state.subscribe_changes();
-    let stream = BroadcastStream::new(rx).filter_map(|item| match item {
-        Ok(batch) => serde_json::to_string(&batch)
-            .ok()
-            .map(|data| Ok::<Event, Infallible>(Event::default().event("db-changed").data(data))),
-        Err(_) => None,
+    let feed = crate::change_feed::ChangeFeed::subscribe(&state);
+    let (tx, rx) = mpsc::channel(8);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = tx.closed() => {}
+            _ = feed.forward(None, |batch| async { tx.send(batch).await.is_ok() }) => {}
+        }
     });
+    let stream =
+        ReceiverStream::new(rx).map(|batch| Event::default().event("db-changed").json_data(batch));
 
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
@@ -924,6 +936,42 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+
+    #[tokio::test]
+    async fn dev_bridge_ai_stream_waits_for_slow_consumers_and_reports_disconnect() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let task = tokio::spawn(async move {
+            for index in 0..128 {
+                send_proxy_event(
+                    &tx,
+                    AiProxyStreamEvent::Chunk {
+                        data: index.to_string(),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            send_proxy_event(&tx, AiProxyStreamEvent::End)
+                .await
+                .unwrap();
+        });
+        for index in 0..128 {
+            tokio::task::yield_now().await;
+            let event = rx.recv().await.unwrap();
+            assert!(
+                matches!(event, AiProxyStreamEvent::Chunk { data } if data == index.to_string())
+            );
+        }
+        assert!(matches!(rx.recv().await, Some(AiProxyStreamEvent::End)));
+        task.await.unwrap();
+        let (tx, rx) = mpsc::channel(1);
+        drop(rx);
+        assert!(
+            send_proxy_event(&tx, AiProxyStreamEvent::End)
+                .await
+                .is_err()
+        );
+    }
 
     async fn spawn_test_bridge() -> (SocketAddr, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("创建临时测试目录失败");

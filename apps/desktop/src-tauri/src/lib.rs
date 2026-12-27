@@ -1,4 +1,5 @@
 pub mod ai;
+mod change_feed;
 pub mod commands;
 pub mod csv_tools;
 #[cfg(feature = "dev-bridge")]
@@ -288,22 +289,16 @@ pub fn run() {
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
 
             // 后台桥接 SQLite 提交广播到 Tauri 强类型事件 DbChangedEvent
-            let mut rx = state.subscribe_changes();
+            let feed = change_feed::ChangeFeed::subscribe(&state);
             let emit_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                loop {
-                    match rx.recv().await {
-                        Ok(batch) => {
-                            if let Err(err) = DbChangedEvent(batch).emit(&emit_handle) {
-                                tracing::debug!(error = %err, "推送 DbChangedEvent 失败");
-                            }
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "DbChangedEvent 桥接滞后");
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                feed.forward(None, |batch| {
+                    if let Err(err) = DbChangedEvent(batch).emit(&emit_handle) {
+                        tracing::debug!(error = %err, "推送 DbChangedEvent 失败");
                     }
-                }
+                    std::future::ready(true)
+                })
+                .await;
             });
 
             app.manage(state);

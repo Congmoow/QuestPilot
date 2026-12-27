@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use qp_app::AppServices;
+pub use qp_app::ServicesProvider;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -24,9 +25,6 @@ use uuid::Uuid;
 pub const DEFAULT_MCP_PORT: u16 = 38421;
 const MAX_REQUEST_BODY_BYTES: usize = 512 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-
-pub type ServicesProvider =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = AppServices> + Send>> + Send + Sync>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

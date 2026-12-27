@@ -62,7 +62,10 @@ impl ProxyAbortRegistry {
     }
 
     pub fn unregister(&self, request_id: &str) {
-        if let Ok(mut map) = self.inner.lock() {
+        // 接收端由请求持有并先于清理守卫释放。同名的新请求仍持有接收端，不能被旧请求误删。
+        if let Ok(mut map) = self.inner.lock()
+            && map.get(request_id).is_some_and(oneshot::Sender::is_closed)
+        {
             map.remove(request_id);
         }
     }
@@ -117,5 +120,30 @@ impl SemanticDownloadController {
         } else {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn finishing_an_old_stream_does_not_remove_its_replacement() {
+        let registry = ProxyAbortRegistry::new();
+        let previous = registry.register("same-id".into());
+        let replacement = registry.register("same-id".into());
+        previous.await.unwrap();
+        registry.unregister("same-id");
+        assert!(registry.abort("same-id"));
+        replacement.await.unwrap();
+        assert!(!registry.abort("same-id"));
+    }
+
+    #[test]
+    fn completed_stream_leaves_no_abort_handle() {
+        let registry = ProxyAbortRegistry::new();
+        drop(registry.register("done".into()));
+        registry.unregister("done");
+        assert!(!registry.abort("done"));
     }
 }

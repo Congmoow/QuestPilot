@@ -7,11 +7,12 @@
 //! - 配合 `ai_proxy_abort` 将前端 `AbortSignal` 映射为真实 `reqwest` 连接取消，停止计费与后台消耗。
 
 use std::collections::{BTreeMap, HashSet};
+use std::future::ready;
 use std::time::Duration;
 
 use base64::Engine;
 use qp_app::{AiChatContextOptions, AiStudyContextSummary};
-use qp_domain::AppError;
+use qp_domain::{AppError, ErrorCode};
 use reqwest::Method;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
@@ -158,17 +159,17 @@ pub async fn ai_proxy_abort(
     Ok(state.abort_ai_proxy_request(request_id.trim()))
 }
 
-pub async fn stream_ai_proxy_with_state<F>(
+pub(crate) async fn stream_ai_proxy_with_state<F: Future<Output = Result<(), AppError>>>(
     state: &AppState,
     request: AiProxyStreamRequest,
-    emit: F,
-) -> Result<(), AppError>
-where
-    F: FnMut(AiProxyStreamEvent),
-{
+    emit: impl FnMut(AiProxyStreamEvent) -> F,
+) -> Result<(), AppError> {
     let request_id = request.request_id.trim().to_string();
     if request_id.is_empty() {
-        return Err(AppError::config("代理请求缺少 requestId"));
+        return Err(AppError::validation(
+            ErrorCode::ValidationFailed,
+            "代理请求缺少 requestId",
+        ));
     }
 
     let config = state.services().await.get_api_config_internal().await?;
@@ -220,7 +221,11 @@ pub async fn ai_proxy_stream(
     on_event: Channel<AiProxyStreamEvent>,
 ) -> Result<(), AppError> {
     stream_ai_proxy_with_state(state.inner(), request, |event| {
-        let _ = on_event.send(event);
+        ready(
+            on_event
+                .send(event)
+                .map_err(|_| AppError::io("AI 流式接收端已断开")),
+        )
     })
     .await
 }
@@ -229,9 +234,10 @@ fn parse_proxy_method(raw: &str) -> Result<Method, AppError> {
     match raw.trim().to_ascii_uppercase().as_str() {
         "POST" => Ok(Method::POST),
         "GET" => Ok(Method::GET),
-        other => Err(AppError::config(format!(
-            "AI 安全代理仅允许 GET / POST 请求，已拒绝方法: {other}"
-        ))),
+        other => Err(AppError::validation(
+            ErrorCode::ValidationFailed,
+            format!("AI 安全代理仅允许 GET / POST 请求，已拒绝方法: {other}"),
+        )),
     }
 }
 
@@ -345,18 +351,15 @@ pub(crate) fn build_proxy_headers(
     Ok(map)
 }
 
-async fn execute_proxy_stream<F>(
+async fn execute_proxy_stream<F: Future<Output = Result<(), AppError>>>(
     method: Method,
     url: Url,
     headers: HeaderMap,
     body: Option<String>,
     timeout_secs: u64,
-    mut abort_rx: oneshot::Receiver<()>,
-    mut emit: F,
-) -> Result<(), AppError>
-where
-    F: FnMut(AiProxyStreamEvent),
-{
+    abort_rx: oneshot::Receiver<()>,
+    mut emit: impl FnMut(AiProxyStreamEvent) -> F,
+) -> Result<(), AppError> {
     let client = shared_proxy_client()?;
 
     let mut req = client
@@ -367,23 +370,29 @@ where
         req = req.body(body_text.into_bytes());
     }
 
-    let response = tokio::select! {
+    // 取消覆盖等待响应、读取正文和等待下游容量三个阶段。先释放上游，再通知下游。
+    tokio::select! {
         biased;
-        _ = &mut abort_rx => {
-            emit(AiProxyStreamEvent::Error {
-                message: "已取消生成".into(),
-            });
-            return Ok(());
-        }
-        res = req.send() => {
-            match res {
-                Ok(resp) => resp,
-                Err(err) => {
-                    let msg = format!("网络请求失败: {err}");
-                    emit(AiProxyStreamEvent::Error { message: msg });
-                    return Ok(());
-                }
-            }
+        _ = abort_rx => {}
+        result = forward_response(req, &mut emit) => return result,
+    }
+    emit(AiProxyStreamEvent::Error {
+        message: "已取消生成".into(),
+    })
+    .await
+}
+
+async fn forward_response<F: Future<Output = Result<(), AppError>>>(
+    req: reqwest::RequestBuilder,
+    emit: &mut impl FnMut(AiProxyStreamEvent) -> F,
+) -> Result<(), AppError> {
+    let mut response = match req.send().await {
+        Ok(response) => response,
+        Err(err) => {
+            return emit(AiProxyStreamEvent::Error {
+                message: format!("网络请求失败: {}", err.without_url()),
+            })
+            .await;
         }
     };
 
@@ -404,38 +413,22 @@ where
     emit(AiProxyStreamEvent::Response {
         status,
         headers: resp_headers,
-    });
+    })
+    .await?;
 
-    let mut response = response;
     loop {
-        tokio::select! {
-            biased;
-            _ = &mut abort_rx => {
-                drop(response);
-                emit(AiProxyStreamEvent::Error {
-                    message: "已取消生成".into(),
-                });
-                return Ok(());
+        match response.chunk().await {
+            Ok(Some(bytes)) if !bytes.is_empty() => {
+                let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                emit(AiProxyStreamEvent::Chunk { data }).await?;
             }
-            chunk_res = response.chunk() => {
-                match chunk_res {
-                    Ok(Some(bytes)) => {
-                        if !bytes.is_empty() {
-                            let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                            emit(AiProxyStreamEvent::Chunk { data: encoded });
-                        }
-                    }
-                    Ok(None) => {
-                        emit(AiProxyStreamEvent::End);
-                        return Ok(());
-                    }
-                    Err(err) => {
-                        emit(AiProxyStreamEvent::Error {
-                            message: format!("读取流式响应中断: {err}"),
-                        });
-                        return Ok(());
-                    }
-                }
+            Ok(Some(_)) => continue,
+            Ok(None) => return emit(AiProxyStreamEvent::End).await,
+            Err(err) => {
+                return emit(AiProxyStreamEvent::Error {
+                    message: format!("读取流式响应中断: {}", err.without_url()),
+                })
+                .await;
             }
         }
     }
@@ -575,6 +568,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn abort_drops_an_in_flight_delivery_even_if_the_consumer_is_stalled() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0_u8; 2048];
+            socket.read(&mut buf).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+                .await
+                .unwrap();
+            // 下游暂停时，取消仍需让上游观察到连接关闭。
+            assert_eq!(socket.read(&mut buf).await.unwrap(), 0);
+        });
+        let (abort_tx, abort_rx) = oneshot::channel();
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let mut entered_tx = Some(entered_tx);
+        let mut cancelled = false;
+        let run = execute_proxy_stream(
+            Method::GET,
+            Url::parse(&format!("http://{address}/")).unwrap(),
+            HeaderMap::new(),
+            None,
+            10,
+            abort_rx,
+            |event| {
+                let started = match event {
+                    AiProxyStreamEvent::Response { .. } => entered_tx.take(),
+                    AiProxyStreamEvent::Error { message } => {
+                        cancelled = message.contains("已取消");
+                        None
+                    }
+                    _ => panic!("取消后不应再发送分片或结束事件"),
+                };
+                async move {
+                    if let Some(started) = started {
+                        started.send(()).unwrap();
+                        std::future::pending::<()>().await;
+                    }
+                    Ok(())
+                }
+            },
+        );
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let (result, _) = tokio::join!(run, async {
+                entered_rx.await.unwrap();
+                abort_tx.send(()).unwrap();
+            });
+            result.unwrap();
+            server.await.unwrap();
+        })
+        .await
+        .expect("下游积压不能阻塞取消");
+        assert!(cancelled);
+    }
+
+    #[tokio::test]
     async fn proxy_does_not_follow_cross_origin_redirect_or_leak_api_key() {
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -624,6 +674,7 @@ mod tests {
             abort_rx,
             |ev| {
                 events.push(ev);
+                ready(Ok(()))
             },
         )
         .await
@@ -703,7 +754,10 @@ mod tests {
             Some(r#"{"stream":true}"#.into()),
             15,
             abort_rx,
-            |ev| events.push(ev),
+            |ev| {
+                events.push(ev);
+                ready(Ok(()))
+            },
         )
         .await
         .unwrap();
@@ -770,7 +824,10 @@ mod tests {
             Some("{}".into()),
             15,
             abort_rx,
-            |ev| abort_events.push(ev),
+            |ev| {
+                abort_events.push(ev);
+                ready(Ok(()))
+            },
         )
         .await
         .unwrap();
