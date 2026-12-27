@@ -1,6 +1,7 @@
 //! AI 文本与图片 OCR 题目解析请求构造与题目字段规范化。
 
-use qp_domain::CreateQuestionInput;
+use qp_app::AppServices;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub use super::response::{parse_api_response, parse_json_from_ai_content};
@@ -11,9 +12,7 @@ use crate::ai::protocol::{
     MAX_OUTPUT_TOKENS, build_provider_request_with_provider, enrich_vision_error,
     normalize_image_payload,
 };
-use crate::ai::{
-    AiConfig, AiImageInput, AiParseChunkError, AiParseChunkStats, AiParseResult, AiRequest,
-};
+use crate::ai::{AiConfig, AiImageInput, AiParseChunkStats, AiParseResult, AiRequest};
 
 const DEFAULT_MAX_CHARS_PER_CHUNK: usize = 3000;
 const MAX_IMAGES_PER_OCR_CHUNK: usize = 3;
@@ -269,36 +268,12 @@ pub fn normalize_ai_parse_result(result: Value) -> Value {
     output
 }
 
-/// 将归一化后的 JSON 解析结果转换为强类型 `AiParseResult`，
-/// 对单个格式不完整的题目条目安全跳过（与 `AppServices::extract_ai_response` 保持一致）。
+/// 预览和直接导入使用同一套题目、错误字段过滤规则，预览另外展示分块统计。
 pub fn parse_result_from_value(value: Value) -> AiParseResult {
-    let questions = value
-        .get("questions")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .cloned()
-                .filter_map(|q| serde_json::from_value::<CreateQuestionInput>(q).ok())
-                .collect()
-        })
-        .unwrap_or_default();
-    let chunk_errors = value
-        .get("chunkErrors")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .cloned()
-                .filter_map(|e| serde_json::from_value::<AiParseChunkError>(e).ok())
-                .collect()
-        })
-        .unwrap_or_default();
     let chunks = value
         .get("chunks")
-        .cloned()
-        .and_then(|c| serde_json::from_value::<AiParseChunkStats>(c).ok());
-
+        .and_then(|stats| AiParseChunkStats::deserialize(stats).ok());
+    let (questions, chunk_errors, _) = AppServices::extract_ai_response(value);
     AiParseResult {
         questions,
         chunk_errors,

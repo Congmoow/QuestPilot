@@ -11,6 +11,7 @@ mod transport;
 
 use std::collections::BTreeMap;
 
+pub use qp_app::AiParseChunkError;
 use qp_domain::CreateQuestionInput;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -106,13 +107,6 @@ pub struct AiGradeAnswerResult {
     pub matched_points: Vec<String>,
     #[serde(default)]
     pub missing_points: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AiParseChunkError {
-    pub chunk_index: u32,
-    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]

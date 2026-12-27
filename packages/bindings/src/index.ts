@@ -227,7 +227,7 @@ export type AiImageInput = {
 
 export type AiImportResult = {
 	import: ImportResult,
-	chunkErrors: Value[],
+	chunkErrors: AiParseChunkError[],
 	parsedCount: number,
 };
 

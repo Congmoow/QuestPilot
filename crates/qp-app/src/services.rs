@@ -5,15 +5,14 @@ use qp_domain::{
     BankKnowledgeOverview, ChangeEvent, ChatHistory, ChatHistoryInput, CreatePromptInput,
     CreateQuestionBankInput, CreateQuestionInput, DailyActivityPoint, DashboardStats,
     DbHealthStatus, DedupResult, DomainError, DueReviewItem, ErrorCode, FsrsForecastDay,
-    FsrsOptimizationResult, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportError,
-    ImportResult, KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput,
-    PracticeRecord, PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank,
-    QuestionKnowledgeLink, QuestionRevision, SemanticDedupResult, SimilarQuestion,
-    TypeDistribution, WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem, WrongBookPolicy,
+    FsrsOptimizationResult, FsrsParameters, FsrsRating, FsrsReviewOutcome, ImportResult,
+    KnowledgeMastery, KnowledgePoint, OperationLog, PracticeFinishInput, PracticeRecord,
+    PracticeRecordInput, PracticeStats, Prompt, Question, QuestionBank, QuestionKnowledgeLink,
+    QuestionRevision, SemanticDedupResult, SimilarQuestion, TypeDistribution,
+    WRONG_BOOK_THRESHOLD_KEY, WrongBookCount, WrongBookItem, WrongBookPolicy,
     WrongBookPracticeResult, normalize_description, optimize_fsrs_parameters, validate_bank_name,
     validate_messages, validate_non_blank, validate_practice_counts, validate_theme,
 };
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::ports::{AppPorts, Clock, SecretStore, SystemClock};
@@ -24,13 +23,8 @@ pub const SEMANTIC_EMBED_BACKEND_KEY: &str = "semantic_embed_backend";
 mod api_profiles;
 pub use api_profiles::{PublicApiConfig, PublicApiProfile, SaveApiProfileInput, mask_api_key};
 
-#[derive(Debug, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AiImportResult {
-    pub import: ImportResult,
-    pub chunk_errors: Vec<Value>,
-    pub parsed_count: usize,
-}
+mod ai_import;
+pub use ai_import::{AiImportResult, AiParseChunkError};
 
 /// 应用层统一用例门面（线程安全，直接注入 `tauri::State`）。
 #[derive(Clone)]
@@ -144,51 +138,6 @@ impl AppServices {
             .questions
             .create_batch(bank_id, questions)
             .await?)
-    }
-
-    pub fn extract_ai_response(ai_result: Value) -> (Vec<CreateQuestionInput>, Vec<Value>, usize) {
-        let questions_json = ai_result
-            .get("questions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let parsed_count = questions_json.len();
-        let chunk_errors = ai_result
-            .get("chunkErrors")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let questions: Vec<CreateQuestionInput> = questions_json
-            .into_iter()
-            .filter_map(|q| serde_json::from_value(q).ok())
-            .collect();
-        (questions, chunk_errors, parsed_count)
-    }
-
-    pub async fn import_from_ai_result(
-        &self,
-        bank_id: i64,
-        questions: Vec<CreateQuestionInput>,
-        chunk_errors: Vec<Value>,
-        parsed_count: usize,
-    ) -> Result<AiImportResult, AppError> {
-        if questions.is_empty() {
-            return Ok(AiImportResult {
-                import: ImportResult {
-                    success: 0,
-                    failed: 0,
-                    errors: Vec::<ImportError>::new(),
-                },
-                chunk_errors,
-                parsed_count,
-            });
-        }
-        let import = self.import_questions(bank_id, questions).await?;
-        Ok(AiImportResult {
-            import,
-            chunk_errors,
-            parsed_count,
-        })
     }
 
     pub async fn get_questions_paginated(

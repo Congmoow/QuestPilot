@@ -8,8 +8,8 @@ pub mod study_context;
 
 pub use ports::*;
 pub use services::{
-    AiImportResult, AppServices, PublicApiConfig, PublicApiProfile, SEMANTIC_EMBED_BACKEND_KEY,
-    SaveApiProfileInput, mask_api_key,
+    AiImportResult, AiParseChunkError, AppServices, PublicApiConfig, PublicApiProfile,
+    SEMANTIC_EMBED_BACKEND_KEY, SaveApiProfileInput, mask_api_key,
 };
 pub use study_context::{AiChatContextOptions, AiStudyContextSummary, BuiltAiStudyContext};
 

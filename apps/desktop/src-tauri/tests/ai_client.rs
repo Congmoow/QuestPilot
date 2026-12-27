@@ -103,6 +103,32 @@ fn ai_client_builds_openai_compatible_chat_request() {
 }
 
 #[test]
+fn import_and_preview_use_the_same_typed_question_and_error_fields() {
+    let response = json!({
+        "questions": [
+            {"type":"boolean", "content":"测试题", "answer":"正确"},
+            {"type":"boolean", "answer":"缺少题干"}
+        ],
+        "chunkErrors": [
+            {"chunkIndex": 2, "message": "上游超时", "raw": "不应转发的内容"},
+            {"chunkIndex": "unknown"}
+        ],
+        "chunks": {"total": 3, "success": 2}
+    });
+    let preview = questpilot_tauri_lib::ai::parse_result_from_value(response.clone());
+    let (questions, errors, parsed_count) = qp_app::AppServices::extract_ai_response(response);
+    assert_eq!(parsed_count, 2);
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0].content, preview.questions[0].content);
+    assert_eq!(json!(errors), json!(preview.chunk_errors));
+    assert_eq!(
+        json!(errors),
+        json!([{"chunkIndex": 2, "message": "上游超时"}])
+    );
+    assert_eq!(preview.chunks.unwrap().total, 3);
+}
+
+#[test]
 fn ai_client_builds_gemini_parse_request() {
     let config = AiConfig {
         api_key: "gemini-key".to_string(),
