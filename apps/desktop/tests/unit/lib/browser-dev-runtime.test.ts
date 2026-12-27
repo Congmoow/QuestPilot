@@ -18,6 +18,51 @@ function createMemoryStorage() {
 }
 
 describe('browserDevRuntime', () => {
+  it('在浏览器预览中衔接已发生的变更与新消息，重置后明确通知全量刷新', async () => {
+    const bridge = createBrowserDevBridge(createMemoryStorage());
+    const start = bridge.getState().changeSeq;
+    await bridge.invoke('question_bank_create', { data: { name: '订阅前' } });
+    const received: unknown[] = [];
+    await bridge.invoke('db_subscribe_changes', {
+      sinceSeq: start,
+      onChange: { onmessage: (batch: unknown) => received.push(batch) },
+    });
+    await bridge.invoke('question_bank_create', { data: { name: '订阅后' } });
+    expect(received).toMatchObject([
+      { latestSeq: start + 1, events: [{ tableName: 'banks' }] },
+      { latestSeq: start + 2, events: [{ tableName: 'banks' }] },
+    ]);
+    expect(
+      await bridge.invoke('db_list_changes_since', { sinceSeq: start, limit: 1 }),
+    ).toMatchObject([{ seq: start + 1, tableName: 'banks' }]);
+    bridge.reset();
+    expect(received[received.length - 1]).toMatchObject({
+      latestSeq: start,
+      events: [],
+      fullRefresh: true,
+    });
+  });
+
+  it('恢复预览数据时已失去旧会话日志，订阅者应收到刷新通知而非空增量', async () => {
+    const storage = createMemoryStorage();
+    const first = createBrowserDevBridge(storage);
+    const cursor = first.getState().changeSeq;
+    await first.invoke('question_bank_create', { data: { name: '已有题库' } });
+    const next = createBrowserDevBridge(storage);
+    const received: unknown[] = [];
+    const id = next.transformCallback((event) => received.push(event));
+    await next.invoke('db_subscribe_changes', {
+      sinceSeq: cursor,
+      onChange: { toJSON: () => `__CHANNEL__:${id}` },
+    });
+    expect(received).toEqual([
+      { index: 0, message: { latestSeq: cursor + 1, events: [], fullRefresh: true } },
+    ]);
+    next.unregisterCallback(id);
+    await next.invoke('question_bank_create', { data: { name: '新题库' } });
+    expect(received).toHaveLength(1);
+  });
+
   it('预置示例题库、题目、统计和热力图并支持持久化 CRUD', async () => {
     const storage = createMemoryStorage();
     const bridge = createBrowserDevBridge(storage);

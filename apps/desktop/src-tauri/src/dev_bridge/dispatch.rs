@@ -204,7 +204,10 @@ pub(super) async fn dispatch_command(
             let limit = arg_optional::<u32>(args, "limit")?;
             to_json(stats::db_list_changes_since_with_state(state, since_seq, limit).await?)
         }
-        Command::db_subscribe_changes => Ok(Value::Null),
+        Command::db_subscribe_changes => Err(AppError::validation(
+            ErrorCode::ValidationFailed,
+            "变更订阅请使用 /events 通道",
+        )),
         Command::db_create_snapshot => {
             let target_path: String = arg_required(args, "targetPath")?;
             to_json(stats::db_create_snapshot_with_state(state, target_path).await?)

@@ -44,6 +44,7 @@ import type {
   WrongBookItem,
   WrongBookPracticeResult,
 } from '@questpilot/bindings';
+import { createBrowserIpc, parseChangeCursor } from './browserIpc';
 import { registerMockQuestionMedia } from './questionMedia';
 
 export const BROWSER_DEV_STORAGE_KEY = 'questpilot:browser-dev-runtime:v1';
@@ -114,12 +115,6 @@ export interface BrowserDevController {
   mode: 'mock';
   reset: () => void;
   getState: () => BrowserDevState;
-}
-
-interface EventListenerEntry {
-  eventId: number;
-  event: string;
-  callbackId: number;
 }
 
 const formatIsoDate = (daysOffset = 0): string => {
@@ -576,11 +571,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
   };
 
   let state: BrowserDevState = loadState();
-  let maximized = false;
-  let nextCallbackId = 1;
-  let nextEventId = 1;
-  const callbacks = new Map<number, { fn: (payload: unknown) => void; once: boolean }>();
-  const eventListeners = new Map<number, EventListenerEntry>();
+  const ipc = createBrowserIpc();
 
   const persist = () => {
     if (!storage) return;
@@ -588,19 +579,6 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
       storage.setItem(BROWSER_DEV_STORAGE_KEY, JSON.stringify(state));
     } catch {
       // 忽略私密模式/配额异常
-    }
-  };
-
-  const emitEvent = (event: string, payload: unknown) => {
-    for (const listener of Array.from(eventListeners.values())) {
-      if (listener.event !== event) continue;
-      const entry = callbacks.get(listener.callbackId);
-      if (!entry) continue;
-      if (entry.once) {
-        callbacks.delete(listener.callbackId);
-        eventListeners.delete(listener.eventId);
-      }
-      entry.fn({ event, id: listener.eventId, payload });
     }
   };
 
@@ -616,7 +594,15 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
     }
   };
 
-  const emitDbChanged = (tableName: string, pk: number, op: string) => {
+  // 预览只保留本次会话的最近变更，跨会话或过期游标要求重新读取当前快照。
+  const history: ChangeEvent[] = [];
+  const subscribers = new Set<(batch: DbChangedBatch) => void>();
+  const publish = (batch: DbChangedBatch) => {
+    ipc.emitEvent('db-changed-event', batch);
+    for (const deliver of subscribers) deliver(batch);
+  };
+
+  const commitChange = (tableName: string, pk: number, op: string) => {
     const seq = ++state.changeSeq;
     const change: ChangeEvent = {
       seq,
@@ -625,8 +611,10 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
       op,
       createdAt: formatDateTime(0),
     };
-    const batch: DbChangedBatch = { latestSeq: seq, events: [change] };
-    emitEvent('db-changed-event', batch);
+    persist();
+    history.push(change);
+    if (history.length > 500) history.shift();
+    publish({ latestSeq: seq, events: [change] });
   };
 
   const activeQuestions = (bankId?: number | null): StoredQuestion[] =>
@@ -639,61 +627,10 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
     questionCount: activeQuestions(bank.id).length,
   });
 
-  const emitToChannel = (channelArg: unknown, message: unknown) => {
-    if (channelArg && typeof channelArg === 'object') {
-      const maybeChannel = channelArg as {
-        onmessage?: (msg: unknown) => void;
-        toJSON?: () => string;
-      };
-      if (typeof maybeChannel.onmessage === 'function') {
-        maybeChannel.onmessage(message);
-        return;
-      }
-      if (typeof maybeChannel.toJSON === 'function') {
-        const serialized = maybeChannel.toJSON();
-        const match = serialized.match(/^__CHANNEL__:(\d+)$/);
-        if (match) {
-          callbacks.get(Number(match[1]))?.fn({ message });
-        }
-      }
-    }
-  };
-
   const invoke = async (cmd: string, args: Record<string, unknown> = {}): Promise<unknown> => {
+    const handled = ipc.invokePlugin(cmd, args);
+    if (handled !== undefined) return handled;
     switch (cmd) {
-      // ==================== Tauri Window & Event Plugins ====================
-      case 'plugin:window|is_maximized':
-        return maximized;
-      case 'plugin:window|toggle_maximize':
-        maximized = !maximized;
-        return null;
-      case 'plugin:window|maximize':
-        maximized = true;
-        return null;
-      case 'plugin:window|unmaximize':
-        maximized = false;
-        return null;
-      case 'plugin:window|minimize':
-      case 'plugin:window|close':
-      case 'plugin:window|start_dragging':
-        return null;
-      case 'plugin:event|listen': {
-        const event = String(args.event ?? '');
-        const callbackId = Number(args.handler ?? 0);
-        const eventId = nextEventId++;
-        eventListeners.set(eventId, { eventId, event, callbackId });
-        return eventId;
-      }
-      case 'plugin:event|unlisten': {
-        const eventId = Number(args.eventId ?? 0);
-        eventListeners.delete(eventId);
-        return null;
-      }
-      case 'plugin:event|emit': {
-        emitEvent(String(args.event ?? ''), args.payload);
-        return null;
-      }
-
       // ==================== 题库管理 ====================
       case 'question_bank_get_all':
         return state.banks.map(bankWithCount);
@@ -714,8 +651,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         };
         state.banks.unshift(created);
         recordLog('create_bank', `创建题库「${created.name}」`);
-        persist();
-        emitDbChanged('banks', created.id, 'insert');
+        commitChange('banks', created.id, 'insert');
         return created;
       }
       case 'question_bank_update': {
@@ -731,8 +667,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         };
         state.banks[idx] = updated;
         recordLog('update_bank', `更新题库「${updated.name}」`);
-        persist();
-        emitDbChanged('banks', id, 'update');
+        commitChange('banks', id, 'update');
         return bankWithCount(updated);
       }
       case 'question_bank_delete': {
@@ -742,8 +677,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         state.questions = state.questions.filter((q) => q.bankId !== id);
         state.wrongEntries = state.wrongEntries.filter((w) => w.bankId !== id);
         recordLog('delete_bank', `删除题库「${existing?.name ?? id}」`);
-        persist();
-        emitDbChanged('banks', id, 'delete');
+        commitChange('banks', id, 'delete');
         return null;
       }
 
@@ -766,8 +700,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         };
         state.questions.unshift(created);
         recordLog('create_question', `向题库 #${bankId} 新增 1 道题目`);
-        persist();
-        emitDbChanged('questions', created.id, 'insert');
+        commitChange('questions', created.id, 'insert');
         return stripDeletedAt(created);
       }
       case 'question_create_batch':
@@ -793,8 +726,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           success += 1;
         }
         recordLog('batch_import', `批量导入 ${success} 道题目到题库 #${bankId}`);
-        persist();
-        emitDbChanged('questions', bankId, 'insert');
+        commitChange('questions', bankId, 'insert');
         const result: ImportResult = {
           success,
           failed: Math.max(0, list.length - success),
@@ -856,8 +788,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         };
         state.questions[idx] = updated;
         recordLog('update_question', `编辑题目 #${id}`);
-        persist();
-        emitDbChanged('questions', id, 'update');
+        commitChange('questions', id, 'update');
         return stripDeletedAt(updated);
       }
       case 'question_delete': {
@@ -868,8 +799,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         }
         state.wrongEntries = state.wrongEntries.filter((w) => !ids.has(w.questionId));
         recordLog('delete_question', `移入回收站 ${ids.size} 道题目`);
-        persist();
-        emitDbChanged('questions', 0, 'delete');
+        commitChange('questions', 0, 'delete');
         return null;
       }
       case 'question_restore': {
@@ -881,8 +811,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
             restored += 1;
           }
         }
-        persist();
-        emitDbChanged('questions', 0, 'update');
+        commitChange('questions', 0, 'update');
         return restored;
       }
       case 'question_list_trash': {
@@ -1046,8 +975,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           });
         }
         recordLog('practice', `完成练习 ${rec.total} 题，正确率 ${rec.accuracy.toFixed(1)}%`);
-        persist();
-        emitDbChanged('practice_sessions', created.id, 'insert');
+        commitChange('practice_sessions', created.id, 'insert');
         return { success: true };
       }
       case 'practice_get_records': {
@@ -1145,23 +1073,20 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
             }
           }
         }
-        persist();
-        emitDbChanged('review_states', 0, 'update');
+        commitChange('review_states', 0, 'update');
         return { success: true };
       }
       case 'wrong_book_remove_item': {
         const qId = Number(args.questionId);
         state.wrongEntries = state.wrongEntries.filter((e) => e.questionId !== qId);
-        persist();
-        emitDbChanged('review_states', qId, 'delete');
+        commitChange('review_states', qId, 'delete');
         return { success: true };
       }
       case 'wrong_book_clear': {
         const bankId = args.bankId != null ? Number(args.bankId) : null;
         state.wrongEntries =
           bankId == null ? [] : state.wrongEntries.filter((e) => e.bankId !== bankId);
-        persist();
-        emitDbChanged('review_states', 0, 'delete');
+        commitChange('review_states', 0, 'delete');
         return { success: true };
       }
 
@@ -1216,8 +1141,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           lastReviewAt: formatDateTime(0),
         };
         state.reviewStates[qId] = next;
-        persist();
-        emitDbChanged('review_states', qId, 'update');
+        commitChange('review_states', qId, 'update');
         const outcome: FsrsReviewOutcome = {
           state: next,
           intervalDays,
@@ -1254,8 +1178,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           createdAt: formatDateTime(0),
         };
         state.knowledgePoints.push(created);
-        persist();
-        emitDbChanged('knowledge_points', created.id, 'insert');
+        commitChange('knowledge_points', created.id, 'insert');
         return created;
       }
       case 'knowledge_point_rename': {
@@ -1265,8 +1188,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         if (!found) throw new Error('知识点不存在');
         found.name = name;
         found.source = 'manual';
-        persist();
-        emitDbChanged('knowledge_points', id, 'update');
+        commitChange('knowledge_points', id, 'update');
         return found;
       }
       case 'knowledge_point_merge': {
@@ -1283,8 +1205,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         }
         target.source = 'manual';
         state.knowledgePoints = state.knowledgePoints.filter((kp) => kp.id !== sourceId);
-        persist();
-        emitDbChanged('knowledge_points', targetId, 'update');
+        commitChange('knowledge_points', targetId, 'update');
         return target;
       }
       case 'knowledge_point_delete': {
@@ -1293,16 +1214,14 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         for (const [qIdStr, kpIds] of Object.entries(state.questionKnowledgeMap)) {
           state.questionKnowledgeMap[Number(qIdStr)] = kpIds.filter((x) => x !== id);
         }
-        persist();
-        emitDbChanged('knowledge_points', id, 'delete');
+        commitChange('knowledge_points', id, 'delete');
         return { success: true };
       }
       case 'knowledge_point_link_question': {
         const qId = Number(args.questionId);
         const kpIds = Array.isArray(args.kpIds) ? (args.kpIds as number[]).map(Number) : [];
         state.questionKnowledgeMap[qId] = kpIds;
-        persist();
-        emitDbChanged('knowledge_points', qId, 'update');
+        commitChange('knowledge_points', qId, 'update');
         return { success: true };
       }
       case 'knowledge_point_list_question_links': {
@@ -1370,8 +1289,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
             linked += 1;
           }
         }
-        persist();
-        emitDbChanged('knowledge_points', bankId, 'update');
+        commitChange('knowledge_points', bankId, 'update');
         return {
           bankId,
           mode: 'auto_local',
@@ -1411,8 +1329,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
             linkedQuestions += 1;
           }
         }
-        persist();
-        emitDbChanged('knowledge_points', bankId, 'update');
+        commitChange('knowledge_points', bankId, 'update');
         return {
           bankId,
           mode: 'auto_ai',
@@ -1455,8 +1372,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         const next = String(args.theme ?? 'system');
         if (next === 'light' || next === 'dark' || next === 'system') {
           state.theme = next;
-          persist();
-          emitDbChanged('settings', 0, 'update');
+          commitChange('settings', 0, 'update');
         }
         return null;
       }
@@ -1466,8 +1382,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         const next = String(args.locale ?? 'zh-CN');
         if (next === 'zh-CN' || next === 'en-US') {
           state.locale = next;
-          persist();
-          emitDbChanged('settings', 0, 'update');
+          commitChange('settings', 0, 'update');
         }
         return null;
       }
@@ -1475,7 +1390,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         return state.wrongBookThreshold;
       case 'settings_set_wrong_book_threshold': {
         state.wrongBookThreshold = Math.max(1, Number(args.threshold ?? 3));
-        persist();
+        commitChange('settings', 0, 'update');
         return null;
       }
       case 'settings_get_api_config':
@@ -1491,7 +1406,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           modelId: cfg.modelId,
           provider: cfg.provider,
         };
-        persist();
+        commitChange('settings', 0, 'update');
         return { success: true };
       }
       case 'settings_list_api_profiles':
@@ -1531,7 +1446,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         } else {
           state.apiProfiles.push(profile);
         }
-        persist();
+        commitChange('settings', 0, 'update');
         return profile;
       }
       case 'settings_activate_api_profile': {
@@ -1549,13 +1464,13 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
             };
           }
         }
-        persist();
+        commitChange('settings', 0, 'update');
         return state.apiConfig;
       }
       case 'settings_delete_api_profile': {
         const profileId = String(args.profileId ?? '');
         state.apiProfiles = state.apiProfiles.filter((p) => p.id !== profileId);
-        persist();
+        commitChange('settings', 0, 'update');
         return state.apiProfiles;
       }
       case 'settings_test_api_connection':
@@ -1593,8 +1508,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           updatedAt: now,
         };
         state.prompts.push(created);
-        persist();
-        emitDbChanged('ai_prompts', created.id, 'insert');
+        commitChange('ai_prompts', created.id, 'insert');
         return created;
       }
       case 'prompt_update': {
@@ -1609,15 +1523,13 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           updatedAt: formatDateTime(0),
         };
         state.prompts[idx] = updated;
-        persist();
-        emitDbChanged('ai_prompts', id, 'update');
+        commitChange('ai_prompts', id, 'update');
         return updated;
       }
       case 'prompt_delete': {
         const id = Number(args.id);
         state.prompts = state.prompts.filter((p) => p.id !== id || p.isDefault);
-        persist();
-        emitDbChanged('ai_prompts', id, 'delete');
+        commitChange('ai_prompts', id, 'delete');
         return { success: true };
       }
       case 'chat_history_save': {
@@ -1632,8 +1544,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           updatedAt: now,
         };
         state.chatHistories.unshift(created);
-        persist();
-        emitDbChanged('chat_threads', created.id, 'insert');
+        commitChange('chat_threads', created.id, 'insert');
         return created;
       }
       case 'chat_history_update': {
@@ -1645,8 +1556,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           messages: (args.messages as JsonValue) ?? [],
           updatedAt: formatDateTime(0),
         };
-        persist();
-        emitDbChanged('chat_threads', id, 'update');
+        commitChange('chat_threads', id, 'update');
         return state.chatHistories[idx];
       }
       case 'chat_history_get_all': {
@@ -1658,8 +1568,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
       case 'chat_history_delete': {
         const id = Number(args.id);
         state.chatHistories = state.chatHistories.filter((c) => c.id !== id);
-        persist();
-        emitDbChanged('chat_threads', id, 'delete');
+        commitChange('chat_threads', id, 'delete');
         return { success: true };
       }
 
@@ -1692,7 +1601,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         };
       }
       case 'ai_proxy_stream': {
-        emitToChannel(args.onEvent, {
+        ipc.emitToChannel(args.onEvent, {
           type: 'error',
           message: '浏览器预览模式未启用 Rust 密钥安全流式代理，请使用桌面端体验真实 AI 流式对话。',
         });
@@ -1838,10 +1747,25 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
           migratedFromV1: false,
           backupPath: null,
         };
-      case 'db_list_changes_since':
-        return [];
-      case 'db_subscribe_changes':
+      case 'db_list_changes_since': {
+        const cursor = parseChangeCursor(args.sinceSeq) ?? 0;
+        const limit = Math.max(1, Math.min(5000, Number(args.limit ?? 200)));
+        return history.filter((event) => event.seq > cursor).slice(0, limit);
+      }
+      case 'db_subscribe_changes': {
+        const cursor = parseChangeCursor(args.sinceSeq);
+        const deliver = ipc.subscribe(args.onChange, () => subscribers.delete(deliver));
+        subscribers.add(deliver);
+        if (cursor != null) {
+          const events = history.filter((event) => event.seq > cursor);
+          if (cursor + events.length !== state.changeSeq) {
+            deliver({ latestSeq: state.changeSeq, events: [], fullRefresh: true });
+          } else if (events.length) {
+            deliver({ latestSeq: state.changeSeq, events });
+          }
+        }
         return null;
+      }
       case 'db_create_snapshot':
         return { success: true, path: '(browser-preview)/snapshot.json' };
       case 'migration_get_legacy_status':
@@ -1872,7 +1796,7 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
         return state.semanticModel;
       }
       case 'semantic_model_download': {
-        emitToChannel(args.onEvent, {
+        ipc.emitToChannel(args.onEvent, {
           type: 'error',
           message: '浏览器预览模式不支持下载本地 BERT 权重，请在 Tauri 完整模式中使用。',
         });
@@ -2047,32 +1971,24 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
       case 'web_collector_close':
         return { success: true };
       default:
-        console.warn(`[QuestPilot Browser Preview] 未处理的 Tauri 命令: ${cmd}`, args);
+        console.warn(`[QuestPilot Browser Preview] 未处理的 Tauri 命令: ${cmd}`);
         return null;
     }
   };
 
   return {
     invoke,
-    transformCallback: (callback?: (payload: unknown) => void, once = false) => {
-      const id = nextCallbackId++;
-      if (typeof callback === 'function') {
-        callbacks.set(id, { fn: callback, once });
-      }
-      return id;
-    },
-    unregisterCallback: (id: number) => {
-      callbacks.delete(id);
-    },
-    unregisterEventListener: (_event: string, eventId: number) => {
-      eventListeners.delete(eventId);
-    },
+    transformCallback: ipc.transformCallback,
+    unregisterCallback: ipc.unregisterCallback,
+    unregisterEventListener: ipc.unregisterEventListener,
     reset: () => {
       state = createInitialState();
+      history.length = 0;
       if (storage) {
         storage.removeItem(BROWSER_DEV_STORAGE_KEY);
       }
       persist();
+      publish({ latestSeq: state.changeSeq, events: [], fullRefresh: true });
     },
     getState: () => state,
   };

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -294,21 +294,48 @@ async fn handle_ai_proxy_stream(
         .into_response()
 }
 
-async fn handle_db_events(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EventCursor {
+    since_seq: Option<i64>,
+}
+
+async fn handle_db_events(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<EventCursor>,
+) -> Response {
     if let Err(resp) = verify_localhost_request(&headers, false) {
         return resp;
     }
 
+    // EventSource 重连时仍使用最初的 URL，优先采纳浏览器记录的最后一个事件序号。
+    let cursor = match headers.get("last-event-id") {
+        Some(raw) => raw.to_str().ok().and_then(|id| id.parse::<i64>().ok()),
+        None => query.since_seq,
+    };
+    if cursor.is_some_and(|seq| seq < 0)
+        || (headers.contains_key("last-event-id") && cursor.is_none())
+    {
+        return app_error_response(AppError::validation(
+            ErrorCode::ValidationFailed,
+            "变更游标必须是非负整数",
+        ));
+    }
     let feed = crate::change_feed::ChangeFeed::subscribe(&state);
     let (tx, rx) = mpsc::channel(8);
     tokio::spawn(async move {
         tokio::select! {
             _ = tx.closed() => {}
-            _ = feed.forward(None, |batch| async { tx.send(batch).await.is_ok() }) => {}
+            _ = feed.resume(cursor, |batch| async { tx.send(batch).await.is_ok() }) => {}
         }
     });
-    let stream =
-        ReceiverStream::new(rx).map(|batch| Event::default().event("db-changed").json_data(batch));
+    let stream = ReceiverStream::new(rx).map(|batch| {
+        Event::default()
+            .event("db-changed")
+            .id(batch.latest_seq.to_string())
+            .json_data(batch)
+    });
 
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
@@ -376,6 +403,52 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         (addr, dir)
+    }
+
+    #[tokio::test]
+    async fn dev_bridge_sse_reconnects_at_last_event_id_and_replays_the_remaining_rows() {
+        let (addr, _dir) = spawn_test_bridge().await;
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}");
+        for name in ["事件甲", "事件乙"] {
+            client
+                .post(format!("{base}/invoke"))
+                .header(DEV_BRIDGE_HEADER, "1")
+                .json(&json!({"cmd": "question_bank_create", "args": {"data": {"name": name}}}))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap();
+        }
+        let mut response = client
+            .get(format!("{base}/events?sinceSeq=0"))
+            .header("Last-Event-ID", "1")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let block = tokio::time::timeout(Duration::from_secs(3), async {
+            let mut frame = Vec::new();
+            while !frame.windows(2).any(|pair| pair == b"\n\n") {
+                frame.extend_from_slice(&response.chunk().await.unwrap().unwrap());
+            }
+            String::from_utf8(frame).unwrap()
+        })
+        .await
+        .expect("重连后应立即补发已有变更");
+        assert!(block.lines().any(|line| line == "id: 2"), "{block}");
+        let payload: Value = serde_json::from_str(
+            block
+                .lines()
+                .find_map(|line| line.strip_prefix("data: "))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(payload["latestSeq"], 2);
+        assert_eq!(payload["events"].as_array().unwrap().len(), 1);
+        assert_eq!(payload["events"][0]["seq"], 2);
     }
 
     #[tokio::test]

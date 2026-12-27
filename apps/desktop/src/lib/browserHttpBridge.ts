@@ -1,4 +1,6 @@
 import type { AiProxyStreamEvent } from '@questpilot/bindings';
+import { z } from 'zod';
+import { createBrowserIpc, parseChangeCursor } from './browserIpc';
 
 export const DEV_BRIDGE_BASE_URL = '/__qp_dev_bridge';
 export const DEV_BRIDGE_HEADER = 'X-QuestPilot-Dev-Bridge';
@@ -12,12 +14,6 @@ export interface DevBridgeHealth {
     localBert: boolean;
     embeddedTypst: boolean;
   };
-}
-
-interface EventListenerEntry {
-  eventId: number;
-  event: string;
-  callbackId: number;
 }
 
 interface EventSourceLike {
@@ -77,38 +73,26 @@ export async function probeDevHttpBridge(
   }
 }
 
-function deliverToChannel(
-  channelArg: unknown,
-  callbacks: Map<number, { fn: (payload: unknown) => void; once: boolean }>,
-  message: unknown,
-) {
-  if (channelArg && typeof channelArg === 'object') {
-    const maybeChannel = channelArg as {
-      onmessage?: (msg: unknown) => void;
-      toJSON?: () => string;
-    };
-    if (typeof maybeChannel.onmessage === 'function') {
-      maybeChannel.onmessage(message);
-      return;
-    }
-    if (typeof maybeChannel.toJSON === 'function') {
-      const serialized = maybeChannel.toJSON();
-      const match = serialized.match(/^__CHANNEL__:(\d+)$/);
-      if (match) {
-        callbacks.get(Number(match[1]))?.fn({ message });
-      }
-    }
-  }
-}
+const proxyEvent = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('response'),
+    status: z.number().int().min(200).max(599),
+    headers: z.record(z.string(), z.string()),
+  }),
+  z.object({ type: z.literal('chunk'), data: z.string() }),
+  z.object({ type: z.literal('error'), message: z.string() }),
+  z.object({ type: z.literal('end') }),
+]) satisfies z.ZodType<AiProxyStreamEvent>;
 
 async function consumeSseJsonStream(
   response: Response,
   onMessage: (payload: AiProxyStreamEvent) => void,
 ): Promise<void> {
-  if (!response.body) return;
+  if (!response.body) throw new Error('AI 流缺少响应正文');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let terminated = false;
 
   const flushBlocks = (raw: string): string => {
     const normalized = raw.replace(/\r\n/g, '\n');
@@ -124,11 +108,15 @@ async function consumeSseJsonStream(
       if (dataLines.length === 0) continue;
       const joined = dataLines.join('\n').trim();
       if (!joined) continue;
+      let event: AiProxyStreamEvent;
       try {
-        onMessage(JSON.parse(joined) as AiProxyStreamEvent);
+        event = proxyEvent.parse(JSON.parse(joined));
       } catch {
-        // 忽略非 JSON 心跳块
+        throw new Error('AI 流收到无效的事件数据');
       }
+      if (terminated) throw new Error('AI 流在结束后仍收到事件');
+      terminated = event.type === 'end' || event.type === 'error';
+      onMessage(event);
     }
     return remainder;
   };
@@ -144,6 +132,10 @@ async function consumeSseJsonStream(
     if (buffer.trim()) {
       flushBlocks(`${buffer}\n\n`);
     }
+    if (!terminated) throw new Error('AI 流意外断开，未收到结束事件');
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
   } finally {
     reader.releaseLock();
   }
@@ -153,24 +145,7 @@ export function createBrowserHttpBridge(options: BrowserHttpBridgeOptions = {}):
   const baseUrl = options.baseUrl ?? DEV_BRIDGE_BASE_URL;
   const fetchImpl = options.fetchImpl ?? fetch;
 
-  let maximized = false;
-  let nextCallbackId = 1;
-  let nextEventId = 1;
-  const callbacks = new Map<number, { fn: (payload: unknown) => void; once: boolean }>();
-  const eventListeners = new Map<number, EventListenerEntry>();
-
-  const emitEvent = (event: string, payload: unknown) => {
-    for (const listener of Array.from(eventListeners.values())) {
-      if (listener.event !== event) continue;
-      const entry = callbacks.get(listener.callbackId);
-      if (!entry) continue;
-      if (entry.once) {
-        callbacks.delete(listener.callbackId);
-        eventListeners.delete(listener.eventId);
-      }
-      entry.fn({ event, id: listener.eventId, payload });
-    }
-  };
+  const ipc = createBrowserIpc();
 
   let eventSource: EventSourceLike | null = null;
   const esFactory =
@@ -185,7 +160,7 @@ export function createBrowserHttpBridge(options: BrowserHttpBridgeOptions = {}):
       eventSource.addEventListener('db-changed', (evt) => {
         try {
           const payload = JSON.parse(evt.data);
-          emitEvent('db-changed-event', payload);
+          ipc.emitEvent('db-changed-event', payload);
         } catch {
           // 忽略异常 SSE 帧
         }
@@ -196,58 +171,45 @@ export function createBrowserHttpBridge(options: BrowserHttpBridgeOptions = {}):
   }
 
   const invoke = async (cmd: string, args: Record<string, unknown> = {}): Promise<unknown> => {
+    const handled = ipc.invokePlugin(cmd, args);
+    if (handled !== undefined) return handled;
     switch (cmd) {
-      case 'plugin:window|is_maximized':
-        return maximized;
-      case 'plugin:window|toggle_maximize':
-        maximized = !maximized;
-        return null;
-      case 'plugin:window|maximize':
-        maximized = true;
-        return null;
-      case 'plugin:window|unmaximize':
-        maximized = false;
-        return null;
-      case 'plugin:window|minimize':
-      case 'plugin:window|close':
-      case 'plugin:window|start_dragging':
-        return null;
-      case 'plugin:event|listen': {
-        const event = String(args.event ?? '');
-        const callbackId = Number(args.handler ?? 0);
-        const eventId = nextEventId++;
-        eventListeners.set(eventId, { eventId, event, callbackId });
-        return eventId;
-      }
-      case 'plugin:event|unlisten': {
-        eventListeners.delete(Number(args.eventId ?? 0));
-        return null;
-      }
-      case 'plugin:event|emit': {
-        emitEvent(String(args.event ?? ''), args.payload);
+      case 'db_subscribe_changes': {
+        if (!esFactory) throw new Error('当前浏览器不支持实时变更订阅');
+        const cursor = parseChangeCursor(args.sinceSeq);
+        const suffix = cursor == null ? '' : `?sinceSeq=${cursor}`;
+        const source = esFactory(`${baseUrl}/events${suffix}`);
+        const deliver = ipc.subscribe(args.onChange, () => source.close());
+        source.addEventListener('db-changed', (event) => {
+          deliver(JSON.parse(event.data));
+        });
         return null;
       }
       case 'ai_proxy_stream': {
-        const response = await fetchImpl(`${baseUrl}/stream/ai-proxy`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [DEV_BRIDGE_HEADER]: '1',
-          },
-          body: JSON.stringify({ request: args.request }),
-        });
-        if (!response.ok) {
-          const errPayload = await response.json().catch(() => ({
-            code: 'INTERNAL_ERROR',
-            kind: 'HttpBridge',
-            message: `开发态 HTTP 桥流式请求失败 (HTTP ${response.status})`,
-          }));
-          throw errPayload;
+        try {
+          const response = await fetchImpl(`${baseUrl}/stream/ai-proxy`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              [DEV_BRIDGE_HEADER]: '1',
+            },
+            body: JSON.stringify({ request: args.request }),
+          });
+          if (!response.ok) {
+            const errPayload = await response.json().catch(() => ({
+              code: 'INTERNAL_ERROR',
+              kind: 'HttpBridge',
+              message: `开发态 HTTP 桥流式请求失败 (HTTP ${response.status})`,
+            }));
+            throw errPayload;
+          }
+          await consumeSseJsonStream(response, (event) => {
+            ipc.emitToChannel(args.onEvent, event);
+          });
+          return null;
+        } finally {
+          ipc.releaseChannel(args.onEvent);
         }
-        await consumeSseJsonStream(response, (event) => {
-          deliverToChannel(args.onEvent, callbacks, event);
-        });
-        return null;
       }
       default: {
         const response = await fetchImpl(`${baseUrl}/invoke`, {
@@ -273,20 +235,11 @@ export function createBrowserHttpBridge(options: BrowserHttpBridgeOptions = {}):
 
   return {
     invoke,
-    transformCallback: (callback?: (payload: unknown) => void, once = false) => {
-      const id = nextCallbackId++;
-      if (typeof callback === 'function') {
-        callbacks.set(id, { fn: callback, once });
-      }
-      return id;
-    },
-    unregisterCallback: (id: number) => {
-      callbacks.delete(id);
-    },
-    unregisterEventListener: (_event: string, eventId: number) => {
-      eventListeners.delete(eventId);
-    },
+    transformCallback: ipc.transformCallback,
+    unregisterCallback: ipc.unregisterCallback,
+    unregisterEventListener: ipc.unregisterEventListener,
     dispose: () => {
+      ipc.dispose();
       eventSource?.close();
       eventSource = null;
     },

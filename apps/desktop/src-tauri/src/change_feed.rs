@@ -64,6 +64,19 @@ impl ChangeFeed {
         }
     }
 
+    /// SSE 已建立后异步补发，再切换到实时接收，以免回放超过有界队列容量时互相等待。
+    #[cfg(feature = "dev-bridge")]
+    pub(crate) async fn resume<F: Future<Output = bool>>(
+        self,
+        mut cursor: Option<i64>,
+        mut send: impl FnMut(DbChangedBatch) -> F,
+    ) {
+        if cursor.is_some() && !self.recover(&mut cursor, &mut send).await {
+            return;
+        }
+        self.forward(cursor, send).await;
+    }
+
     /// 带游标的订阅按日志序号补齐和去重。只监听实时事件的窗口在积压时整体失效缓存。
     pub(crate) async fn forward<F: Future<Output = bool>>(
         mut self,
