@@ -1,49 +1,44 @@
 # QuestPilot v3 Backend Architecture
 
-## 1. Hexagonal Layer Structure
+The [workspace architecture baseline](../../../docs/architecture/target-architecture-v3.md) covers the desktop product. This note describes the Rust host and its integration points.
 
-```
-Frontend (React 19 + TypeScript + TanStack Query/Router + @questpilot/bindings)
-        │  Tauri IPC (tauri-specta typed commands + Channel/Event stream)
-        ▼
-┌──────────────────────────────────────────────────────────┐
-│  Tauri Adapter Shell  apps/desktop/src-tauri/            │
-│  Thin async #[tauri::command] #[specta::specta] handlers │
-│  AppState (Arc<SqliteStore>, AuthorizedPathRegistry)     │
-└──────────────────────────┬───────────────────────────────┘
-                           ▼
-┌──────────────────────────────────────────────────────────┐
-│  Application Use-Cases  crates/qp-app/                   │
-│  Async Ports traits + AppServices orchestration          │
-│  Zero SQL, zero Tauri dependency                         │
-└──────────────────────────┬───────────────────────────────┘
-          ┌────────────────┴────────────────┐
-          ▼                                 ▼
-┌──────────────────────────┐    ┌──────────────────────────┐
-│  Domain Core (zero IO)   │    │  SQLite + Secrets Store  │
-│  crates/qp-domain/       │    │  crates/qp-store/        │
-│  QuestionKind enum,      │    │  sqlx 0.8 WAL SqlitePool │
-│  AppError/ErrorCode,     │    │  Embedded migrations,    │
-│  BLAKE3 dedup, grading,  │    │  v1.9->v2 lossless upgr.,│
-│  FSRS ReviewState        │    │  broadcast change_log,   │
-│                          │    │  OS keyring secret scrub │
-└──────────────────────────┘    └──────────────────────────┘
+## Dependencies and assembly
+
+```mermaid
+flowchart TD
+    Tauri["Tauri IPC"] --> Commands["Shared command handlers"]
+    Browser["Development HTTP bridge"] --> Commands
+    Commands --> App["qp-app services and ports"]
+    MCP["qp-mcp"] --> App
+    State["AppState"] --> Store["qp-store repositories"]
+    Store -.->|"Implement ports"| App
+    Store --> SQLite[("SQLite")]
+    Store --> Keyring["OS keyring"]
+    App --> Domain["qp-domain policies"]
+    Store --> Domain
 ```
 
-## 2. Core Invariants
+The host assembles the concrete repositories in [state.rs](src/state.rs). Commands use the current application services. The browser bridge and Tauri use the same handlers for settings, migration, media and question operations. The registered command list also generates the development bridge enum. Adding a command without a dispatch branch fails a build with `dev-bridge` enabled.
 
-1. **Single Persistent Pool (`AppState`)**:
-   - `SqlitePool` (`sqlx 0.8`, WAL mode, `foreign_keys = ON`, `busy_timeout = 5000ms`) is opened **once** in `tauri::Builder::setup`, integrity-checked via `PRAGMA quick_check`, upgraded from v1.9.x with mandatory `VACUUM INTO` backup if needed, and injected via `app.manage(AppState)`.
-   - All commands are `pub async fn`; CPU/file-dialog work uses `spawn_blocking`.
-2. **Typed Contracts (`tauri-specta` + `@questpilot/bindings`)**:
-   - Every command and event derives `specta::Type` and exports deterministically to `packages/bindings/src/index.ts`.
-   - CI enforces `git diff --exit-code packages/bindings/src/index.ts` so Rust and TypeScript can never drift.
-3. **Zero Plaintext API Key Storage**:
-   - `AppServices::set_api_config` writes secrets to Windows Credential Manager (`keyring` with readback verification) and immediately scrubs any legacy `ai_api_key` row from SQLite `settings`. If OS credential storage fails, plaintext is never persisted to SQLite.
-4. **Path Authorization & Strict CSP**:
-   - `AuthorizedPathRegistry` only admits canonicalized paths returned by native OS dialogs or Tauri `WindowEvent::DragDrop(Enter | Drop)`. Arbitrary paths and directory traversal (`..`) return `ErrorCode::UnauthorizedPath`.
-   - Snapshot exports (`db_create_snapshot`) are restricted to `<appData>/backups` or explicitly authorized save targets.
-   - `tauri.conf.json` enforces a strict Content Security Policy; window controls use official `@tauri-apps/api/window` capabilities (`capabilities/main.json`).
-5. **Realtime Change Feed & Soft Delete / Revisions**:
-   - Every mutating transaction writes `change_log` via `INSERT ... RETURNING` and broadcasts committed `DbChangedBatch` payloads over `tokio::sync::broadcast`, consumed by the frontend via `db_subscribe_changes` Channel and `DbChangedEvent`.
-   - Deleting questions performs soft delete (`deleted_at`), preserving `question_revisions` for full recovery from Trash.
+## Runtime invariants
+
+1. **Database lifetime.** Each open database has a pool and a matching set of services. The host rebuilds them together after a database replacement or recovery. A stored `ServicesProvider` resolves the current set on each call. Services already returned to a caller retain their original pool, so long-lived tasks must request a fresh handle before starting new work.
+2. **Configuration writes.** Profile updates share a lock across command and provider calls. The settings repository applies a batch in one SQLite transaction. Keyring operations occur outside that transaction and use compensation on failure. A fresh database cannot adopt credentials solely because the OS has a global key. Host unit tests inject an in-memory secret store.
+3. **Typed IPC.** Run `pnpm run bindings:check` to regenerate [the TypeScript bindings](../../../packages/bindings/src/index.ts) and check for a diff. Run `pnpm run test:api-contract` to check that exported API functions call the generated commands and that error messages cover the exported codes.
+4. **Files and network.** [security.rs](src/security.rs) checks authorized paths and network targets. The collector shares the same public URL policy for navigation and image redirects. [http_client.rs](src/http_client.rs) owns the clients and their timeout and redirect policies. The AI proxy sends authenticated requests only to the configured origin.
+5. **Changes and recovery.** Repositories record changes for subscribed tables in the write transaction and publish after commit. [ChangeFeed](src/change_feed.rs) replays a known cursor up to a fixed watermark. An expired cursor or database replacement triggers a full refresh. Event-only listeners also receive a refresh on lag. Deleting questions uses `deleted_at` and preserves revisions.
+6. **AI streaming.** The proxy awaits capacity in the development bridge's bounded queue. Closing the receiver or aborting the request drops the upstream response. The browser rejects a malformed or prematurely terminated stream.
+
+## Verification
+
+Run from the repository root with the workspace toolchain and frontend dependencies installed.
+
+```pwsh
+pnpm run arch:check
+pnpm run arch:check:rust
+pnpm run test:arch
+cargo test --locked --workspace
+cargo test --locked -p questpilot-tauri --features dev-bridge dev_bridge
+pnpm run bindings:check
+pnpm run test:api-contract
+```

@@ -146,39 +146,22 @@ Centered split-pane settings modal with live appearance controls (`Light / Dark 
 QuestPilot pairs a reactive TypeScript renderer & AI orchestration layer with a strictly layered Rust desktop core — compiled into a single binary with zero sidecar runtimes (see [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md)):
 
 ```mermaid
-flowchart LR
-    subgraph Renderer["Frontend Renderer & AI Orchestration (React 19 + Vite 8 + Tailwind v4)"]
-        UI["Pages & Features\n(TanStack Router · Virtual · Form · XState v5 · ECharts 6 · Paraglide)"]
-        AISDK["Vercel AI SDK Orchestration\n(streamText · Output.array / elementStream · Zod 4 · AbortSignal)"]
-        API["Typed Contract Layer\n(@questpilot/bindings via tauri-specta + TanStack Query 5)"]
-        UI --> AISDK
-        UI --> API
-    end
-
-    subgraph Core["Desktop Core (Tauri 2 + Rust 2024 Workspace)"]
-        CMD["Tauri Shell & Secure Proxy\napps/desktop/src-tauri/\n(ai_proxy Channel Stream · Origin Guard · Updater · Win Shell Icons)"]
-        APP["Application Services\ncrates/qp-app/\n(Async Ports · Study Context RAG · Profile Secrets)"]
-        DOM["Domain Core (Zero IO)\ncrates/qp-domain/\n(QuestionKind · FSRS-5 · BKT · BLAKE3 Dedup · Grading)"]
-        STORE["SQLite Store\ncrates/qp-store/\n(sqlx 0.8 WAL · Migrations · Change Feed · OS Keyring)"]
-        ENG["Domain Engines\nqp-ingest (Word/PDF/Excel/Anki)\nqp-embed · qp-typeset · qp-mcp"]
-        CMD --> APP --> DOM
-        APP --> STORE
-        CMD --> ENG
-    end
-
-    subgraph External["Local Storage & External Services"]
-        DB[("Local SQLite\n(WAL + VACUUM INTO)")]
-        KEY["OS Keychain\n(Per-Profile Secret Slots)"]
-        AI["AI Providers\n(OpenAI · Claude · Gemini · DeepSeek · Qwen · GLM · Kimi · Custom)"]
-        EXT["External Agents\n(Claude / Cursor / Antigravity)"]
-    end
-
-    API -- "tauri-specta IPC & DbChangedEvent" --> CMD
-    AISDK -- "Custom fetch via Tauri Channel" --> CMD
-    STORE --> DB
-    APP --> KEY
-    CMD -- "Key-Injected reqwest (rustls)" --> AI
-    EXT -- "Local HTTP MCP" --> ENG
+flowchart TD
+    UI["React 19 · TanStack Query"] --> API["@questpilot/bindings"]
+    UI --> SDK["Vercel AI SDK"]
+    API -->|"Tauri IPC"| HOST["Desktop host · Tauri 2"]
+    SDK -->|"Streaming channel"| HOST
+    HOST -->|"Authenticated requests"| AI["AI providers"]
+    HOST --> DOC["Documents and exams<br/>qp-ingest · qp-typeset"]
+    HOST --> APP["qp-app<br/>Use cases and ports"]
+    HOST -->|"Assemble"| STORE["qp-store<br/>SQLite repositories"]
+    STORE -.->|"Implement ports"| APP
+    APP --> DOM["qp-domain<br/>Grading · FSRS · BKT · Search"]
+    STORE --> DB[("SQLite · WAL")]
+    STORE --> KEY["OS keyring"]
+    STORE --> EMBED["qp-embed<br/>Local vectors"]
+    EXT["External agents"] -->|"Local HTTP"| MCP["qp-mcp"]
+    MCP --> APP
 ```
 
 ### Engineering Highlights
@@ -267,6 +250,9 @@ pnpm run i18n:check && pnpm run i18n:build  # Paraglide bilingual key parity & c
 pnpm run lint && pnpm run format:check      # oxlint (0 warnings) & oxfmt
 pnpm run typecheck                          # Strict TypeScript check
 pnpm run test:unit                          # Vitest unit & contract tests
+pnpm run arch:check && pnpm run arch:check:rust  # Frontend graph and Rust boundaries
+pnpm run test:arch                          # Architecture and cache script fixtures
+pnpm run bindings:check                     # Regenerate IPC bindings and check for drift
 pnpm run build && pnpm run size-check       # Vite 8 build & < 250 KB gzip initial JS budget
 pnpm run test:e2e                           # Playwright end-to-end tests
 pnpm run test:rust                          # Rust workspace unit, property & integration tests
@@ -280,15 +266,15 @@ pnpm run test:rust                          # Rust workspace unit, property & in
 QuestPilot/
 ├── apps/desktop/
 │   ├── messages/                # Paraglide JS 2 bilingual catalogs (zh-CN.json, en.json)
-│   ├── src/                     # React 19 frontend (app, entities, features/{ai-sdk,...}, components, pages)
+│   ├── src/                     # React 19 frontend (app, entities/ai, features, components, pages)
 │   ├── src-tauri/               # Async Tauri 2 shell, ai_proxy streaming proxy, updater, Win shell icons, security allowlist
 │   └── tests/unit/              # Vitest unit & contract tests
 ├── crates/
 │   ├── qp-domain/               # Zero-IO domain models, errors, BLAKE3 dedup, grading, FSRS-5 & BKT
 │   ├── qp-app/                  # Async Ports traits, AppServices & AI study-context builder
-│   ├── qp-store/                # sqlx 0.8 WAL pool, migrations, v1.9 upgrader, change feed & per-profile keyring
+│   ├── qp-store/                # sqlx 0.8 WAL pool, migrations, v1.9 upgrader, change feed, profile keyring and Anki (.apkg) export
 │   ├── qp-embed/                # EmbeddingProvider trait & local n-gram vector search
-│   ├── qp-ingest/               # Word (.docx/.doc), PDF (pdf_oxide), Excel (calamine) & Anki (.apkg)
+│   ├── qp-ingest/               # Word (.docx/.doc), PDF (pdf_oxide), Excel (calamine), CSV and TOML
 │   ├── qp-typeset/              # Offline exam paper Typst/HTML/PDF generator
 │   └── qp-mcp/                  # Local HTTP MCP Server
 ├── packages/bindings/           # Generated tauri-specta TypeScript IPC & Event contract (@questpilot/bindings)

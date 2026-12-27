@@ -146,39 +146,22 @@
 QuestPilot 坚持**单一桌面程序交付、零外挂子进程**，由 TypeScript 体验/AI 流式编排层与模块化 Rust 桌面内核协同驱动（详见唯一生效架构基线 [docs/architecture/target-architecture-v3.md](docs/architecture/target-architecture-v3.md)）：
 
 ```mermaid
-flowchart LR
-    subgraph Renderer["前端渲染与 AI 编排层 (React 19 + Vite 8 + Tailwind v4)"]
-        UI["页面与领域模块\n(TanStack Router · Virtual · Form · XState v5 · ECharts 6 · Paraglide)"]
-        AISDK["Vercel AI SDK 流式编排\n(streamText · Output.array / elementStream · Zod 4 · AbortSignal)"]
-        API["强类型契约层\n(@questpilot/bindings via tauri-specta + TanStack Query 5)"]
-        UI --> AISDK
-        UI --> API
-    end
-
-    subgraph Core["桌面后端内核 (Tauri 2 + Rust 2024 工作区)"]
-        CMD["Tauri 适配壳与安全代理\napps/desktop/src-tauri/\n(ai_proxy 流式通道 · 同源校验 · 自动更新 · Win Shell 图标)"]
-        APP["用例编排层\ncrates/qp-app/\n(异步 Ports · 学情上下文 RAG · 多配置密钥管理)"]
-        DOM["零 IO 领域核心\ncrates/qp-domain/\n(QuestionKind · FSRS-5 · BKT · BLAKE3 去重 · 判分)"]
-        STORE["SQLite 仓储层\ncrates/qp-store/\n(sqlx 0.8 WAL · 嵌入式迁移 · 变更流 · OS 密钥库)"]
-        ENG["专项原生引擎\nqp-ingest (Word/PDF/Excel/Anki)\nqp-embed · qp-typeset · qp-mcp"]
-        CMD --> APP --> DOM
-        APP --> STORE
-        CMD --> ENG
-    end
-
-    subgraph External["本地持久化与外部服务"]
-        DB[("本地 SQLite\n(WAL + VACUUM INTO)")]
-        KEY["操作系统密钥管理器\n(按配置槽位隔离)"]
-        AI["主流 AI 服务商\n(OpenAI · Claude · Gemini · DeepSeek · 千问 · 智谱 · Kimi · 自定义)"]
-        EXT["外部 AI Agent\n(Claude / Cursor / Antigravity)"]
-    end
-
-    API -- "tauri-specta IPC 与 DbChangedEvent" --> CMD
-    AISDK -- "经 Tauri Channel 自定义 fetch" --> CMD
-    STORE --> DB
-    APP --> KEY
-    CMD -- "密钥注入 reqwest (rustls)" --> AI
-    EXT -- "本地 HTTP MCP" --> ENG
+flowchart TD
+    UI["React 19 · TanStack Query"] --> API["@questpilot/bindings"]
+    UI --> SDK["Vercel AI SDK"]
+    API -->|"Tauri IPC"| HOST["桌面宿主 · Tauri 2"]
+    SDK -->|"流式通道"| HOST
+    HOST -->|"注入密钥"| AI["AI 服务商"]
+    HOST --> DOC["文档导入与组卷<br/>qp-ingest · qp-typeset"]
+    HOST --> APP["qp-app<br/>用例与端口"]
+    HOST -->|"装配"| STORE["qp-store<br/>SQLite 仓储"]
+    STORE -.->|"实现端口"| APP
+    APP --> DOM["qp-domain<br/>判分 · FSRS · BKT · 检索"]
+    STORE --> DB[("SQLite · WAL")]
+    STORE --> KEY["系统密钥库"]
+    STORE --> EMBED["qp-embed<br/>本地向量计算"]
+    EXT["外部智能体"] -->|"本地 HTTP"| MCP["qp-mcp"]
+    MCP --> APP
 ```
 
 ### 核心工程实践
@@ -267,6 +250,9 @@ pnpm run i18n:check && pnpm run i18n:build  # Paraglide 双语 key 一致性校�
 pnpm run lint && pnpm run format:check      # oxlint 零告警与 oxfmt 格式校验
 pnpm run typecheck                          # TypeScript 严格类型检查
 pnpm run test:unit                          # Vitest 前端单元与 API 契约测试
+pnpm run arch:check && pnpm run arch:check:rust  # 前端依赖图与 Rust 分层检查
+pnpm run test:arch                          # 架构规则与缓存脚本回归测试
+pnpm run bindings:check                     # 重新导出 IPC 绑定并检查差异
 pnpm run build && pnpm run size-check       # Vite 8 构建与 < 250 KB gzip 首屏预算检查
 pnpm run test:e2e                           # Playwright 端到端测试
 pnpm run test:rust                          # Rust 全工作区单元、属性与集成测试
@@ -280,15 +266,15 @@ pnpm run test:rust                          # Rust 全工作区单元、属性�
 QuestPilot/
 ├── apps/desktop/
 │   ├── messages/                # Paraglide JS 2 双语词条（zh-CN.json / en.json）
-│   ├── src/                     # React 19 前端（app / entities / features/{ai-sdk,...} / components / pages）
+│   ├── src/                     # React 19 前端（app / entities/ai / features / components / pages）
 │   ├── src-tauri/               # 异步 Tauri 2 适配壳、ai_proxy 安全流式代理、自动更新、Win Shell 图标与路径白名单
 │   └── tests/unit/              # Vitest 单元与契约测试
 ├── crates/
 │   ├── qp-domain/               # 零 IO 领域模型、错误码、BLAKE3 查重、判分、FSRS-5 与 BKT
 │   ├── qp-app/                  # 异步 Ports Trait、AppServices 与 AI 学情上下文构建
-│   ├── qp-store/                # sqlx 0.8 WAL 连接池、迁移、旧库升级器、变更流与分配置密钥库
+│   ├── qp-store/                # sqlx 0.8 WAL 连接池、迁移、旧库升级器、变更流、分配置密钥库与 Anki (.apkg) 导出
 │   ├── qp-embed/                # EmbeddingProvider Trait 与本地 n-gram 向量检索
-│   ├── qp-ingest/               # Word（.docx/.doc）、PDF（pdf_oxide）、Excel（calamine）与 Anki（.apkg）
+│   ├── qp-ingest/               # Word（.docx/.doc）、PDF（pdf_oxide）、Excel（calamine）、CSV 和 TOML
 │   ├── qp-typeset/              # 离线试卷 Typst / HTML / PDF 生成器
 │   └── qp-mcp/                  # 本地 HTTP MCP Server
 ├── packages/bindings/           # tauri-specta 自动生成的 TypeScript 契约（@questpilot/bindings）
