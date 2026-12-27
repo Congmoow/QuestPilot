@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use qp_domain::AppError;
+use url::Url;
 
 /// 通用禁重定向客户端（25s 连接超时），供 AI 请求与 AI 安全流式代理共用。
 pub fn shared_no_redirect_client() -> Result<&'static reqwest::Client, String> {
@@ -96,5 +97,64 @@ pub fn shared_update_download_client(
             .get_or_init(|| build(false))
             .as_ref()
             .map_err(|msg| AppError::network(msg.clone()))
+    }
+}
+
+/// WebCollector 图片下载专用客户端，固定复用连接池并保留 SSRF 重定向边界。
+pub fn shared_collector_image_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+                if let Err(reason) =
+                    validate_collector_image_redirect(attempt.url(), attempt.previous().len())
+                {
+                    return attempt.error(reason);
+                }
+                attempt.follow()
+            });
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .redirect(redirect_policy)
+                .build()
+                .map_err(|e| format!("创建图片下载客户端失败: {e}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+pub(crate) fn validate_collector_image_redirect(
+    url: &Url,
+    previous_hops: usize,
+) -> Result<(), &'static str> {
+    if previous_hops >= 5 {
+        return Err("图片重定向次数过多");
+    }
+    if !crate::security::net::is_allowed_public_web_url(url) {
+        return Err("图片重定向目标被安全策略拦截");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shared_collector_image_client, validate_collector_image_redirect};
+    use url::Url;
+
+    #[test]
+    fn collector_image_client_reuses_singleton() {
+        let first = shared_collector_image_client().expect("图片客户端应能初始化") as *const _;
+        let second =
+            shared_collector_image_client().expect("图片客户端应复用已初始化实例") as *const _;
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn collector_image_redirect_rejects_private_hosts_and_excessive_hops() {
+        let private = Url::parse("http://127.0.0.1:38421/image.png").unwrap();
+        let public = Url::parse("https://cdn.example.edu.cn/image.png").unwrap();
+        assert!(validate_collector_image_redirect(&private, 0).is_err());
+        assert!(validate_collector_image_redirect(&public, 5).is_err());
+        assert!(validate_collector_image_redirect(&public, 0).is_ok());
     }
 }

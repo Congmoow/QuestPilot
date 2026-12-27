@@ -28,13 +28,13 @@ use crate::commands::web_collector_pta::{
     self, PtaProblemSetSummary, extract_pta_problem_set_id, is_pintia_host,
 };
 use crate::commands::{SuccessResult, app_data_dir};
+use crate::http_client::shared_collector_image_client;
 use crate::state::AppState;
 
 pub const WEB_COLLECTOR_LABEL: &str = "web-collector";
 pub const DEFAULT_CHAOXING_URL: &str = "https://i.chaoxing.com";
 pub const DEFAULT_PTA_URL: &str = web_collector_pta::DEFAULT_PTA_URL;
 const EXTRACT_TIMEOUT_SECS: u64 = 15;
-const IMAGE_DOWNLOAD_TIMEOUT_SECS: u64 = 15;
 const MAX_CONCURRENT_IMAGE_DOWNLOADS: usize = 6;
 const SESSION_COOKIE_PERSIST_DAYS: u64 = 14;
 pub(super) const COLLECTOR_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -159,10 +159,6 @@ struct ScriptExtractResult {
     cross_origin_frame_urls: Vec<String>,
 }
 
-fn is_blocked_local_host(host: &str) -> bool {
-    crate::security::net::is_blocked_public_web_host(host)
-}
-
 /// 严格校验采集窗允许访问的 URL：仅放行公网 `http/https`，阻止本地文件协议与回环 SSRF。
 pub fn validate_collector_url(raw: &str) -> Result<Url, AppError> {
     let trimmed = raw.trim();
@@ -192,8 +188,7 @@ pub fn validate_collector_url(raw: &str) -> Result<Url, AppError> {
             "仅支持 http:// 或 https:// 网页地址",
         ));
     }
-    let host = parsed.host_str().unwrap_or_default();
-    if is_blocked_local_host(host) {
+    if !crate::security::net::is_allowed_public_web_url(&parsed) {
         return Err(AppError::new(
             ErrorCode::UnauthorizedPath,
             "Security",
@@ -430,20 +425,8 @@ async fn download_and_localize_images(
         return (HashMap::new(), 0, 0, Vec::new());
     }
 
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(IMAGE_DOWNLOAD_TIMEOUT_SECS))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                return attempt.error("图片重定向次数过多");
-            }
-            if validate_collector_url(attempt.url().as_str()).is_err() {
-                return attempt.error("图片重定向目标被安全策略拦截");
-            }
-            attempt.follow()
-        }))
-        .build()
-    {
-        Ok(c) => Arc::new(c),
+    let client = match shared_collector_image_client() {
+        Ok(c) => c,
         Err(err) => {
             let mut map = HashMap::new();
             for item in &images {
@@ -462,7 +445,6 @@ async fn download_and_localize_images(
     let mut tasks = Vec::with_capacity(images.len());
 
     for item in images {
-        let client = client.clone();
         let semaphore = semaphore.clone();
         let media_dir = media_dir.clone();
         let win_clone = win.clone();
@@ -649,12 +631,10 @@ pub async fn web_collector_open(
     .user_agent(COLLECTOR_USER_AGENT)
     .on_navigation(|nav_url| {
         nav_url.as_str() == "about:blank"
-            || (matches!(nav_url.scheme(), "http" | "https")
-                && !is_blocked_local_host(nav_url.host_str().unwrap_or_default()))
+            || crate::security::net::is_allowed_public_web_url(nav_url)
     })
     .on_new_window(move |new_url, _features| {
-        if matches!(new_url.scheme(), "http" | "https")
-            && !is_blocked_local_host(new_url.host_str().unwrap_or_default())
+        if crate::security::net::is_allowed_public_web_url(&new_url)
             && let Some(win) = app_for_new_win.get_webview_window(WEB_COLLECTOR_LABEL)
         {
             let _ = win.navigate(new_url);

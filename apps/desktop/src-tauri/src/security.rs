@@ -299,6 +299,14 @@ pub mod net {
         }
         false
     }
+
+    /// 校验采集窗口及图片重定向使用的公共 HTTP URL。
+    pub fn is_allowed_public_web_url(url: &Url) -> bool {
+        matches!(url.scheme(), "http" | "https")
+            && url
+                .host_str()
+                .is_some_and(|host| !is_blocked_public_web_host(host))
+    }
 }
 
 #[cfg(test)]
