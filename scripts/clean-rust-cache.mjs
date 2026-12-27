@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -77,7 +77,17 @@ function parseArgs(argv) {
     } else if (arg === '--min-age-sec') {
       opts.minAgeSec = Number.parseFloat(argv[++i]);
     } else if (arg === '--profile') {
-      opts.profiles.push(argv[++i]);
+      const name = argv[++i];
+      const parts = name?.split(/[\\/]/);
+      if (
+        !parts ||
+        parts.some((part) => !part || part === '.' || part === '..' || part.includes(':'))
+      ) {
+        throw new Error(
+          '--profile 必须是 target 内的相对目录名，例如 debug 或 <target-triple>/debug',
+        );
+      }
+      opts.profiles.push(path.join(...parts));
     } else if (arg === '--target-dir') {
       opts.targetDir = path.resolve(argv[++i]);
     } else {
@@ -500,9 +510,23 @@ function planProfileCleanup(profileDir, opts, nowMs) {
   };
 }
 
-function removePathSafe(targetPath, isDir) {
+// 先校验整个清理计划的入口，执行删除前再核对一次，避免跟随父目录的符号链接或联接点。
+function verifyCachePath(targetDir, entryPath) {
+  const relative = path.relative(targetDir, entryPath);
+  if (
+    !relative ||
+    relative === '..' ||
+    relative.startsWith('..' + path.sep) ||
+    path.isAbsolute(relative) ||
+    path.relative(entryPath, realpathSync.native(entryPath)) !== ''
+  ) {
+    throw new Error('缓存路径越界或包含目录链接: ' + entryPath);
+  }
+}
+
+function removePathSafe(targetDir, targetPath, isDir) {
   try {
-    // 校验非符号链接，防止越界
+    verifyCachePath(targetDir, targetPath);
     const lst = lstatSync(targetPath);
     if (lst.isSymbolicLink()) return { ok: false, reason: 'symlink skipped' };
     rmSync(targetPath, { recursive: isDir, force: true, maxRetries: 2, retryDelay: 80 });
@@ -526,17 +550,18 @@ function main() {
     return;
   }
 
-  const targetDir = opts.targetDir
+  const requestedDir = opts.targetDir
     ? opts.targetDir
     : process.env.CARGO_TARGET_DIR
       ? path.resolve(process.env.CARGO_TARGET_DIR)
       : path.join(rootDir, 'target');
 
-  if (!existsSync(targetDir)) {
-    console.log(`[clean-rust-cache] target 目录不存在，无需清理: ${targetDir}`);
+  if (!existsSync(requestedDir)) {
+    console.log(`[clean-rust-cache] target 目录不存在，无需清理: ${requestedDir}`);
     return;
   }
 
+  const targetDir = realpathSync.native(requestedDir);
   if (!looksLikeCargoTargetDir(targetDir)) {
     console.error(
       `[clean-rust-cache] 安全中止：目标目录不像有效的 Cargo target 目录: ${targetDir}`,
@@ -544,8 +569,21 @@ function main() {
     process.exit(1);
   }
 
-  const profileDirs = discoverProfileDirs(targetDir, opts.profiles);
-  if (profileDirs.length === 0) {
+  const profileDirs = new Set(discoverProfileDirs(targetDir, opts.profiles));
+  try {
+    for (const dir of profileDirs) {
+      verifyCachePath(targetDir, dir);
+      for (const category of ['build', 'deps', 'incremental']) {
+        const entryPath = path.join(dir, category);
+        if (existsSync(entryPath)) verifyCachePath(targetDir, entryPath);
+      }
+    }
+  } catch (err) {
+    console.error('[clean-rust-cache] 安全中止：' + err.message);
+    process.exitCode = 1;
+    return;
+  }
+  if (profileDirs.size === 0) {
     console.log(`[clean-rust-cache] 未发现可清理的 profile 目录: ${targetDir}`);
     return;
   }
@@ -596,14 +634,14 @@ function main() {
 
     if (!opts.dryRun) {
       for (const fileItem of plan.filesToRemove) {
-        const res = removePathSafe(fileItem.path, false);
+        const res = removePathSafe(targetDir, fileItem.path, false);
         if (!res.ok) {
           failedCount += 1;
           console.warn(`  [WARN] 跳过文件 ${fileItem.path}: ${res.reason}`);
         }
       }
       for (const dirItem of plan.dirsToRemove) {
-        const res = removePathSafe(dirItem.path, true);
+        const res = removePathSafe(targetDir, dirItem.path, true);
         if (!res.ok) {
           failedCount += 1;
           console.warn(`  [WARN] 跳过目录 ${dirItem.path}: ${res.reason}`);
