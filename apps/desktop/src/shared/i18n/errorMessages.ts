@@ -5,6 +5,40 @@ export type LocalizedErrorMessage = {
   en: string;
 };
 
+type ErrorLike = {
+  code?: unknown;
+  kind?: unknown;
+  message?: unknown;
+};
+
+const SENSITIVE_MESSAGE_RE =
+  /(?:api[_-]?key|authorization|bearer\s|token\s*[=:]|secret\s*[=:]|password\s*[=:]|[a-z]:[\\/]|data:image\/|\bsk-[a-z0-9_-]{8,}\b|(?:^|[\s(])(?:\\\\|\/)[^\s]+)/i;
+
+const SAFE_BUSINESS_CODE_KINDS: Record<string, string> = {
+  VALIDATION_FAILED: 'Validation',
+  INVALID_BANK_NAME: 'Validation',
+  INVALID_QUESTION_TYPE: 'Validation',
+  EMPTY_QUESTION_CONTENT: 'Validation',
+  INVALID_OPTIONS: 'Validation',
+  INVALID_ANSWER: 'Validation',
+  BLANK_COUNT_MISMATCH: 'Validation',
+  INVALID_THEME: 'Validation',
+  INVALID_DRAFT: 'Validation',
+  EMPTY_MESSAGES: 'Validation',
+  NOT_FOUND: 'NotFound',
+  BANK_NOT_FOUND: 'NotFound',
+  QUESTION_NOT_FOUND: 'NotFound',
+  PROMPT_NOT_FOUND: 'NotFound',
+  CHAT_NOT_FOUND: 'NotFound',
+  DEFAULT_PROMPT_PROTECTED: 'Conflict',
+};
+
+const isSafeDisplayMessage = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  const message = value.trim();
+  return message.length > 0 && message.length <= 240 && !SENSITIVE_MESSAGE_RE.test(message);
+};
+
 /**
  * 后端 `ErrorCode` 的穷举式多语言提示表。
  * 使用 `Record<ErrorCode, ...>` 确保后端新增错误码时前端编译期立即可见。
@@ -107,8 +141,8 @@ export const ERROR_CODE_MESSAGES: Record<ErrorCode, LocalizedErrorMessage> = {
     en: 'AI service request failed. Please check network or API settings.',
   },
   IO_ERROR: {
-    'zh-CN': '文件读写失败，请检查权限或磁盘空间。',
-    en: 'File I/O error. Please check permissions and disk space.',
+    'zh-CN': '本地操作失败，请检查设置或稍后重试。',
+    en: 'Local operation failed. Please check your settings or try again.',
   },
   INTERNAL_ERROR: {
     'zh-CN': '内部错误，请稍后重试。',
@@ -121,4 +155,39 @@ export function lookupErrorMessage(code: string, locale: 'zh-CN' | 'en'): string
     return ERROR_CODE_MESSAGES[code as ErrorCode][locale];
   }
   return undefined;
+}
+
+/**
+ * 将 IPC、浏览器桥和原生 Error 统一转换为可直接展示的安全文案。
+ * 结构化错误优先使用错误码映射，避免把路径、密钥或上游响应细节泄漏到 UI。
+ */
+export function getErrorMessage(
+  error: unknown,
+  fallback: string,
+  locale: 'zh-CN' | 'en' = 'zh-CN',
+): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as ErrorLike;
+    const code = typeof candidate.code === 'string' ? candidate.code : '';
+    const mapped = code ? lookupErrorMessage(code, locale) : undefined;
+    const kind = typeof candidate.kind === 'string' ? candidate.kind : '';
+    if (mapped) {
+      if (
+        locale === 'zh-CN' &&
+        SAFE_BUSINESS_CODE_KINDS[code] === kind &&
+        isSafeDisplayMessage(candidate.message)
+      ) {
+        return candidate.message.trim();
+      }
+      return mapped;
+    }
+    if (locale === 'zh-CN' && kind === 'Validation' && isSafeDisplayMessage(candidate.message)) {
+      return candidate.message.trim();
+    }
+  }
+
+  if (error instanceof Error && isSafeDisplayMessage(error.message)) {
+    return error.message.trim();
+  }
+  return fallback;
 }

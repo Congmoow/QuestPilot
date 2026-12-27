@@ -5,6 +5,7 @@ import { useMachine } from '@xstate/react';
 import { toast } from 'sonner';
 import api from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
+import { translateAppError } from '../../../shared/i18n/locale';
 import type { WrongBookPracticeResult } from '../../../api';
 import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import type { PracticeQuestion, PracticeResultView } from '../../../types/viewModels';
@@ -82,7 +83,7 @@ export const useWrongBook = () => {
   const total = itemsPage?.total ?? 0;
   const totalPages = itemsPage?.totalPages ?? 0;
   const page = totalPages > 0 && requestedPage > totalPages ? totalPages : requestedPage;
-  const loadError = itemsError instanceof Error ? itemsError.message : null;
+  const loadError = itemsError ? translateAppError(itemsError, '加载错题本失败') : null;
   const loading = fetchingItems || startingPractice;
 
   // 练习中途防止误关窗口丢失进度
@@ -193,7 +194,7 @@ export const useWrongBook = () => {
       send({ type: 'START_SESSION', bankId: selectedBankId, questions: shuffled });
     } catch (error) {
       console.error('加载错题练习失败:', error);
-      toast.error(error instanceof Error ? error.message : '加载错题练习失败');
+      toast.error(translateAppError(error, '加载错题练习失败'));
     } finally {
       setStartingPractice(false);
     }
@@ -311,7 +312,7 @@ export const useWrongBook = () => {
       toast.success('已从错题本移除');
     } catch (error) {
       console.error('移除错题失败:', error);
-      toast.error(error instanceof Error ? error.message : '移除错题失败');
+      toast.error(translateAppError(error, '移除错题失败'));
     } finally {
       setRemovingId(null);
     }
@@ -324,7 +325,7 @@ export const useWrongBook = () => {
       toast.success('已清空错题本');
     } catch (error) {
       console.error('清空错题本失败:', error);
-      toast.error(error instanceof Error ? error.message : '清空错题本失败');
+      toast.error(translateAppError(error, '清空错题本失败'));
       throw error;
     }
   };

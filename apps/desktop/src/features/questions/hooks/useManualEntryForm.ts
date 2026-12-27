@@ -9,6 +9,7 @@ import { useQuestionMutations } from '../../../entities/questions/useQuestions';
 import { countFillBlanks } from '../../../lib/fillBlank';
 import { QUESTION_TYPE_SPECS } from '../../../lib/questionTypes';
 import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
+import { translateAppError } from '../../../shared/i18n/locale';
 import {
   buildManualEntrySubmitPayload,
   validateManualEntry,
@@ -51,9 +52,6 @@ export const questionTypes: QuestionTypeTab[] = QUESTION_TYPE_SPECS.map((spec) =
   id: spec.id,
   label: spec.label,
 }));
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
 
 const syncFillLength = (fillAnswers: string[], blankCount: number): string[] => {
   const next = fillAnswers.slice(0, blankCount);
@@ -289,7 +287,7 @@ export const useManualEntryForm = () => {
       });
       toast.success('题目提交成功，可继续录入下一题');
     } catch (err) {
-      const msg = errorMessage(err, '提交失败，请重试');
+      const msg = translateAppError(err, '提交失败，请重试');
       setErrors([msg]);
       toast.error(msg);
     } finally {
@@ -314,7 +312,7 @@ export const useManualEntryForm = () => {
       await saveDraft(draftData);
       toast.success('草稿已保存');
     } catch (err) {
-      const msg = errorMessage(err, '保存草稿失败');
+      const msg = translateAppError(err, '保存草稿失败');
       setErrors([msg]);
       toast.error(msg);
     } finally {

@@ -3,6 +3,7 @@ import type { Question, QuestionType } from '../../../api';
 import CodeAwareText from '../../../components/CodeAwareText';
 import { cn } from '../../../lib/utils';
 import { parseUtcDate } from '../../../lib/date';
+import { QUESTION_TYPE_LABEL_MAP } from '../../../lib/questionTypes';
 import {
   ActionButton,
   ScrollArea,
@@ -16,13 +17,7 @@ import {
   StatusBadge,
 } from '../../../components/ui';
 
-const typeMap: Record<QuestionType, string> = {
-  single: '单选题',
-  multiple: '多选题',
-  boolean: '判断题',
-  fill: '填空题',
-  short: '简答题',
-};
+const typeMap: Record<QuestionType, string> = QUESTION_TYPE_LABEL_MAP;
 
 const typeVariants: Record<
   QuestionType,

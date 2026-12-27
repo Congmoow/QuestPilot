@@ -7,6 +7,7 @@ import api, {
   type WebCollectorStatus,
 } from '../../../api';
 import { getBrowserDevMode } from '../../../lib/desktopRuntime';
+import { translateAppError } from '../../../shared/i18n/locale';
 import { normalizeCollectedQuestions } from '../utils/normalizeExtracted';
 
 export const CHAOXING_HOME_URL = 'https://i.chaoxing.com';
@@ -119,7 +120,7 @@ export function useWebCollector({
       setStatus(next);
       if (next.url) setUrlInput(next.url);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '打开网页采集窗口失败');
+      const msg = translateAppError(err, '打开网页采集窗口失败');
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -142,7 +143,7 @@ export function useWebCollector({
         toast.success(`已读取 ${list.length} 个 PTA 题集，选择后可直达采集`);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '加载 PTA 题集列表失败');
+      const msg = translateAppError(err, '加载 PTA 题集列表失败');
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -160,7 +161,7 @@ export function useWebCollector({
       setStatus(next);
       if (next.url) setUrlInput(next.url);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '网页跳转失败');
+      const msg = translateAppError(err, '网页跳转失败');
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -175,7 +176,7 @@ export function useWebCollector({
       setStatus(next);
       if (next.url) setUrlInput(next.url);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '操作采集窗口失败');
+      const msg = translateAppError(err, '操作采集窗口失败');
       setErrorMessage(msg);
       toast.error(msg);
     }
@@ -233,7 +234,7 @@ export function useWebCollector({
           toast.warning('当前页未检测到可提取的题目，请确认已进入已批阅作业或测验详情页');
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err || '提取当前页题目失败');
+        const msg = translateAppError(err, '提取当前页题目失败');
         setErrorMessage(msg);
         toast.error(msg);
       } finally {
@@ -276,7 +277,7 @@ export function useWebCollector({
       }
       await onParseRawTextWithAi(rawText);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '提取当前页正文失败');
+      const msg = translateAppError(err, '提取当前页正文失败');
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -293,7 +294,7 @@ export function useWebCollector({
       setClearSessionConfirmOpen(false);
       toast.success('已清除网页采集窗口登录态，下次需要重新登录');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '清除登录态失败');
+      const msg = translateAppError(err, '清除登录态失败');
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -306,7 +307,7 @@ export function useWebCollector({
       await api.webCollector.close();
       setStatus(INITIAL_STATUS);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '关闭采集窗口失败');
+      const msg = translateAppError(err, '关闭采集窗口失败');
       toast.error(msg);
     }
   }, []);

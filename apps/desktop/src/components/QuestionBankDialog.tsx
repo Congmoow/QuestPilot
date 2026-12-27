@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import Dialog from './Dialog';
 import { ActionButton, AlertBanner, Field, TextareaInput, TextInput } from './ui';
 import type { CreateQuestionBankInput, QuestionBank } from '../api';
+import { translateAppError } from '../shared/i18n/locale';
 
 /**
  * 题库表单对话框组件
@@ -24,10 +25,6 @@ type QuestionBankDialogProps = {
   onSubmit: (data: CreateQuestionBankInput) => Promise<void>;
   initialData?: Partial<Pick<QuestionBank, 'id' | 'name' | 'description'>> | null;
   loading?: boolean;
-};
-
-const errorMessage = (error: unknown, fallback: string) => {
-  return error instanceof Error ? error.message : fallback;
 };
 
 type QuestionBankFormProps = Omit<QuestionBankDialogProps, 'open'> & {
@@ -75,7 +72,7 @@ function QuestionBankForm({
       });
       onClose();
     } catch (err) {
-      setErrors({ submit: errorMessage(err, '操作失败') });
+      setErrors({ submit: translateAppError(err, '操作失败') });
     }
   };
 

@@ -16,6 +16,7 @@ import {
   quizSessionMachine,
 } from '../../../entities/practice/quizSessionMachine';
 import { useQuizAiGrading } from '../../../entities/practice/useQuizAiGrading';
+import { translateAppError } from '../../../shared/i18n/locale';
 
 export type PracticeLimitOption = 10 | 20 | 50 | 1000;
 
@@ -99,7 +100,7 @@ export const usePractice = () => {
       send({ type: 'START_SESSION', bankId, questions: shuffled });
     } catch (error) {
       console.error('加载题目失败:', error);
-      toast.error(error instanceof Error ? error.message : '加载题目失败，请重试');
+      toast.error(translateAppError(error, '加载题目失败，请重试'));
     } finally {
       setLoading(false);
     }

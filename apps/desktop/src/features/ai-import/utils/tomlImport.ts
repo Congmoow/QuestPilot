@@ -1,27 +1,10 @@
 import { parse } from 'smol-toml';
-import type { CreateQuestionInput, QuestionOption, QuestionType } from '../../../api';
+import type { CreateQuestionInput, QuestionOption } from '../../../api';
 import { countFillBlanks } from '../../../lib/fillBlank';
+import { QUESTION_TYPE_ALIAS_MAP } from '../../../lib/questionTypes';
 import { normalizeBooleanAnswer, normalizeChoiceAnswer } from './normalize';
 
 type RawTomlQuestion = Record<string, unknown>;
-
-const TOML_TYPE_MAP: Record<string, QuestionType> = {
-  单选题: 'single',
-  单选: 'single',
-  single: 'single',
-  多选题: 'multiple',
-  多选: 'multiple',
-  multiple: 'multiple',
-  判断题: 'boolean',
-  判断: 'boolean',
-  boolean: 'boolean',
-  填空题: 'fill',
-  填空: 'fill',
-  fill: 'fill',
-  简答题: 'short',
-  简答: 'short',
-  short: 'short',
-};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -59,7 +42,7 @@ const normalizeOptions = (options: unknown): QuestionOption[] | null => {
 
 const normalizeTomlQuestion = (item: RawTomlQuestion, index: number): CreateQuestionInput => {
   const type = pick(item, ['type', '题型']) ?? 'short';
-  const normalizedType = TOML_TYPE_MAP[String(type)] || 'short';
+  const normalizedType = QUESTION_TYPE_ALIAS_MAP[String(type)] || 'short';
   const content = String(pick(item, ['content', '题目', 'question']) ?? '');
   const answer = pick(item, ['answer', '答案']) ?? '';
   const analysis = String(pick(item, ['analysis', '解析']) ?? '');

@@ -47,13 +47,9 @@ const KnowledgeManageDialog = lazy(
   () => import('../../../entities/knowledge/components/KnowledgeManageDialog'),
 );
 
-const typeMap: Record<QuestionType, { label: string }> = {
-  single: { label: QUESTION_TYPE_LABEL_MAP.single },
-  multiple: { label: QUESTION_TYPE_LABEL_MAP.multiple },
-  boolean: { label: QUESTION_TYPE_LABEL_MAP.boolean },
-  fill: { label: QUESTION_TYPE_LABEL_MAP.fill },
-  short: { label: QUESTION_TYPE_LABEL_MAP.short },
-};
+const typeMap: Record<QuestionType, { label: string }> = Object.fromEntries(
+  Object.entries(QUESTION_TYPE_LABEL_MAP).map(([type, label]) => [type, { label }]),
+) as Record<QuestionType, { label: string }>;
 
 type TypeFilterValue = QuestionType | 'all';
 

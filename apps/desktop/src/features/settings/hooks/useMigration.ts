@@ -8,9 +8,7 @@ import type {
   LegacyDatabaseStatus,
   SnapshotResult,
 } from '../../../api';
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
+import { translateAppError } from '../../../shared/i18n/locale';
 
 const buildSnapshotPath = (dbTargetPath: string): string => {
   const sep = dbTargetPath.includes('\\') ? '\\' : '/';
@@ -43,7 +41,7 @@ export const useMigration = () => {
       setMigrationStatus(status);
       if (health) setDbHealth(health);
     } catch (error) {
-      setMigrationError(errorMessage(error, '读取旧库迁移状态失败'));
+      setMigrationError(translateAppError(error, '读取旧库迁移状态失败'));
     } finally {
       setLoadingMigrationStatus(false);
     }
@@ -59,7 +57,7 @@ export const useMigration = () => {
         }
       })
       .catch((error) => {
-        if (!cancelled) setMigrationError(errorMessage(error, '读取旧库迁移状态失败'));
+        if (!cancelled) setMigrationError(translateAppError(error, '读取旧库迁移状态失败'));
       })
       .finally(() => {
         if (!cancelled) setLoadingMigrationStatus(false);
@@ -83,7 +81,7 @@ export const useMigration = () => {
       setSnapshotResult(result);
       toast.success('已创建一致的 WAL 数据库快照备份');
     } catch (error) {
-      const msg = errorMessage(error, '创建数据库快照失败');
+      const msg = translateAppError(error, '创建数据库快照失败');
       toast.error(msg);
     } finally {
       setCreatingSnapshot(false);
@@ -100,7 +98,7 @@ export const useMigration = () => {
       toast.success('已完成备份并使用旧库替换，建议重启应用确认数据');
       await loadMigrationStatus();
     } catch (error) {
-      const msg = errorMessage(error, '备份并替换旧库失败');
+      const msg = translateAppError(error, '备份并替换旧库失败');
       setMigrationError(msg);
       toast.error(msg);
     } finally {

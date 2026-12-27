@@ -5,7 +5,7 @@ import {
   setLocale as setParaglideLocale,
 } from '../../paraglide/runtime';
 import * as m from '../../paraglide/messages';
-import { lookupErrorMessage } from './errorMessages';
+import { getErrorMessage } from './errorMessages';
 
 export type LocaleCode = 'zh-CN' | 'en';
 
@@ -138,18 +138,5 @@ export function useLocale() {
  * 将 Rust 后端返回的结构化 `AppError` 翻译为当前语言的友好提示。
  */
 export function translateAppError(error: unknown, fallback?: string): string {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = String((error as { code?: unknown }).code);
-    const message =
-      'message' in error && typeof (error as { message?: unknown }).message === 'string'
-        ? (error as { message: string }).message
-        : '';
-    if (message) return message;
-    const mapped = lookupErrorMessage(code, currentRuntimeLocale);
-    if (mapped) return mapped;
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return fallback ?? m.error_database();
+  return getErrorMessage(error, fallback ?? m.error_database(), currentRuntimeLocale);
 }

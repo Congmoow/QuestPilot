@@ -12,6 +12,7 @@ import TitleBar from '../components/TitleBar';
 import { Toaster, TooltipProvider } from '../components/ui';
 import { useDbChangeSync } from '../entities/db/useDbChangeSync';
 import { cn } from '../lib/utils';
+import { QUESTION_TYPE_IDS } from '../lib/questionTypes';
 import * as m from '../paraglide/messages';
 import { useLocale } from '../shared/i18n/locale';
 
@@ -29,7 +30,7 @@ const ActivityLogs = lazy(() => import('../pages/ActivityLogs'));
 export const questionPreviewSearchSchema = z.object({
   bankId: z.coerce.number().int().positive().optional().catch(undefined),
   page: z.coerce.number().int().positive().optional().catch(undefined),
-  type: z.enum(['single', 'multiple', 'boolean', 'fill', 'short']).optional().catch(undefined),
+  type: z.enum(QUESTION_TYPE_IDS).optional().catch(undefined),
   q: z.string().optional().catch(undefined),
 });
 

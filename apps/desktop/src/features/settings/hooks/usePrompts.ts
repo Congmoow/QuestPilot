@@ -4,9 +4,7 @@ import { toast } from 'sonner';
 import api from '../../../api';
 import type { Prompt } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
+import { translateAppError } from '../../../shared/i18n/locale';
 
 export const usePrompts = () => {
   const qc = useQueryClient();
@@ -70,7 +68,7 @@ export const usePrompts = () => {
       resetPromptForm();
     } catch (error) {
       console.error('保存 Prompt 失败:', error);
-      toast.error(errorMessage(error, '保存 Prompt 失败'));
+      toast.error(translateAppError(error, '保存 Prompt 失败'));
     }
   };
 
@@ -101,7 +99,7 @@ export const usePrompts = () => {
       handleCloseDeletePromptDialog();
       toast.success('Prompt 已删除');
     } catch (error) {
-      toast.error(errorMessage(error, '删除 Prompt 失败'));
+      toast.error(translateAppError(error, '删除 Prompt 失败'));
       throw error;
     }
   };

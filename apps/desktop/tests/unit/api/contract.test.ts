@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { AI_PROVIDERS } from '../../../src/features/settings/utils/providers';
 import { TYPE_LABELS } from '../../../src/lib/questionLabels';
@@ -23,17 +24,43 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const BINDINGS_PATH = path.join(REPO_ROOT, 'packages', 'bindings', 'src', 'index.ts');
 const API_DIR = path.join(REPO_ROOT, 'apps', 'desktop', 'src', 'api');
 
-function extractBindingsCommands(source: string): string[] {
-  const start = source.indexOf('export const commands = {');
-  if (start < 0) throw new Error('Could not find `export const commands = {` in bindings');
-  const end = source.indexOf('\n};', start);
-  if (end < 0) throw new Error('Could not find closing `};` for `commands` in bindings');
-  const block = source.slice(start, end);
-  const names: string[] = [];
-  for (const match of block.matchAll(/^\s*([a-zA-Z0-9_]+):\s*\(/gm)) {
-    names.push(match[1]);
-  }
-  return names;
+function createContractProgram(): ts.Program {
+  const configPath = path.join(REPO_ROOT, 'apps', 'desktop', 'tsconfig.json');
+  const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (configFile.error) throw new Error('Unable to read desktop tsconfig');
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, path.dirname(configPath));
+  return ts.createProgram([...parsed.fileNames, BINDINGS_PATH], {
+    ...parsed.options,
+    skipLibCheck: true,
+    noEmit: true,
+  });
+}
+
+function symbolKey(checker: ts.TypeChecker, symbol: ts.Symbol): string {
+  const resolved = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  return checker.getFullyQualifiedName(resolved);
+}
+
+function extractBindingsCommands(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const symbol = getBindingsCommandsSymbol(program);
+  return checker
+    .getPropertiesOfType(checker.getTypeOfSymbolAtLocation(symbol, symbol.valueDeclaration!))
+    .map((item) => item.name);
+}
+
+function getBindingsCommandsSymbol(program: ts.Program): ts.Symbol {
+  const sourceFile = program.getSourceFile(BINDINGS_PATH);
+  if (!sourceFile) throw new Error('Could not load generated bindings');
+  const declaration = sourceFile.statements
+    .flatMap((statement) =>
+      ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [],
+    )
+    .find((item) => ts.isIdentifier(item.name) && item.name.text === 'commands');
+  if (!declaration) throw new Error('Could not find the generated commands object');
+  const symbol = program.getTypeChecker().getSymbolAtLocation(declaration.name);
+  if (!symbol) throw new Error('Could not resolve generated commands symbol');
+  return symbol;
 }
 
 function extractBindingsErrorCodes(source: string): string[] {
@@ -42,18 +69,118 @@ function extractBindingsErrorCodes(source: string): string[] {
   return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
-function readApiSources(dir: string): string {
-  const parts: string[] = [];
-  for (const entry of fs.readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    const stat = fs.statSync(full);
-    if (stat.isDirectory()) {
-      parts.push(readApiSources(full));
-    } else if (/\.tsx?$/.test(entry)) {
-      parts.push(fs.readFileSync(full, 'utf8'));
-    }
+function collectCommandCalls(
+  sourceFiles: readonly ts.SourceFile[],
+  checker: ts.TypeChecker | null,
+  reachableExports: ReadonlySet<string>,
+  bindingsCommandsKey: string | null,
+): Set<string> {
+  const names = new Set<string>();
+  for (const sourceFile of sourceFiles) {
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === 'commands'
+      ) {
+        if (
+          checker &&
+          bindingsCommandsKey &&
+          (!checker.getSymbolAtLocation(node.expression.expression) ||
+            symbolKey(checker, checker.getSymbolAtLocation(node.expression.expression)!) !==
+              bindingsCommandsKey)
+        ) {
+          ts.forEachChild(node, visit);
+          return;
+        }
+        let current: ts.Node | undefined = node;
+        while (current && current !== sourceFile) {
+          if (ts.isFunctionDeclaration(current) && current.name) {
+            const symbol = checker?.getSymbolAtLocation(current.name);
+            if (!checker || (symbol && reachableExports.has(symbolKey(checker, symbol))))
+              names.add(node.expression.name.text);
+            break;
+          }
+          if (
+            ts.isVariableDeclaration(current) &&
+            ts.isIdentifier(current.name) &&
+            current.initializer &&
+            (ts.isArrowFunction(current.initializer) ||
+              ts.isFunctionExpression(current.initializer))
+          ) {
+            const symbol = checker?.getSymbolAtLocation(current.name);
+            if (!checker || (symbol && reachableExports.has(symbolKey(checker, symbol))))
+              names.add(node.expression.name.text);
+            break;
+          }
+          current = current.parent;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
   }
-  return parts.join('\n');
+  return names;
+}
+
+function collectReachableApiCommandCalls(program: ts.Program): Set<string> {
+  const checker = program.getTypeChecker();
+  const indexFile = program.getSourceFile(path.join(API_DIR, 'index.ts'));
+  if (!indexFile) throw new Error('Could not load API facade');
+  const indexSymbol = checker.getSymbolAtLocation(indexFile);
+  if (!indexSymbol) throw new Error('Could not resolve API facade symbol');
+  const reachableExports = new Set(
+    checker.getExportsOfModule(indexSymbol).map((symbol) => symbolKey(checker, symbol)),
+  );
+  const bindingsCommandsKey = symbolKey(checker, getBindingsCommandsSymbol(program));
+  const sourceFiles = program
+    .getSourceFiles()
+    .filter((sourceFile) =>
+      path
+        .resolve(sourceFile.fileName)
+        .toLowerCase()
+        .startsWith(path.resolve(API_DIR).toLowerCase()),
+    );
+  return collectCommandCalls(sourceFiles, checker, reachableExports, bindingsCommandsKey);
+}
+
+function collectSyntheticCommandCalls(source: string, bindingsCommandsKey: string): Set<string> {
+  const fileName = path.join(REPO_ROOT, 'synthetic-contract.ts');
+  const options: ts.CompilerOptions = {
+    target: ts.ScriptTarget.Latest,
+    module: ts.ModuleKind.ESNext,
+    noEmit: true,
+    noLib: true,
+    noResolve: true,
+  };
+  const host = ts.createCompilerHost(options);
+  const originalReadFile = host.readFile.bind(host);
+  const originalFileExists = host.fileExists.bind(host);
+  const originalGetSourceFile = host.getSourceFile.bind(host);
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  host.readFile = (name) =>
+    path.resolve(name).toLowerCase() === fileName.toLowerCase() ? source : originalReadFile(name);
+  host.fileExists = (name) =>
+    path.resolve(name).toLowerCase() === fileName.toLowerCase() || originalFileExists(name);
+  host.getSourceFile = (name, languageVersion, onError, shouldCreateNewSourceFile) =>
+    path.resolve(name).toLowerCase() === fileName.toLowerCase()
+      ? sourceFile
+      : originalGetSourceFile(name, languageVersion, onError, shouldCreateNewSourceFile);
+  const program = ts.createProgram([fileName], options, host);
+  const checker = program.getTypeChecker();
+  const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
+  if (!moduleSymbol) throw new Error('Could not resolve synthetic module');
+  const exports = new Set(
+    checker.getExportsOfModule(moduleSymbol).map((symbol) => symbolKey(checker, symbol)),
+  );
+  return collectCommandCalls([sourceFile], checker, exports, bindingsCommandsKey);
 }
 
 /**
@@ -64,15 +191,15 @@ const INTENTIONALLY_UNWRAPPED_COMMANDS = new Set<string>(['aiImportQuestionsDire
 
 describe('Cross-layer API & metadata contracts', () => {
   const bindingsSource = fs.readFileSync(BINDINGS_PATH, 'utf8');
+  const contractProgram = createContractProgram();
 
   it('covers every generated bindings command inside apps/desktop/src/api/', () => {
-    const commandNames = extractBindingsCommands(bindingsSource);
+    const commandNames = extractBindingsCommands(contractProgram);
     expect(commandNames.length).toBeGreaterThan(50);
 
-    const apiSource = readApiSources(API_DIR);
+    const apiCalls = collectReachableApiCommandCalls(contractProgram);
     const uncovered = commandNames.filter(
-      (name) =>
-        !INTENTIONALLY_UNWRAPPED_COMMANDS.has(name) && !apiSource.includes(`commands.${name}`),
+      (name) => !INTENTIONALLY_UNWRAPPED_COMMANDS.has(name) && !apiCalls.has(name),
     );
     expect(uncovered).toEqual([]);
     for (const allowed of INTENTIONALLY_UNWRAPPED_COMMANDS) {
@@ -130,5 +257,32 @@ describe('Cross-layer API & metadata contracts', () => {
         expect(QUESTION_TYPE_ALIAS_MAP[alias]).toBe(spec.id);
       }
     }
+  });
+
+  it('detects only real commands calls and ignores comments, strings, and unrelated properties', () => {
+    const bindingsCommandsKey = symbolKey(
+      contractProgram.getTypeChecker(),
+      getBindingsCommandsSymbol(contractProgram),
+    );
+    expect([
+      ...collectSyntheticCommandCalls(
+        `
+          const commands = { good: () => undefined };
+          const text = "commands.fake()";
+          // commands.comment();
+          interface ReadonlyHolder { readonly commands: { fake(): void } }
+          declare const holder: ReadonlyHolder;
+          holder.commands.fake();
+          export const good = () => commands.good();
+        `,
+        bindingsCommandsKey,
+      ),
+    ]).toEqual([]);
+  });
+
+  it('uses the runtime question type schema and options as the contract source', async () => {
+    const { QuestionTypeSchema } = await import('../../../src/api/schemas');
+    expect(QuestionTypeSchema.options).toEqual(QUESTION_TYPE_ORDER);
+    expect(QUESTION_TYPE_OPTIONS.map((option) => option.value)).toEqual(QuestionTypeSchema.options);
   });
 });

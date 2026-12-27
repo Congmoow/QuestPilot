@@ -16,11 +16,9 @@ import {
   useQuestionsPageQuery,
 } from '../../../entities/questions/useQuestions';
 import { parseUtcDate } from '../../../lib/date';
+import { translateAppError } from '../../../shared/i18n/locale';
 
 type TypeFilterValue = QuestionType | 'all';
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
 
 export const useQuestionPreview = () => {
   const searchParams = useSearch({ from: '/question-preview' });
@@ -189,7 +187,7 @@ export const useQuestionPreview = () => {
       setDeletingSingleId(null);
       void fetchBanks();
     } catch (error) {
-      toast.error(errorMessage(error, '删除题目失败'));
+      toast.error(translateAppError(error, '删除题目失败'));
       throw error;
     } finally {
       setSubmitting(false);
@@ -258,7 +256,7 @@ export const useQuestionPreview = () => {
       setDeleteDialogOpen(false);
       setDeletingBank(null);
     } catch (error) {
-      toast.error(errorMessage(error, '删除题库失败'));
+      toast.error(translateAppError(error, '删除题库失败'));
       throw error;
     } finally {
       setSubmitting(false);
@@ -273,7 +271,7 @@ export const useQuestionPreview = () => {
       void fetchBanks();
       toast.success(`去重完成，已清理 ${idsToDelete.length} 道重复题目`);
     } catch (error) {
-      toast.error(errorMessage(error, '去重失败'));
+      toast.error(translateAppError(error, '去重失败'));
       throw error;
     } finally {
       setSubmitting(false);
@@ -293,7 +291,7 @@ export const useQuestionPreview = () => {
       }
     } catch (error) {
       console.error('导出失败:', error);
-      toast.error(errorMessage(error, '导出失败'));
+      toast.error(translateAppError(error, '导出失败'));
     } finally {
       setExporting(false);
     }

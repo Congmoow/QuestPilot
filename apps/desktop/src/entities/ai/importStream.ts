@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import api, { type AiImageInput, type CreateQuestionInput, type QuestionType } from '../../api';
+import { QuestionTypeSchema } from '../../api/schemas';
 import { countFillBlanks } from '../../lib/fillBlank';
 import {
   normalizeBooleanAnswer,
@@ -19,9 +20,9 @@ export const StreamedQuestionOptionSchema = z.object({
 });
 
 export const StreamedQuestionElementSchema = z.object({
-  type: z
-    .enum(['single', 'multiple', 'boolean', 'fill', 'short'])
-    .describe('题型：single单选 / multiple多选 / boolean判断 / fill填空 / short简答'),
+  type: QuestionTypeSchema.describe(
+    '题型：single单选 / multiple多选 / boolean判断 / fill填空 / short简答',
+  ),
   content: z.string().describe('完整题干，保留原有数学公式（使用 $...$ 或 $$...$$）'),
   options: z
     .array(StreamedQuestionOptionSchema)

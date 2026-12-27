@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api, { type UpdateCheckResult, type UpdateDownloadProgress } from '../../api';
 import { queryKeys } from '../../api/queryKeys';
+import { translateAppError } from '../../shared/i18n/locale';
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
@@ -43,7 +44,7 @@ export function useAppUpdater() {
         return result;
       } catch (err) {
         if (!options?.silent) {
-          toast.error(err instanceof Error ? err.message : '检查更新失败，请检查网络连接');
+          toast.error(translateAppError(err, '检查更新失败，请检查网络连接'));
         }
         return null;
       }
@@ -57,7 +58,7 @@ export function useAppUpdater() {
       try {
         await api.updater.openReleasePage(updateInfo.htmlUrl);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : '打开发布页面失败');
+        toast.error(translateAppError(err, '打开发布页面失败'));
       }
       return;
     }
@@ -83,7 +84,7 @@ export function useAppUpdater() {
       );
       toast.success(outcome.message || '安装程序已启动');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '下载或启动安装程序失败';
+      const msg = translateAppError(err, '下载或启动安装程序失败');
       setInstallError(msg);
       toast.error(msg);
     } finally {
@@ -96,7 +97,7 @@ export function useAppUpdater() {
     try {
       await api.updater.openReleasePage(url);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '打开发布页面失败');
+      toast.error(translateAppError(err, '打开发布页面失败'));
     }
   }, [updateInfo?.htmlUrl]);
 

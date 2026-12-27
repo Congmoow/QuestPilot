@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
+import { translateAppError } from '../../../shared/i18n/locale';
 import type {
   AiChatContextOptions,
   AiFileAttachment,
@@ -23,9 +24,6 @@ type FailedPayload = {
   images: ChatAttachedImage[];
   files: ChatAttachedFile[];
 };
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
 
 export const useAiChat = () => {
   const [messages, setMessages] = useState<AiMessage[]>([]);
@@ -281,7 +279,7 @@ export const useAiChat = () => {
       await saveChatToHistory(finalMessages, chatIdAtSend, promptIdAtSend);
     } catch (err) {
       if (requestIdRef.current !== reqId) return;
-      setError(errorMessage(err, 'AI 回复失败，请检查配置或网络后重试'));
+      setError(translateAppError(err, 'AI 回复失败，请检查配置或网络后重试'));
       setLastFailedPayload({ text: trimmed, images: imagesToSend, files: filesToSend });
       setMessages(baseMessages);
       setInput(trimmed);
@@ -387,7 +385,7 @@ export const useAiChat = () => {
       toast.success('已删除历史对话');
     } catch (err) {
       console.error('删除聊天记录失败:', err);
-      toast.error(errorMessage(err, '删除历史对话失败'));
+      toast.error(translateAppError(err, '删除历史对话失败'));
       throw err;
     }
   };

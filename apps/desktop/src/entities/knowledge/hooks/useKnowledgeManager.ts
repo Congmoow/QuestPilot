@@ -3,11 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api, { type KnowledgeMastery } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
+import { translateAppError } from '../../../shared/i18n/locale';
 import { syncBankKnowledgeInBackground } from '../autoClassify';
-
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error ? err.message : fallback;
-}
 
 export interface UseKnowledgeManagerOptions {
   open: boolean;
@@ -94,7 +91,7 @@ export function useKnowledgeManager({
       await refreshAll();
       toast.success(`已添加知识点「${trimmed}」`);
     } catch (err) {
-      toast.error(errorMessage(err, '创建知识点失败'));
+      toast.error(translateAppError(err, '创建知识点失败'));
     } finally {
       setBusy(false);
     }
@@ -119,7 +116,7 @@ export function useKnowledgeManager({
       await refreshAll();
       toast.success('知识点名称已更新（已标记为手动保护）');
     } catch (err) {
-      toast.error(errorMessage(err, '重命名失败'));
+      toast.error(translateAppError(err, '重命名失败'));
     } finally {
       setBusy(false);
     }
@@ -149,7 +146,7 @@ export function useKnowledgeManager({
       await refreshAll();
       toast.success(`已将「${sourceKp.name}」合并至「${targetName}」`);
     } catch (err) {
-      toast.error(errorMessage(err, '合并知识点失败'));
+      toast.error(translateAppError(err, '合并知识点失败'));
     } finally {
       setBusy(false);
     }
@@ -164,7 +161,7 @@ export function useKnowledgeManager({
       await refreshAll();
       toast.success(`已删除知识点「${kp.name}」`);
     } catch (err) {
-      toast.error(errorMessage(err, '删除知识点失败'));
+      toast.error(translateAppError(err, '删除知识点失败'));
     } finally {
       setBusy(false);
     }
@@ -187,7 +184,7 @@ export function useKnowledgeManager({
         `${modeLabel}完成：覆盖 ${res.linkedQuestions} 题（新增 ${res.createdPoints} 个知识点${protectedHint}）`,
       );
     } catch (err) {
-      toast.error(errorMessage(err, '重新自动归纳失败'));
+      toast.error(translateAppError(err, '重新自动归纳失败'));
     } finally {
       setRebuilding(false);
     }
@@ -205,7 +202,7 @@ export function useKnowledgeManager({
         checked ? '已开启后台 AI 自动归纳知识点' : '已关闭后台 AI 自动归纳，将默认使用本地离线聚类',
       );
     } catch (err) {
-      toast.error(errorMessage(err, '保存设置失败'));
+      toast.error(translateAppError(err, '保存设置失败'));
     } finally {
       setBusy(false);
     }

@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import api from '../../api';
+import { QuestionTypeSchema } from '../../api/schemas';
 
 export interface AiChatToolTrace {
   toolCallId: string;
@@ -10,7 +11,7 @@ export interface AiChatToolTrace {
   resultSummary?: string;
 }
 
-const QUESTION_TYPE_ENUM = z.enum(['single', 'multiple', 'boolean', 'fill', 'short']);
+const QUESTION_TYPE_ENUM = QuestionTypeSchema;
 
 /**
  * 构建供 Vercel AI SDK `streamText` 使用的只读本地题库与学情查询工具集。

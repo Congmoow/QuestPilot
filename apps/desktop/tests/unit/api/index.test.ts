@@ -22,6 +22,60 @@ describe('tauri-specta 驱动的 API 门面', () => {
     listenMock.mockReset();
   });
 
+  it('IPC 返回结构不符合 schema 时拒绝继续透传未知数据', async () => {
+    const { getDashboardStats } = await import('../../../src/api');
+    invokeMock.mockResolvedValueOnce({ totalQuestions: 'not-a-number' });
+
+    await expect(getDashboardStats()).rejects.toThrow('getDashboardStats');
+  });
+
+  it('兼容浏览器模拟与旧版题目中的缺省选项和解析字段', async () => {
+    const { getQuestionById } = await import('../../../src/api');
+    invokeMock.mockResolvedValueOnce({
+      id: 7,
+      bankId: 2,
+      type: 'short',
+      content: '旧版题目',
+      answer: '答案',
+      createdAt: '2024-01-01T00:00:00Z',
+      updatedAt: '2024-01-01T00:00:00Z',
+    });
+
+    await expect(getQuestionById(7)).resolves.toMatchObject({ options: null, analysis: null });
+  });
+
+  it('兼容历史草稿的 null 可选字段和缺省保存时间', async () => {
+    const { loadDraft } = await import('../../../src/api');
+    invokeMock.mockResolvedValueOnce({
+      type: 'single',
+      content: '草稿题干',
+      options: null,
+      answer: null,
+      answers: null,
+      fillAnswers: null,
+      analysis: null,
+    });
+
+    await expect(loadDraft()).resolves.toMatchObject({
+      type: 'single',
+      content: '草稿题干',
+      savedAt: '',
+    });
+  });
+
+  it('接受导入错误中的旧版 null 行号和字段值', async () => {
+    const { parseCsvFile } = await import('../../../src/api');
+    invokeMock.mockResolvedValueOnce({
+      valid: [],
+      errors: [{ row: null, index: null, field: null, message: '无法解析' }],
+      totalRows: 1,
+    });
+
+    await expect(parseCsvFile('D:\\data\\legacy.csv')).resolves.toMatchObject({
+      errors: [{ message: '无法解析' }],
+    });
+  });
+
   it('创建题库时通过生成绑定调用 question_bank_create', async () => {
     const { createQuestionBank } = await import('../../../src/api');
     const mockBank = {
@@ -45,7 +99,17 @@ describe('tauri-specta 驱动的 API 门面', () => {
 
   it('创建题目时从 payload 中拆出 bankId', async () => {
     const { createQuestion } = await import('../../../src/api');
-    invokeMock.mockResolvedValueOnce({ id: 10, bankId: 2 });
+    invokeMock.mockResolvedValueOnce({
+      id: 10,
+      bankId: 2,
+      type: 'single',
+      content: '题干',
+      options: [{ id: 'A', text: '选项' }],
+      answer: 'A',
+      analysis: null,
+      createdAt: '2024-01-01T00:00:00Z',
+      updatedAt: '2024-01-01T00:00:00Z',
+    });
 
     await createQuestion({
       bankId: 2,

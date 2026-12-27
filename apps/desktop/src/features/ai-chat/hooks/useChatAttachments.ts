@@ -12,6 +12,7 @@ import {
   readFileAsBase64,
 } from '../../../lib/documentUpload';
 import { subscribeWebviewDragDrop } from '../../../platform/webviewDragDrop';
+import { translateAppError } from '../../../shared/i18n/locale';
 import {
   MAX_CHAT_FILES,
   MAX_CHAT_IMAGES,
@@ -24,9 +25,6 @@ import {
 } from '../utils/chatAttachments';
 
 let attachmentUid = 0;
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
 
 export function useChatAttachments() {
   const [attachedImages, setAttachedImages] = useState<ChatAttachedImage[]>([]);
@@ -121,7 +119,7 @@ export function useChatAttachments() {
         return [...prev, ...prepared.slice(0, remaining)];
       });
     } catch (err) {
-      toast.error(errorMessage(err, '读取图片失败'));
+      toast.error(translateAppError(err, '读取图片失败'));
     }
   }, []);
 
@@ -177,7 +175,7 @@ export function useChatAttachments() {
             if (result.file) preparedFiles.push(result.file);
             if (result.images.length > 0) preparedDocImages.push(...result.images);
           } catch (err) {
-            toast.error(`解析「${file.name}」失败：${errorMessage(err, '未知错误')}`);
+            toast.error(`解析「${file.name}」失败：${translateAppError(err, '未知错误')}`);
           }
         }
 
@@ -230,7 +228,7 @@ export function useChatAttachments() {
           });
         }
       } catch (err) {
-        toast.error(errorMessage(err, '读取文件失败'));
+        toast.error(translateAppError(err, '读取文件失败'));
       } finally {
         setExtractingFiles(false);
       }
@@ -274,7 +272,7 @@ export function useChatAttachments() {
                   size: estimateDataUrlBytes(dataUrl),
                 });
               } catch (err) {
-                toast.error(`读取图片「${fileName}」失败：${errorMessage(err, '未知错误')}`);
+                toast.error(`读取图片「${fileName}」失败：${translateAppError(err, '未知错误')}`);
               }
             } else if (isOfficeOrPdfFileName(fileName)) {
               try {
@@ -286,7 +284,7 @@ export function useChatAttachments() {
                 if (result.file) newFiles.push(result.file);
                 if (result.images.length > 0) newImages.push(...result.images);
               } catch (err) {
-                toast.error(`解析文档「${fileName}」失败：${errorMessage(err, '未知错误')}`);
+                toast.error(`解析文档「${fileName}」失败：${translateAppError(err, '未知错误')}`);
               }
             } else if (CHAT_TEXT_EXT_RE.test(fileName)) {
               try {
@@ -302,7 +300,7 @@ export function useChatAttachments() {
                   iconUrl,
                 });
               } catch (err) {
-                toast.error(`读取文件「${fileName}」失败：${errorMessage(err, '未知错误')}`);
+                toast.error(`读取文件「${fileName}」失败：${translateAppError(err, '未知错误')}`);
               }
             } else {
               toast.error(`暂不支持「${fileName}」，请拖入 Word / PDF / Excel、文本或图片文件`);

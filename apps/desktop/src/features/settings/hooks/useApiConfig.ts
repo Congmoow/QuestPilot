@@ -4,9 +4,7 @@ import { toast } from 'sonner';
 import api, { type PublicApiProfile } from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
 import { AI_PROVIDERS } from '../utils/providers';
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
+import { translateAppError } from '../../../shared/i18n/locale';
 
 const isValidHttpUrl = (raw: string): boolean => {
   try {
@@ -130,7 +128,7 @@ export const useApiConfig = () => {
       } catch (error) {
         if (!cancelled) {
           console.error('加载 API 配置失败:', error);
-          toast.error(errorMessage(error, '加载 API 配置失败'));
+          toast.error(translateAppError(error, '加载 API 配置失败'));
         }
       } finally {
         if (!cancelled) setLoadingProfiles(false);
@@ -195,7 +193,7 @@ export const useApiConfig = () => {
       toast.success(`已切换至「${nextActive.name}」`);
     } catch (error) {
       console.error('切换 API 配置失败:', error);
-      toast.error(errorMessage(error, '切换 API 配置失败'));
+      toast.error(translateAppError(error, '切换 API 配置失败'));
     } finally {
       setSwitchingProfileId(null);
     }
@@ -256,7 +254,7 @@ export const useApiConfig = () => {
       );
     } catch (error) {
       console.error('保存 API 配置失败:', error);
-      toast.error(errorMessage(error, '保存 API 配置失败'));
+      toast.error(translateAppError(error, '保存 API 配置失败'));
     } finally {
       setSaving(false);
     }
@@ -283,7 +281,7 @@ export const useApiConfig = () => {
       toast.success('已删除该 API 配置');
     } catch (error) {
       console.error('删除 API 配置失败:', error);
-      toast.error(errorMessage(error, '删除 API 配置失败'));
+      toast.error(translateAppError(error, '删除 API 配置失败'));
     } finally {
       setDeletingProfileId(null);
     }
@@ -327,7 +325,7 @@ export const useApiConfig = () => {
       });
       toast.success(result.message || 'API 连接测试成功');
     } catch (error) {
-      toast.error(errorMessage(error, 'API 连接测试失败'));
+      toast.error(translateAppError(error, 'API 连接测试失败'));
     } finally {
       setTesting(false);
     }

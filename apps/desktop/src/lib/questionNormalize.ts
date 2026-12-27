@@ -1,6 +1,7 @@
 import { countFillBlanks } from './fillBlank';
+import { QUESTION_TYPE_ORDER, type QuestionTypeId } from './questionTypes';
 
-export type NormalizedQuestionType = 'single' | 'multiple' | 'boolean' | 'fill' | 'short';
+export type NormalizedQuestionType = QuestionTypeId;
 
 export interface NormalizedQuestionOption {
   id: string;
@@ -64,13 +65,7 @@ export const getChunkIndex = (item: ParseChunkError, fallbackIndex: number): num
   return Number.isFinite(parsed) ? parsed : fallbackIndex;
 };
 
-const VALID_TYPES = new Set<NormalizedQuestionType>([
-  'single',
-  'multiple',
-  'boolean',
-  'fill',
-  'short',
-]);
+const VALID_TYPES = new Set<NormalizedQuestionType>(QUESTION_TYPE_ORDER);
 
 function normalizeText(value: string): string {
   return value.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();

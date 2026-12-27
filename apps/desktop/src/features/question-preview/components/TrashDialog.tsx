@@ -3,6 +3,7 @@ import type { Question } from '../../../api';
 import Dialog from '../../../components/Dialog';
 import { ActionButton, AlertBanner, EmptyState, TypeBadge } from '../../../components/ui';
 import { QUESTION_TYPE_LABEL_MAP } from '../../../lib/questionTypes';
+import { translateAppError } from '../../../shared/i18n/locale';
 import { useTrashQuestions } from '../hooks/useTrashQuestions';
 
 type TrashDialogProps = {
@@ -39,9 +40,7 @@ export function TrashDialog({ open, onClose, bankId }: TrashDialogProps) {
         </div>
 
         {error && (
-          <AlertBanner type="danger">
-            {error instanceof Error ? error.message : '加载回收站失败'}
-          </AlertBanner>
+          <AlertBanner type="danger">{translateAppError(error, '加载回收站失败')}</AlertBanner>
         )}
 
         {isLoading ? (

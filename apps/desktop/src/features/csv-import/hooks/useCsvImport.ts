@@ -18,6 +18,7 @@ import { useQuestionBanks } from '../../../entities/banks/useBanks';
 import { isBatchImportDocumentPath, isBatchImportSupportedPath } from '../../../lib/documentUpload';
 import { syncBankKnowledgeInBackground } from '../../../entities/knowledge/autoClassify';
 import { subscribeWebviewDragDrop } from '../../../platform/webviewDragDrop';
+import { translateAppError } from '../../../shared/i18n/locale';
 
 type UploadStatus = 'idle' | 'uploading' | 'parsing' | 'parsed' | 'importing' | 'success' | 'error';
 
@@ -99,7 +100,7 @@ export const useCsvImport = () => {
         toast.error('下载模板失败');
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '下载模板失败';
+      const msg = translateAppError(error, '下载模板失败');
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -120,7 +121,7 @@ export const useCsvImport = () => {
         setImportResult(null);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '选择文件失败');
+      setErrorMessage(translateAppError(error, '选择文件失败'));
     }
   };
 
@@ -137,7 +138,7 @@ export const useCsvImport = () => {
         setImportResult(null);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '选择 Word / PDF / Excel 文档失败');
+      setErrorMessage(translateAppError(error, '选择 Word / PDF / Excel 文档失败'));
     }
   };
 
@@ -161,7 +162,7 @@ export const useCsvImport = () => {
       setUploadStatus('parsed');
     } catch (error) {
       setUploadStatus('error');
-      setErrorMessage(error instanceof Error ? error.message : '解析文件失败');
+      setErrorMessage(translateAppError(error, '解析文件失败'));
     }
   };
 
@@ -195,7 +196,7 @@ export const useCsvImport = () => {
       }
     } catch (error) {
       setUploadStatus('error');
-      setErrorMessage(error instanceof Error ? error.message : '导入失败');
+      setErrorMessage(translateAppError(error, '导入失败'));
     }
   };
 

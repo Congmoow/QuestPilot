@@ -8,10 +8,11 @@ import type {
   PublicApiConfig,
   ReviewState,
 } from '@questpilot/bindings';
+import { QUESTION_TYPE_IDS } from '../lib/questionTypes';
 
 // ==================== 基础枚举 ====================
 
-export const QuestionTypeSchema = z.enum(['single', 'multiple', 'boolean', 'fill', 'short']);
+export const QuestionTypeSchema = z.enum(QUESTION_TYPE_IDS);
 
 export const ThemeTypeSchema = z.enum(['light', 'dark', 'system']);
 
@@ -27,9 +28,17 @@ export const QuestionSchema = z.object({
   bankId: z.number(),
   type: QuestionTypeSchema,
   content: z.string(),
-  options: z.array(QuestionOptionSchema).nullable(),
+  options: z
+    .array(QuestionOptionSchema)
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
   answer: z.string(),
-  analysis: z.string().nullable(),
+  analysis: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -98,9 +107,21 @@ export const PaginatedResultSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
   });
 
 export const ParseErrorSchema = z.object({
-  row: z.number().optional(),
-  index: z.number().optional(),
-  field: z.string().optional(),
+  row: z
+    .number()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  index: z
+    .number()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  field: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
   message: z.string(),
 });
 
@@ -125,12 +146,32 @@ export const DashboardStatsSchema = z.object({
 export const DraftDataSchema = z.object({
   type: QuestionTypeSchema,
   content: z.string(),
-  options: z.array(QuestionOptionSchema).optional(),
-  answer: z.string().optional(),
-  answers: z.array(z.string()).optional(),
-  fillAnswers: z.array(z.string()).optional(),
-  analysis: z.string().optional(),
-  savedAt: z.string(),
+  options: z
+    .array(QuestionOptionSchema)
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  answer: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  answers: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  fillAnswers: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  analysis: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  savedAt: z.string().optional().default(''),
 });
 
 export const ApiConnectionResultSchema = z.object({
@@ -190,14 +231,12 @@ export const SimilarQuestionSchema = z.object({
 
 // ==================== 辅助函数 ====================
 
-/**
- * 安全校验：解析失败时记录警告并直接返回原始数据（不抛出），保证已有功能不中断。
- */
+/** 解析 IPC 数据并拒绝把未验证的值伪装成业务类型。 */
 export function safeValidate<T>(schema: z.ZodSchema<T>, data: unknown, context: string): T {
   const result = schema.safeParse(data);
   if (!result.success) {
-    console.warn(`[schema] ${context} 数据校验失败:`, result.error.flatten());
-    return data as T;
+    const fields = result.error.issues.map((issue) => issue.path.join('.') || 'root').join(', ');
+    throw new Error(`${context}：IPC 返回数据格式不符合预期（字段：${fields}）。`);
   }
   return result.data;
 }

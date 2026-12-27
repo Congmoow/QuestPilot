@@ -3,9 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '../../../api';
 import { queryKeys } from '../../../api/queryKeys';
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
+import { translateAppError } from '../../../shared/i18n/locale';
 
 export const useWrongBookThreshold = () => {
   const qc = useQueryClient();
@@ -40,7 +38,7 @@ export const useWrongBookThreshold = () => {
       toast.success(`错题本自动移除阈值已保存（答对 ${parsed} 次）`);
     } catch (error) {
       console.error('保存错题本阈值失败:', error);
-      toast.error(errorMessage(error, '保存错题本阈值失败'));
+      toast.error(translateAppError(error, '保存错题本阈值失败'));
     } finally {
       setSavingWrongBook(false);
     }
