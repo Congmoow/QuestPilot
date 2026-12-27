@@ -99,6 +99,16 @@ pub async fn open_in_memory_pool() -> Result<(SqlitePool, DbHealthStatus), Domai
 }
 
 pub async fn vacuum_snapshot(pool: &SqlitePool, target_path: &Path) -> Result<(), DomainError> {
+    let snapshot = stage_vacuum_snapshot(pool, target_path).await?;
+    fs::rename(&snapshot, target_path)
+        .map_err(|err| DomainError::Config(format!("原子替换备份文件失败: {err}")))
+}
+
+/// 在目标目录生成独立快照。调用方负责最终重命名，失败或取消时自动清理临时文件。
+pub(crate) async fn stage_vacuum_snapshot<'e>(
+    source: impl Executor<'e, Database = sqlx::Sqlite>,
+    target_path: &Path,
+) -> Result<tempfile::TempPath, DomainError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -118,32 +128,24 @@ pub async fn vacuum_snapshot(pool: &SqlitePool, target_path: &Path) -> Result<()
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed);
-    let temp_path = parent.join(format!(
+    let temp_path = tempfile::TempPath::try_from_path(parent.join(format!(
         ".{file_name}.{}.{ts}.{seq}.tmp",
         std::process::id()
-    ));
+    )))
+    .map_err(|err| DomainError::Config(format!("生成临时备份路径失败: {err}")))?;
 
-    let escaped = temp_path.to_string_lossy().replace('\'', "''");
-    let sql = format!("VACUUM INTO '{escaped}'");
-    if let Err(err) = sqlx::query(&sql).execute(pool).await {
-        let _ = fs::remove_file(&temp_path);
-        return Err(DomainError::Database(format!(
-            "VACUUM INTO 备份失败: {err}"
-        )));
-    }
+    sqlx::query("VACUUM INTO ?1")
+        .bind(temp_path.to_string_lossy().as_ref())
+        .execute(source)
+        .await
+        .map_err(|err| DomainError::Database(format!("VACUUM INTO 备份失败: {err}")))?;
 
     if !temp_path.is_file() {
-        let _ = fs::remove_file(&temp_path);
         return Err(DomainError::Database(
             "VACUUM INTO 未生成有效备份文件".to_string(),
         ));
     }
-
-    if let Err(err) = fs::rename(&temp_path, target_path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(DomainError::Config(format!("原子替换备份文件失败: {err}")));
-    }
-    Ok(())
+    Ok(temp_path)
 }
 
 async fn run_quick_check(pool: &SqlitePool) -> Result<Vec<String>, DomainError> {

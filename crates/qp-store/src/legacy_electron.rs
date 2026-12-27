@@ -7,6 +7,8 @@ pub use qp_domain::{LegacyDatabaseCandidate, LegacyDatabaseReplaceResult, Legacy
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row};
 
+use crate::upgrade::stage_vacuum_snapshot;
+
 const LEGACY_DATABASE_FILE_NAMES: [&str; 2] = ["questpilot.db", "question-bank.db"];
 const LEGACY_USER_DATA_DIRS: [&str; 4] = [
     "QuestPilot",
@@ -114,14 +116,32 @@ pub async fn migrate_legacy_database(
         return Ok(());
     };
 
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| DomainError::Config(format!("创建数据库目录失败: {error}")))?;
-    }
+    let snapshot = prepare_legacy_snapshot(legacy_path, target_path).await?;
+    rename_with_windows_retry(&snapshot, target_path)
+        .await
+        .map_err(|error| DomainError::Migration(format!("迁移旧数据库失败: {error}")))
+}
 
-    fs::copy(legacy_path, target_path)
-        .map_err(|error| DomainError::Migration(format!("迁移旧数据库失败: {error}")))?;
-    Ok(())
+async fn prepare_legacy_snapshot(
+    legacy_path: &Path,
+    target_path: &Path,
+) -> Result<tempfile::TempPath, DomainError> {
+    // 只复制主文件会漏掉已提交但尚未写回的 WAL 页，使用只读连接获取一致快照。
+    let mut source = SqliteConnectOptions::new()
+        .filename(legacy_path)
+        .read_only(true)
+        .connect()
+        .await
+        .map_err(|error| DomainError::Migration(format!("打开旧数据库失败: {error}")))?;
+    let snapshot = stage_vacuum_snapshot(&mut source, target_path).await;
+    source
+        .close()
+        .await
+        .map_err(|error| DomainError::Migration(format!("关闭旧数据库失败: {error}")))?;
+    let temp_path = snapshot
+        .map_err(|error| DomainError::Migration(format!("生成旧数据库快照失败: {error}")))?;
+    checkpoint_target_wal(target_path).await?;
+    Ok(temp_path)
 }
 
 pub async fn validate_legacy_replace_candidate(
@@ -161,37 +181,24 @@ pub async fn replace_target_with_legacy_candidate(
 ) -> Result<LegacyDatabaseReplaceResult, DomainError> {
     validate_legacy_replace_candidate(legacy_path, legacy_candidates, confirmation).await?;
 
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| DomainError::Config(format!("创建数据库目录失败: {error}")))?;
-    }
-
-    let temp_path = unique_sibling_path(target_path, "replace", ".tmp")?;
-    fs::copy(legacy_path, &temp_path)
-        .map_err(|error| DomainError::Migration(format!("准备替换数据库失败: {error}")))?;
+    let temp_path = prepare_legacy_snapshot(legacy_path, target_path).await?;
 
     let backup_path = if target_path.exists() {
-        let backup_path = unique_sibling_path(target_path, "backup", "")?;
+        let backup_path = unique_backup_path(target_path)?;
         rename_with_windows_retry(target_path, &backup_path)
             .await
             .map_err(|error| DomainError::Migration(format!("备份现有数据库失败: {error}")))?;
-        remove_wal_sidecars(target_path);
         match rename_with_windows_retry(&temp_path, target_path).await {
             Ok(()) => Some(backup_path),
             Err(error) => {
                 let _ = rename_with_windows_retry(&backup_path, target_path).await;
-                let _ = fs::remove_file(&temp_path);
                 return Err(DomainError::Migration(format!("替换数据库失败: {error}")));
             }
         }
     } else {
-        remove_wal_sidecars(target_path);
         rename_with_windows_retry(&temp_path, target_path)
             .await
-            .map_err(|error| {
-                let _ = fs::remove_file(&temp_path);
-                DomainError::Migration(format!("替换数据库失败: {error}"))
-            })?;
+            .map_err(|error| DomainError::Migration(format!("替换数据库失败: {error}")))?;
         None
     };
 
@@ -222,19 +229,42 @@ async fn rename_with_windows_retry(from: &Path, to: &Path) -> std::io::Result<()
     Err(last_err.unwrap_or_else(|| std::io::Error::other("重命名数据库文件失败")))
 }
 
-fn remove_wal_sidecars(db_path: &Path) {
-    let base = db_path.as_os_str();
-    for suffix in ["-wal", "-shm"] {
-        let mut sidecar = base.to_os_string();
-        sidecar.push(suffix);
-        let sidecar_path = PathBuf::from(sidecar);
-        if sidecar_path.exists() {
-            let _ = fs::remove_file(sidecar_path);
-        }
+async fn checkpoint_target_wal(target_path: &Path) -> Result<(), DomainError> {
+    let mut wal = target_path.as_os_str().to_os_string();
+    wal.push("-wal");
+    let has_wal = || {
+        Path::new(&wal)
+            .try_exists()
+            .map_err(|err| DomainError::Migration(format!("检查目标数据库 WAL 失败: {err}")))
+    };
+    if !has_wal()? {
+        return Ok(());
     }
+
+    // 异常退出后 WAL 可能含有最后一次提交。让 SQLite 写回并回收日志，禁止直接删除。
+    let mut conn = SqliteConnectOptions::new()
+        .filename(target_path)
+        .busy_timeout(Duration::from_secs(1))
+        .connect()
+        .await
+        .map_err(|err| DomainError::Migration(format!("打开目标数据库失败: {err}")))?;
+    let checkpoint = sqlx::query_scalar::<_, i64>("PRAGMA wal_checkpoint(TRUNCATE)")
+        .fetch_one(&mut conn)
+        .await;
+    conn.close()
+        .await
+        .map_err(|err| DomainError::Migration(format!("关闭目标数据库失败: {err}")))?;
+    let busy = checkpoint
+        .map_err(|err| DomainError::Migration(format!("写回目标数据库 WAL 失败: {err}")))?;
+    if busy != 0 || has_wal()? {
+        return Err(DomainError::Migration(
+            "目标数据库正在使用，请关闭其他实例后重新迁移".into(),
+        ));
+    }
+    Ok(())
 }
 
-fn unique_sibling_path(target_path: &Path, label: &str, ext: &str) -> Result<PathBuf, DomainError> {
+fn unique_backup_path(target_path: &Path) -> Result<PathBuf, DomainError> {
     let file_name = target_path
         .file_name()
         .and_then(|v| v.to_str())
@@ -251,7 +281,7 @@ fn unique_sibling_path(target_path: &Path, label: &str, ext: &str) -> Result<Pat
             format!("-{index}")
         };
         let candidate =
-            target_path.with_file_name(format!("{file_name}.{label}-{timestamp}{suffix}{ext}"));
+            target_path.with_file_name(format!("{file_name}.backup-{timestamp}{suffix}"));
         if !candidate.exists() {
             return Ok(candidate);
         }

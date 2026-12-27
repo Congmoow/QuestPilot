@@ -232,6 +232,147 @@ async fn legacy_electron_candidate_discovery_and_backup_replace() {
 }
 
 #[tokio::test]
+async fn legacy_auto_migration_includes_committed_wal_changes() {
+    let dir = TempDir::new().unwrap();
+    let legacy = dir.path().join("legacy.db");
+    let target = dir.path().join("migrated.db");
+    let writer = legacy_with_live_wal(&legacy).await;
+
+    qp_store::migrate_legacy_database(&target, std::slice::from_ref(&legacy))
+        .await
+        .unwrap();
+
+    assert_committed_legacy_setting(&target).await;
+    writer.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn legacy_replacement_rejects_busy_target_without_removing_its_wal() {
+    let dir = TempDir::new().unwrap();
+    let legacy = dir.path().join("legacy.db");
+    let target = dir.path().join("target.db");
+    let source = legacy_with_live_wal(&legacy).await;
+    let writer = legacy_with_live_wal(&target).await;
+
+    let error = qp_store::replace_target_with_legacy_candidate(
+        &target,
+        &legacy,
+        std::slice::from_ref(&legacy),
+        "BACKUP_AND_REPLACE",
+    )
+    .await
+    .unwrap_err();
+
+    assert!(error.to_string().contains("正在使用"), "{error}");
+    assert_committed_legacy_setting(&target).await;
+    assert!(!fs::read_dir(dir.path()).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp")
+    }));
+    writer.close().await.unwrap();
+    source.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn legacy_replacement_preserves_uncheckpointed_target_in_backup() {
+    let dir = TempDir::new().unwrap();
+    let legacy = dir.path().join("legacy.db");
+    let original = dir.path().join("original.db");
+    let target = dir.path().join("target.db");
+    let writer = legacy_with_live_wal(&original).await;
+    // 模拟异常退出后，目标库已没有连接，但最后一次提交仍在 WAL 中。
+    fs::copy(&original, &target).unwrap();
+    fs::copy(
+        original.with_extension("db-wal"),
+        target.with_extension("db-wal"),
+    )
+    .unwrap();
+    writer.close().await.unwrap();
+    let mut source = legacy_with_live_wal(&legacy).await;
+    source
+        .execute("ROLLBACK; UPDATE settings SET value = 'replacement'")
+        .await
+        .unwrap();
+    source.close().await.unwrap();
+
+    let result = qp_store::replace_target_with_legacy_candidate(
+        &target,
+        &legacy,
+        std::slice::from_ref(&legacy),
+        "BACKUP_AND_REPLACE",
+    )
+    .await
+    .unwrap();
+
+    assert_committed_legacy_setting(&result.backup_path.unwrap()).await;
+}
+
+#[tokio::test]
+async fn legacy_replacement_includes_committed_wal_changes() {
+    let dir = TempDir::new().unwrap();
+    let legacy = dir.path().join("legacy.db");
+    let target = dir.path().join("target.db");
+    let writer = legacy_with_live_wal(&legacy).await;
+    let existing = SqliteStore::open(&target).await.unwrap();
+    existing.close().await;
+
+    let result = qp_store::replace_target_with_legacy_candidate(
+        &target,
+        &legacy,
+        std::slice::from_ref(&legacy),
+        "BACKUP_AND_REPLACE",
+    )
+    .await
+    .unwrap();
+
+    assert!(result.backup_path.unwrap().is_file());
+    assert_committed_legacy_setting(&target).await;
+    writer.close().await.unwrap();
+}
+
+async fn legacy_with_live_wal(path: &std::path::Path) -> sqlx::SqliteConnection {
+    let mut writer = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .connect()
+        .await
+        .unwrap();
+    // 主文件中只有表结构，已提交的设置仍在 WAL，后续更改尚未提交。
+    writer
+        .execute(
+            "PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             PRAGMA wal_checkpoint(TRUNCATE);
+             INSERT INTO settings VALUES ('marker', 'committed');
+             BEGIN;
+             UPDATE settings SET value = 'pending' WHERE key = 'marker';",
+        )
+        .await
+        .unwrap();
+    writer
+}
+
+async fn assert_committed_legacy_setting(path: &std::path::Path) {
+    let mut reader = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .connect()
+        .await
+        .unwrap();
+    let marker: Option<String> =
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'marker'")
+            .fetch_optional(&mut reader)
+            .await
+            .unwrap();
+    reader.close().await.unwrap();
+    assert_eq!(marker.as_deref(), Some("committed"));
+}
+
+#[tokio::test]
 async fn broadcast_change_feed_delivers_committed_batches_in_order() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
     let mut rx = store.subscribe_changes();
