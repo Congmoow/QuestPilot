@@ -8,10 +8,9 @@
 //! - HTTP 鉴权头注入（供 `crate::ai` 与 `commands::ai_proxy` 共用）。
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
-use qp_domain::AppError;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use qp_domain::{AppError, ErrorCode};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -60,8 +59,17 @@ pub trait ChatProtocol: Send + Sync {
     fn extract_content(&self, response: &Value) -> Result<String, String>;
 
     fn apply_auth_headers(&self, api_key: &str, headers: &mut HeaderMap) -> Result<(), AppError>;
+}
 
-    fn auth_header_pair(&self, api_key: &str) -> (String, String);
+fn secret_header(value: &str) -> Result<HeaderValue, AppError> {
+    let mut header = HeaderValue::from_str(value)
+        .ok()
+        .filter(|value| value.to_str().is_ok())
+        .ok_or_else(|| {
+            AppError::validation(ErrorCode::ValidationFailed, "API Key 包含非法请求头字符")
+        })?;
+    header.set_sensitive(true);
+    Ok(header)
 }
 
 pub struct OpenAiProtocol;
@@ -101,14 +109,9 @@ impl ChatProtocol for OpenAiProtocol {
 
     fn apply_auth_headers(&self, api_key: &str, headers: &mut HeaderMap) -> Result<(), AppError> {
         let bearer = format!("Bearer {}", api_key.trim());
-        let val = HeaderValue::from_str(&bearer)
-            .map_err(|_| AppError::config("API Key 包含非法请求头字符"))?;
+        let val = secret_header(&bearer)?;
         headers.insert(HeaderName::from_static("authorization"), val);
         Ok(())
-    }
-
-    fn auth_header_pair(&self, api_key: &str) -> (String, String) {
-        ("Authorization".to_string(), format!("Bearer {api_key}"))
     }
 }
 
@@ -137,8 +140,7 @@ impl ChatProtocol for AnthropicProtocol {
     }
 
     fn apply_auth_headers(&self, api_key: &str, headers: &mut HeaderMap) -> Result<(), AppError> {
-        let val = HeaderValue::from_str(api_key.trim())
-            .map_err(|_| AppError::config("Anthropic API Key 包含非法请求头字符"))?;
+        let val = secret_header(api_key.trim())?;
         headers.insert(HeaderName::from_static("x-api-key"), val);
         if !headers.contains_key("anthropic-version") {
             headers.insert(
@@ -147,10 +149,6 @@ impl ChatProtocol for AnthropicProtocol {
             );
         }
         Ok(())
-    }
-
-    fn auth_header_pair(&self, api_key: &str) -> (String, String) {
-        ("x-api-key".to_string(), api_key.to_string())
     }
 }
 
@@ -186,14 +184,9 @@ impl ChatProtocol for GeminiProtocol {
     }
 
     fn apply_auth_headers(&self, api_key: &str, headers: &mut HeaderMap) -> Result<(), AppError> {
-        let val = HeaderValue::from_str(api_key.trim())
-            .map_err(|_| AppError::config("Gemini API Key 包含非法请求头字符"))?;
+        let val = secret_header(api_key.trim())?;
         headers.insert(HeaderName::from_static("x-goog-api-key"), val);
         Ok(())
-    }
-
-    fn auth_header_pair(&self, api_key: &str) -> (String, String) {
-        ("x-goog-api-key".to_string(), api_key.to_string())
     }
 }
 
@@ -250,13 +243,22 @@ pub(crate) fn build_provider_request_with_provider(
     let protocol = kind.protocol();
     let url = protocol.build_url(config.api_url.as_str(), config.model_id.as_str())?;
     let final_body = protocol.adapt_body(body);
-    let (auth_header, auth_value) = protocol.auth_header_pair(&config.api_key);
+    let mut auth = HeaderMap::new();
+    protocol
+        .apply_auth_headers(&config.api_key, &mut auth)
+        .map_err(|err| err.message)?;
 
+    // 维持公开请求对象既有的键名，真正的鉴权规则只由协议实现提供。
     let mut headers = BTreeMap::new();
     headers.insert("Content-Type".to_string(), "application/json".to_string());
-    headers.insert(auth_header, auth_value);
-    if kind == ProviderKind::Anthropic {
-        headers.insert("anthropic-version".to_string(), "2023-06-01".to_string());
+    for (name, value) in &auth {
+        let key = if name == AUTHORIZATION {
+            "Authorization"
+        } else {
+            name.as_str()
+        };
+        let text = value.to_str().map_err(|_| "无效的鉴权请求头")?;
+        headers.insert(key.to_owned(), text.to_owned());
     }
 
     Ok(AiRequest {
@@ -275,105 +277,18 @@ pub fn build_reqwest_headers(headers: &BTreeMap<String, String>) -> Result<Heade
     for (key, value) in headers {
         let name = HeaderName::from_bytes(key.trim().as_bytes())
             .map_err(|error| format!("无效的请求头名称 {key}: {error}"))?;
-        let val = HeaderValue::from_str(value.trim())
+        let mut val = HeaderValue::from_str(value.trim())
             .map_err(|error| format!("无效的请求头值 ({key}): {error}"))?;
+        if matches!(
+            name.as_str(),
+            "authorization" | "x-goog-api-key" | "x-api-key"
+        ) {
+            val.set_sensitive(true);
+        }
         map.insert(name, val);
     }
 
     Ok(map)
-}
-
-pub(crate) fn format_http_error(
-    status: reqwest::StatusCode,
-    raw_text: &str,
-    parsed_json: Option<&Value>,
-    redact_body: bool,
-) -> String {
-    if let Some(data) = parsed_json
-        && let Some(message) = data
-            .get("error")
-            .and_then(|error| {
-                error
-                    .get("message")
-                    .or_else(|| error.as_str().map(|_| error))
-            })
-            .and_then(Value::as_str)
-            .or_else(|| data.get("message").and_then(Value::as_str))
-    {
-        if redact_body {
-            let clean: String = message
-                .chars()
-                .filter(|ch| !ch.is_control())
-                .take(120)
-                .collect();
-            let clean = clean.trim();
-            if !clean.is_empty() {
-                return format!("API 请求失败（状态码 {status}）：{clean}");
-            }
-            return format!("API 请求失败，状态码：{status}");
-        }
-        return message.to_string();
-    }
-
-    if redact_body {
-        return format!("API 请求失败（状态码 {status}）：上游返回非 JSON 响应（已隐藏响应正文）");
-    }
-
-    let snippet = raw_text.trim();
-    if !snippet.is_empty() {
-        let preview: String = snippet.chars().take(240).collect();
-        return format!("API 请求失败（状态码 {status}）：{preview}");
-    }
-    format!("API 请求失败，状态码：{status}")
-}
-
-pub(crate) async fn send_request(request: &AiRequest) -> Result<Value, String> {
-    send_request_with_options(request, 60, false).await
-}
-
-pub(crate) async fn send_request_with_timeout(
-    request: &AiRequest,
-    timeout_secs: u64,
-) -> Result<Value, String> {
-    send_request_with_options(request, timeout_secs, false).await
-}
-
-pub(crate) async fn send_request_with_options(
-    request: &AiRequest,
-    timeout_secs: u64,
-    redact_error_body: bool,
-) -> Result<Value, String> {
-    let client = crate::http_client::shared_no_redirect_client()?;
-    let payload_bytes = serde_json::to_vec(&request.body)
-        .map_err(|error| format!("序列化 AI 请求体失败: {error}"))?;
-    let headers = build_reqwest_headers(&request.headers)?;
-
-    let response = client
-        .post(request.url.as_str())
-        .timeout(Duration::from_secs(timeout_secs))
-        .headers(headers)
-        .body(payload_bytes)
-        .send()
-        .await
-        .map_err(|error| format!("网络请求失败: {error}"))?;
-    let status = response.status();
-    let raw_text = response
-        .text()
-        .await
-        .map_err(|error| format!("读取响应内容失败: {error}"))?;
-    let parsed_json = serde_json::from_str::<Value>(&raw_text);
-
-    if !status.is_success() {
-        return Err(format_http_error(
-            status,
-            &raw_text,
-            parsed_json.as_ref().ok(),
-            redact_error_body,
-        ));
-    }
-
-    let data = parsed_json.map_err(|error| format!("解析响应失败: {error}"))?;
-    crate::ai::parse::parse_api_response(data, request.provider.as_str(), request.expect_json)
 }
 
 pub(crate) fn parse_data_url(url: &str) -> Option<(String, String)> {
@@ -497,7 +412,7 @@ fn format_anthropic_body(body: Value) -> Value {
         .collect::<Vec<_>>();
 
     json!({
-        "model": body.get("model").cloned().unwrap_or_else(|| json!("minimax-m2")),
+        "model": body.get("model").cloned().unwrap_or_else(|| json!(default_model(""))),
         "max_tokens": body.get("max_tokens").cloned().unwrap_or_else(|| json!(MAX_OUTPUT_TOKENS)),
         "messages": filtered,
         "system": system,
@@ -639,36 +554,5 @@ mod tests {
             resolve_provider("openai", "https://api.openai.com"),
             ProviderKind::OpenAi
         );
-    }
-
-    #[test]
-    fn format_http_error_redacts_non_json_and_sanitizes_json_for_test_connection() {
-        let secret_html = "<html><title>Internal Admin Token: sk-internal-123</title></html>";
-        let redacted = format_http_error(
-            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-            secret_html,
-            None,
-            true,
-        );
-        assert!(!redacted.contains("sk-internal-123"));
-        assert!(!redacted.contains("<html>"));
-        assert!(redacted.contains("500"));
-
-        let unredacted = format_http_error(
-            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-            secret_html,
-            None,
-            false,
-        );
-        assert!(unredacted.contains("sk-internal-123"));
-
-        let long_msg = format!("bad\n\r\t{}", "x".repeat(200));
-        let json_err = json!({ "error": { "message": long_msg } });
-        let sanitized =
-            format_http_error(reqwest::StatusCode::UNAUTHORIZED, "", Some(&json_err), true);
-        assert!(!sanitized.contains('\n'));
-        assert!(!sanitized.contains('\r'));
-        assert!(sanitized.contains("401"));
-        assert!(sanitized.chars().count() < 160);
     }
 }

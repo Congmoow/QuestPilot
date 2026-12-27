@@ -8,6 +8,68 @@ use questpilot_tauri_lib::ai::{
 use serde_json::json;
 
 #[test]
+fn direct_and_streaming_requests_use_the_same_validated_provider_headers() {
+    use questpilot_tauri_lib::ai::protocol_for_name;
+    for (origin, provider, header) in [
+        ("https://api.example.org", "openai", "authorization"),
+        ("https://api.anthropic.com", "anthropic", "x-api-key"),
+        (
+            "https://generativelanguage.googleapis.com",
+            "gemini",
+            "x-goog-api-key",
+        ),
+    ] {
+        let config = AiConfig {
+            api_key: "  artificial-test-value  ".into(),
+            api_url: origin.into(),
+            model_id: "model".into(),
+        };
+        let request = build_parse_request(&config, "题干", None).unwrap();
+        let direct = build_reqwest_headers(&request.headers).unwrap();
+        let mut streaming = reqwest::header::HeaderMap::new();
+        protocol_for_name(provider)
+            .apply_auth_headers(&config.api_key, &mut streaming)
+            .unwrap();
+        assert_eq!(direct[header], streaming[header]);
+        assert!(direct[header].is_sensitive());
+        assert!(streaming[header].is_sensitive());
+        assert_eq!(
+            direct.get("anthropic-version"),
+            streaming.get("anthropic-version")
+        );
+
+        let invalid = AiConfig {
+            api_key: "rejected-test-value\r\nx-invalid: value".into(),
+            ..config
+        };
+        let err = build_parse_request(&invalid, "题干", None).unwrap_err();
+        assert!(!err.contains("rejected-test-value"));
+        let err = protocol_for_name(provider)
+            .apply_auth_headers(&invalid.api_key, &mut streaming)
+            .unwrap_err();
+        assert!(!err.message.contains("rejected-test-value"));
+    }
+}
+
+#[test]
+fn request_debug_omits_credentials_and_user_content() {
+    let config = AiConfig {
+        api_key: "artificial-key-for-debug".into(),
+        api_url: "https://api.example.org/secret-path".into(),
+        model_id: "model".into(),
+    };
+    let request = build_parse_request(&config, "仅供测试的私有题目", None).unwrap();
+    let debug = format!("{config:?} {request:?}");
+    for private in [
+        "artificial-key-for-debug",
+        "secret-path",
+        "仅供测试的私有题目",
+    ] {
+        assert!(!debug.contains(private));
+    }
+}
+
+#[test]
 fn ai_client_builds_openai_compatible_chat_request() {
     let config = AiConfig {
         api_key: "token-test".to_string(),

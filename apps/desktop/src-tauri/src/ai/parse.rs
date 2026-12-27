@@ -1,22 +1,22 @@
-//! AI 文本与图片 OCR 题目解析请求构造、JSON 提取与字段规范化。
+//! AI 文本与图片 OCR 题目解析请求构造与题目字段规范化。
 
 use qp_domain::CreateQuestionInput;
 use serde_json::{Value, json};
 
+pub use super::response::{parse_api_response, parse_json_from_ai_content};
+use super::transport::{VISION_TIMEOUT_SECS, send_request, send_request_with_timeout};
 use crate::ai::chunking::split_markdown_into_chunks;
 use crate::ai::prompts::{default_model, ocr_parse_system_prompt, parse_system_prompt};
 use crate::ai::protocol::{
     MAX_OUTPUT_TOKENS, build_provider_request_with_provider, enrich_vision_error,
-    normalize_image_payload, protocol_for_name, send_request, send_request_with_timeout,
+    normalize_image_payload,
 };
 use crate::ai::{
     AiConfig, AiImageInput, AiParseChunkError, AiParseChunkStats, AiParseResult, AiRequest,
 };
 
-const JSON_ERROR_PREVIEW_LENGTH: usize = 500;
 const DEFAULT_MAX_CHARS_PER_CHUNK: usize = 3000;
 const MAX_IMAGES_PER_OCR_CHUNK: usize = 3;
-pub(crate) const OCR_TIMEOUT_SECS: u64 = 120;
 
 pub fn build_parse_request(
     config: &AiConfig,
@@ -217,7 +217,7 @@ pub async fn parse_questions_from_images_provider(
             extra,
             hint.as_deref(),
         ) {
-            Ok(request) => match send_request_with_timeout(&request, OCR_TIMEOUT_SECS).await {
+            Ok(request) => match send_request_with_timeout(&request, VISION_TIMEOUT_SECS).await {
                 Ok(result) => {
                     if let Some(items) = result.get("questions").and_then(Value::as_array) {
                         questions.extend(items.iter().cloned());
@@ -248,66 +248,6 @@ pub async fn parse_questions_from_images_provider(
             "success": success,
         }
     })))
-}
-
-pub fn parse_api_response(
-    response: Value,
-    provider: &str,
-    expect_json: bool,
-) -> Result<Value, String> {
-    if let Some(error) = response.get("error") {
-        return Err(error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("API 调用失败")
-            .to_string());
-    }
-
-    let content = protocol_for_name(provider).extract_content(&response)?;
-    if !expect_json {
-        return Ok(json!({
-            "success": true,
-            "message": content,
-            "content": content,
-        }));
-    }
-
-    parse_json_from_ai_content(content.as_str())
-}
-
-pub fn parse_json_from_ai_content(content: &str) -> Result<Value, String> {
-    let candidates = extract_json_candidates(content);
-    let mut last_error = None;
-
-    for candidate in &candidates {
-        match serde_json::from_str::<Value>(candidate) {
-            Ok(value) => return Ok(value),
-            Err(error) => last_error = Some(error.to_string()),
-        }
-    }
-
-    if is_likely_truncated_json(content)
-        || candidates
-            .iter()
-            .any(|candidate| is_likely_truncated_json(candidate))
-    {
-        return Err(format!(
-            "AI 输出疑似被截断，请减少单次粘贴内容或提高 max_tokens。原始返回内容：{}",
-            preview_content(content)
-        ));
-    }
-
-    if let Some(error) = last_error {
-        return Err(format!(
-            "AI 返回非合法 JSON: {error}。原始返回内容：{}",
-            preview_content(content)
-        ));
-    }
-
-    Err(format!(
-        "AI 返回非合法 JSON，未找到可解析的 JSON 内容。原始返回内容：{}",
-        preview_content(content)
-    ))
 }
 
 pub fn normalize_ai_parse_result(result: Value) -> Value {
@@ -364,83 +304,6 @@ pub fn parse_result_from_value(value: Value) -> AiParseResult {
         chunk_errors,
         chunks,
     }
-}
-
-fn extract_json_candidates(content: &str) -> Vec<String> {
-    let mut candidates = Vec::new();
-    if let Some(fenced) = extract_json_fence(content) {
-        candidates.push(fenced);
-    }
-
-    if let (Some(first), Some(last)) = (content.find('{'), content.rfind('}'))
-        && last > first
-    {
-        let braced = content[first..=last].trim().to_string();
-        if !braced.is_empty() && !candidates.contains(&braced) {
-            candidates.push(braced);
-        }
-    }
-
-    let trimmed = content.trim().to_string();
-    if !trimmed.is_empty() && !candidates.contains(&trimmed) {
-        candidates.push(trimmed);
-    }
-
-    candidates
-}
-
-fn extract_json_fence(content: &str) -> Option<String> {
-    let marker = content
-        .find("```json")
-        .or_else(|| content.find("```JSON"))?;
-    let after_marker = &content[marker..];
-    let first_newline = after_marker.find('\n')?;
-    let body_start = marker + first_newline + 1;
-    let body = &content[body_start..];
-    let end = body.rfind("```")?;
-    let fenced = body[..end].trim().to_string();
-    if fenced.is_empty() {
-        None
-    } else {
-        Some(fenced)
-    }
-}
-
-fn is_likely_truncated_json(content: &str) -> bool {
-    let value = content.trim();
-    if value.is_empty() {
-        return false;
-    }
-    value.ends_with(',') || has_unclosed_json_string(value)
-}
-
-fn has_unclosed_json_string(value: &str) -> bool {
-    let mut in_string = false;
-    let mut escaped = false;
-
-    for char in value.chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if char == '\\' {
-            escaped = true;
-            continue;
-        }
-        if char == '"' {
-            in_string = !in_string;
-        }
-    }
-
-    in_string
-}
-
-fn preview_content(content: &str) -> String {
-    content
-        .trim()
-        .chars()
-        .take(JSON_ERROR_PREVIEW_LENGTH)
-        .collect()
 }
 
 fn normalize_ai_question(question: &Value) -> Option<Value> {

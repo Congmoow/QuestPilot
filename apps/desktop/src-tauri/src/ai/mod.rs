@@ -6,6 +6,8 @@ pub mod grade;
 pub mod parse;
 pub mod prompts;
 pub mod protocol;
+mod response;
+mod transport;
 
 use std::collections::BTreeMap;
 
@@ -33,7 +35,7 @@ pub use protocol::{
     build_reqwest_headers, detect_provider, protocol_for_name, resolve_provider,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AiConfig {
     pub api_key: String,
     pub api_url: String,
@@ -130,11 +132,27 @@ pub struct AiParseResult {
     pub chunks: Option<AiParseChunkStats>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AiRequest {
     pub url: String,
     pub headers: BTreeMap<String, String>,
     pub body: Value,
     pub provider: String,
     pub expect_json: bool,
+}
+
+// 调试信息不得包含密钥、完整 URL、请求头或用户提交的题目和对话。
+impl std::fmt::Debug for AiConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiConfig").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for AiRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiRequest")
+            .field("provider", &self.provider)
+            .field("expect_json", &self.expect_json)
+            .finish_non_exhaustive()
+    }
 }

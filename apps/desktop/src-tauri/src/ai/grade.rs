@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 
 use crate::ai::prompts::{default_model, grade_answer_system_prompt};
-use crate::ai::protocol::{build_provider_request_with_provider, send_request};
+use crate::ai::protocol::build_provider_request_with_provider;
+use crate::ai::transport::send_request;
 use crate::ai::{AiConfig, AiGradeAnswerInput, AiGradeAnswerResult, AiRequest};
 
 pub fn build_grade_answer_request(

@@ -4,11 +4,14 @@ use qp_app::{AiChatContextOptions, AppServices, BuiltAiStudyContext};
 use qp_domain::AppError;
 use serde_json::{Value, json};
 
-use crate::ai::parse::OCR_TIMEOUT_SECS;
 use crate::ai::prompts::default_model;
 use crate::ai::protocol::{
     MAX_OUTPUT_TOKENS, build_provider_request_with_provider, enrich_vision_error,
-    normalize_image_payload, send_request, send_request_with_options, send_request_with_timeout,
+    normalize_image_payload,
+};
+use crate::ai::transport::{
+    DEFAULT_TIMEOUT_SECS, VISION_TIMEOUT_SECS, send_request, send_request_with_options,
+    send_request_with_timeout,
 };
 use crate::ai::{AiConfig, AiMessage, AiRequest};
 
@@ -218,7 +221,7 @@ pub async fn chat_with_ai_provider(
         study_context,
     )?;
     if has_images {
-        send_request_with_timeout(&request, OCR_TIMEOUT_SECS)
+        send_request_with_timeout(&request, VISION_TIMEOUT_SECS)
             .await
             .map_err(|err| enrich_vision_error(&err))
     } else {
@@ -242,5 +245,5 @@ pub async fn test_connection_with_provider(
         "max_tokens": 32,
     });
     let request = build_provider_request_with_provider(config, configured_provider, body, false)?;
-    send_request_with_options(&request, 60, true).await
+    send_request_with_options(&request, DEFAULT_TIMEOUT_SECS, true).await
 }
