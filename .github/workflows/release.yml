@@ -108,7 +108,7 @@ jobs:
 
       # TODO: 配置签名证书/minisign 密钥后，在此补充 Authenticode signtool 或 Tauri updater .sig 签名步骤
       - name: Upload Release Assets
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b85266b0e65 # v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           fail_on_unmatched_files: true
           tag_name: ${{ env.TAG_NAME }}
