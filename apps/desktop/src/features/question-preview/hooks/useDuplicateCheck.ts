@@ -32,6 +32,15 @@ export type ParsedAiDuplicateGroups = {
   groups?: Array<{ ids?: unknown; reason?: string }>;
 };
 
+function parseAiQuestionId(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  }
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 export function enrichSemanticDuplicateGroups(
   groups: SemanticDuplicateGroup[],
   questions: Question[],
@@ -65,6 +74,7 @@ export function enrichSemanticDuplicateGroups(
 export function normalizeAiDuplicateGroups(
   parsed: ParsedAiDuplicateGroups,
   questions: Question[],
+  allowedGroups?: readonly (readonly number[])[],
 ): EnrichedDuplicateGroup[] {
   if (!Array.isArray(parsed.groups)) throw new Error('AI 返回结果缺少 groups 字段，请稍后重试');
   const questionMap = new Map<number, Question>(questions.map((q) => [q.id, q]));
@@ -73,12 +83,17 @@ export function normalizeAiDuplicateGroups(
 
   for (const group of parsed.groups) {
     if (!Array.isArray(group.ids)) continue;
+    const parsedIds = group.ids.map(parseAiQuestionId);
+    if (parsedIds.some((id): id is null => id === null)) continue;
+    const rawIds = parsedIds as number[];
+    if (
+      allowedGroups &&
+      !allowedGroups.some((allowed) => rawIds.every((id) => allowed.includes(id)))
+    ) {
+      continue;
+    }
     const validItems = Array.from(
-      new Set(
-        group.ids
-          .map((raw) => Number(raw))
-          .filter((id) => Number.isFinite(id) && questionMap.has(id) && !seenIds.has(id)),
-      ),
+      new Set(rawIds.filter((id) => questionMap.has(id) && !seenIds.has(id))),
     )
       .map((id) => questionMap.get(id)!)
       .sort((a, b) => a.id - b.id);
@@ -228,6 +243,8 @@ export function useDuplicateCheck({
         questions.map((question) => [question.id, question]),
       );
       let prompt = '';
+      let aiValidationQuestions = questions;
+      let aiAllowedGroups: readonly (readonly number[])[] | undefined;
       const shouldUseTwoStage = isBgeActive || questions.length > 60;
       let usedTwoStage = false;
 
@@ -237,6 +254,15 @@ export function useDuplicateCheck({
         if (recalled.groups.length > 0) {
           usedTwoStage = true;
           const candidateGroups = recalled.groups.slice(0, 60);
+          aiAllowedGroups = candidateGroups.map((group) => [group.keepId, ...group.duplicateIds]);
+          aiValidationQuestions = Array.from(
+            new Map(
+              aiAllowedGroups
+                .flat()
+                .map((id) => [id, questionMap.get(id)] as const)
+                .filter((entry): entry is readonly [number, Question] => entry[1] !== undefined),
+            ).values(),
+          );
           const candidateText = candidateGroups
             .map((group, index) => {
               const ids = [group.keepId, ...group.duplicateIds];
@@ -275,6 +301,8 @@ ${candidateText}
 
       if (!usedTwoStage) {
         const capped = questions.slice(0, 500);
+        aiValidationQuestions = capped;
+        aiAllowedGroups = undefined;
         if (page.total > capped.length) {
           setTruncatedNotice(
             `当前题库共 ${page.total} 题，AI 模糊查重已扫描前 ${capped.length} 题。`,
@@ -302,7 +330,7 @@ ${listText}
       } catch {
         throw new Error('AI 返回的查重结果 JSON 格式损坏，无法可靠判断重复题目');
       }
-      applyGroups(normalizeAiDuplicateGroups(parsed, questions));
+      applyGroups(normalizeAiDuplicateGroups(parsed, aiValidationQuestions, aiAllowedGroups));
     } catch (cause) {
       setErrorMsg(translateAppError(cause, 'AI 查重失败，请确认已配置 API Key'));
       setMode('error');

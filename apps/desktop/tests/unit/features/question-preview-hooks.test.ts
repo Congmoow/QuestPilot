@@ -66,6 +66,38 @@ describe('question preview orchestration pure conversions', () => {
     ]);
   });
 
+  it('rejects coercible values and IDs outside the submitted scope', () => {
+    expect(
+      normalizeAiDuplicateGroups(
+        {
+          groups: [
+            { ids: [true, [1], null, ' 1 '], reason: '非法类型' },
+            { ids: ['1.0', '2'], reason: '非法格式' },
+            { ids: ['1', '3'], reason: '未发送题目' },
+          ],
+        },
+        [question(1), question(2), question(3)],
+        [[1, 2]],
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps valid decimal IDs only when they belong to one recalled group', () => {
+    const groups = normalizeAiDuplicateGroups(
+      {
+        groups: [
+          { ids: ['1', 2], reason: '同一召回组' },
+          { ids: [1, 3], reason: '跨召回组' },
+        ],
+      },
+      [question(1), question(2), question(3)],
+      [[1, 2], [3]],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.duplicateIds).toEqual([2]);
+  });
+
   it('enriches semantic groups with local question comparison rows', () => {
     const groups = enrichSemanticDuplicateGroups(
       [
