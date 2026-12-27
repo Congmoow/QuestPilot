@@ -29,6 +29,12 @@ use commands::{
         anki_export_apkg, document_extract_bytes, document_extract_file, ingest_parse_file,
         ingest_select_file,
     },
+    knowledge::{
+        knowledge_point_apply_ai_taxonomy, knowledge_point_auto_classify_local,
+        knowledge_point_create, knowledge_point_delete, knowledge_point_get_bank_overview,
+        knowledge_point_get_mastery, knowledge_point_link_question, knowledge_point_list,
+        knowledge_point_list_question_links, knowledge_point_merge, knowledge_point_rename,
+    },
     legacy_candidates,
     mcp::{mcp_get_status, mcp_rotate_token, mcp_start, mcp_stop},
     media::media_save_image_base64,
@@ -42,22 +48,16 @@ use commands::{
     },
     question::{
         question_create, question_create_batch, question_delete, question_find_duplicates,
-        question_get_by_bank_id, question_get_by_id, question_get_random, question_list_revisions,
-        question_list_trash, question_restore, question_search, question_update,
+        question_find_semantic_duplicates, question_find_similar, question_get_by_bank_id,
+        question_get_by_id, question_get_random, question_list_revisions, question_list_trash,
+        question_restore, question_search, question_search_semantic, question_update,
     },
     question_bank::{
         question_bank_create, question_bank_delete, question_bank_get_all, question_bank_get_by_id,
         question_bank_update,
     },
     review::{
-        knowledge_point_apply_ai_taxonomy, knowledge_point_auto_classify_local,
-        knowledge_point_create, knowledge_point_delete, knowledge_point_get_bank_overview,
-        knowledge_point_get_mastery, knowledge_point_link_question, knowledge_point_list,
-        knowledge_point_list_question_links, knowledge_point_merge, knowledge_point_rename,
-        question_find_semantic_duplicates, question_find_similar, question_search_semantic,
-        review_get_due_queue, review_get_forecast, review_optimize_parameters,
-        review_submit_rating, settings_get_auto_knowledge_ai_enabled,
-        settings_set_auto_knowledge_ai_enabled, stats_get_activity_heatmap,
+        review_get_due_queue, review_get_forecast, review_optimize_parameters, review_submit_rating,
     },
     semantic_model::{
         semantic_model_abort_download, semantic_model_delete, semantic_model_download,
@@ -66,14 +66,15 @@ use commands::{
     settings::{
         migration_backup_and_replace_from_legacy, migration_get_legacy_status,
         settings_activate_api_profile, settings_delete_api_profile, settings_get_api_config,
-        settings_get_locale, settings_get_theme, settings_get_wrong_book_threshold,
-        settings_list_api_profiles, settings_save_api_profile, settings_set_api_config,
-        settings_set_locale, settings_set_theme, settings_set_wrong_book_threshold,
-        settings_test_api_connection,
+        settings_get_auto_knowledge_ai_enabled, settings_get_locale, settings_get_theme,
+        settings_get_wrong_book_threshold, settings_list_api_profiles, settings_save_api_profile,
+        settings_set_api_config, settings_set_auto_knowledge_ai_enabled, settings_set_locale,
+        settings_set_theme, settings_set_wrong_book_threshold, settings_test_api_connection,
     },
     stats::{
         db_create_snapshot, db_health_status, db_list_changes_since, db_subscribe_changes,
-        stats_get_dashboard, stats_get_operation_logs, stats_get_type_distribution,
+        stats_get_activity_heatmap, stats_get_dashboard, stats_get_operation_logs,
+        stats_get_type_distribution,
     },
     toml::{read_image_data_url, read_text_file, toml_parse_file, toml_select_file},
     typeset::{typeset_export_bank, typeset_preview_bank},
@@ -97,11 +98,10 @@ use tauri_specta::{Builder as SpectaBuilder, Event, collect_commands, collect_ev
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type, tauri_specta::Event)]
 pub struct DbChangedEvent(pub DbChangedBatch);
 
-/// 单一命令注册表宏：同时驱动 `tauri_specta::collect_commands!` 与 `REGISTERED_COMMAND_NAMES`，
-/// 供 `dev_bridge` 一致性测试在编译与测试期自动校验零遗漏。
+/// 同一份注册表驱动 Tauri 命令、命令名清单和开发桥的穷尽匹配。
 macro_rules! with_registered_commands {
     ($callback:ident) => {
-        $callback![
+        $callback! {
             question_bank_create,
             question_bank_get_all,
             question_bank_get_by_id,
@@ -236,9 +236,12 @@ macro_rules! with_registered_commands {
             web_collector_list_pta_problem_sets,
             web_collector_clear_session,
             web_collector_close,
-        ]
+        }
     };
 }
+
+#[cfg(feature = "dev-bridge")]
+pub(crate) use with_registered_commands;
 
 macro_rules! command_name_slice {
     ($($cmd:ident),* $(,)?) => {

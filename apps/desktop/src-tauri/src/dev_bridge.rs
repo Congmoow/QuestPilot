@@ -11,7 +11,7 @@
 //! 3. 所有 `POST` 请求强制要求自定义头 `X-QuestPilot-Dev-Bridge: 1`（阻断外部网页简单请求 CSRF）。
 
 use std::convert::Infallible;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,34 +21,23 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use qp_app::{AiChatContextOptions, SaveApiProfileInput};
-use qp_domain::{
-    ApiConfig, AppError, ChatHistoryInput, CreatePromptInput, CreateQuestionBankInput,
-    CreateQuestionInput, ErrorCode, FsrsRating, PracticeFinishInput, PracticeRecordInput,
-    WrongBookPracticeResult,
-};
-use qp_store::{DATABASE_FILE_NAME, legacy_database_candidates, legacy_database_status};
+use qp_domain::{AppError, ErrorCode};
+use qp_store::DATABASE_FILE_NAME;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 use url::Url;
 
-use crate::ai;
+mod dispatch;
+
 use crate::commands::ai_proxy::{
-    AiProxyStreamEvent, AiProxyStreamRequest, get_runtime_target_with_state,
-    prepare_chat_context_with_state, stream_ai_proxy_with_state,
+    AiProxyStreamEvent, AiProxyStreamRequest, stream_ai_proxy_with_state,
 };
-use crate::commands::settings::TestApiConfigInput;
-use crate::commands::typeset::TypesetExportOptions;
-use crate::commands::{
-    FileSaveResult, SuccessResult, ai_cmd, ai_tools, draft, ingest, mcp, media, practice,
-    prompt_chat, question, question_bank, review, semantic_model, settings, stats, typeset,
-    wrong_book,
-};
+use crate::commands::media;
 use crate::state::AppState;
+use dispatch::dispatch_command;
 
 pub const DEFAULT_DEV_BRIDGE_PORT: u16 = 38422;
 pub const DEV_BRIDGE_HEADER: &str = "x-questpilot-dev-bridge";
@@ -136,7 +125,7 @@ async fn handle_media_file(
         )
             .into_response(),
         Ok(Err(err)) => app_error_response(err),
-        Err(err) => app_error_response(AppError::config(format!("读取本地媒体任务失败: {err}"))),
+        Err(err) => app_error_response(AppError::internal(format!("读取本地媒体任务失败: {err}"))),
     }
 }
 
@@ -224,48 +213,6 @@ fn app_error_response(error: AppError) -> Response {
         _ => StatusCode::BAD_REQUEST,
     };
     (status, Json(error)).into_response()
-}
-
-fn arg_required<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, AppError> {
-    let val = args.get(key).cloned().ok_or_else(|| {
-        AppError::new(
-            ErrorCode::ValidationFailed,
-            "Validation",
-            format!("缺少必需参数: {key}"),
-        )
-    })?;
-    serde_json::from_value(val).map_err(|err| {
-        AppError::new(
-            ErrorCode::ValidationFailed,
-            "Validation",
-            format!("参数 {key} 反序列化失败: {err}"),
-        )
-    })
-}
-
-fn arg_optional<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>, AppError> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(val) => serde_json::from_value(val.clone())
-            .map(Some)
-            .map_err(|err| {
-                AppError::new(
-                    ErrorCode::ValidationFailed,
-                    "Validation",
-                    format!("可选参数 {key} 反序列化失败: {err}"),
-                )
-            }),
-    }
-}
-
-fn to_json<T: serde::Serialize>(value: T) -> Result<Value, AppError> {
-    serde_json::to_value(value).map_err(|err| {
-        AppError::new(
-            ErrorCode::InternalError,
-            "Internal",
-            format!("序列化响应失败: {err}"),
-        )
-    })
 }
 
 async fn handle_health(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
@@ -366,567 +313,6 @@ async fn handle_db_events(State(state): State<Arc<AppState>>, headers: HeaderMap
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
         .into_response()
-}
-
-async fn dispatch_command(state: &AppState, cmd: &str, args: &Value) -> Result<Value, AppError> {
-    match cmd {
-        // ==================== 题库管理 ====================
-        "question_bank_create" => {
-            let data: CreateQuestionBankInput = arg_required(args, "data")?;
-            to_json(question_bank::create_with_state(state, data).await?)
-        }
-        "question_bank_get_all" => to_json(question_bank::get_all_with_state(state).await?),
-        "question_bank_get_by_id" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(question_bank::get_by_id_with_state(state, id).await?)
-        }
-        "question_bank_update" => {
-            let id: i64 = arg_required(args, "id")?;
-            let data: CreateQuestionBankInput = arg_required(args, "data")?;
-            to_json(question_bank::update_with_state(state, id, data).await?)
-        }
-        "question_bank_delete" => {
-            let id: i64 = arg_required(args, "id")?;
-            question_bank::delete_with_state(state, id).await?;
-            Ok(Value::Null)
-        }
-
-        // ==================== 题目管理 ====================
-        "question_create" => {
-            let data: CreateQuestionInput = arg_required(args, "data")?;
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(question::create_with_state(state, data, bank_id).await?)
-        }
-        "question_create_batch" | "csv_import" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let questions: Vec<CreateQuestionInput> = arg_required(args, "questions")?;
-            to_json(question::create_batch_with_state(state, bank_id, questions).await?)
-        }
-        "question_get_by_bank_id" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let page = arg_optional::<u32>(args, "page")?;
-            let page_size = arg_optional::<u32>(args, "pageSize")?;
-            let question_type = arg_optional::<String>(args, "questionType")?;
-            to_json(
-                question::get_by_bank_id_with_state(state, bank_id, page, page_size, question_type)
-                    .await?,
-            )
-        }
-        "question_get_random" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            let question_type = arg_optional::<String>(args, "questionType")?;
-            to_json(question::get_random_with_state(state, bank_id, limit, question_type).await?)
-        }
-        "question_get_by_id" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(question::get_by_id_with_state(state, id).await?)
-        }
-        "question_update" => {
-            let id: i64 = arg_required(args, "id")?;
-            let data: CreateQuestionInput = arg_required(args, "data")?;
-            to_json(question::update_with_state(state, id, data).await?)
-        }
-        "question_delete" => {
-            let ids: Vec<i64> = arg_required(args, "ids")?;
-            question::delete_with_state(state, ids).await?;
-            Ok(Value::Null)
-        }
-        "question_restore" => {
-            let ids: Vec<i64> = arg_required(args, "ids")?;
-            to_json(question::restore_with_state(state, ids).await?)
-        }
-        "question_list_trash" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(question::list_trash_with_state(state, bank_id).await?)
-        }
-        "question_list_revisions" => {
-            let question_id: i64 = arg_required(args, "questionId")?;
-            to_json(question::list_revisions_with_state(state, question_id).await?)
-        }
-        "question_search" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let keyword: String = arg_required(args, "keyword")?;
-            let page = arg_optional::<u32>(args, "page")?;
-            let page_size = arg_optional::<u32>(args, "pageSize")?;
-            let question_type = arg_optional::<String>(args, "questionType")?;
-            to_json(
-                question::search_with_state(
-                    state,
-                    bank_id,
-                    keyword,
-                    page,
-                    page_size,
-                    question_type,
-                )
-                .await?,
-            )
-        }
-        "question_find_duplicates" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(question::find_duplicates_with_state(state, bank_id).await?)
-        }
-        "question_find_semantic_duplicates" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let threshold = arg_optional::<f64>(args, "threshold")?;
-            to_json(review::find_semantic_duplicates_with_state(state, bank_id, threshold).await?)
-        }
-        "question_find_similar" => {
-            let question_id: i64 = arg_required(args, "questionId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(review::find_similar_with_state(state, question_id, limit).await?)
-        }
-        "question_search_semantic" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let query: String = arg_required(args, "query")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(review::search_semantic_with_state(state, bank_id, query, limit).await?)
-        }
-
-        // ==================== 统计与数据库维护 ====================
-        "stats_get_dashboard" => to_json(stats::get_dashboard_with_state(state).await?),
-        "stats_get_operation_logs" => {
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(stats::get_operation_logs_with_state(state, limit).await?)
-        }
-        "stats_get_type_distribution" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(stats::get_type_distribution_with_state(state, bank_id).await?)
-        }
-        "stats_get_activity_heatmap" => {
-            let days = arg_optional::<u32>(args, "days")?;
-            to_json(review::get_activity_heatmap_with_state(state, days).await?)
-        }
-        "db_health_status" => to_json(stats::db_health_status_with_state(state).await?),
-        "db_list_changes_since" => {
-            let since_seq: i64 = arg_required(args, "sinceSeq")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(stats::db_list_changes_since_with_state(state, since_seq, limit).await?)
-        }
-        "db_subscribe_changes" => Ok(Value::Null),
-        "db_create_snapshot" => {
-            let target_path: String = arg_required(args, "targetPath")?;
-            to_json(stats::db_create_snapshot_with_state(state, target_path).await?)
-        }
-
-        // ==================== 设置、配置、草稿与迁移 ====================
-        "settings_get_theme" => to_json(state.services().await.get_theme().await?),
-        "settings_set_theme" => {
-            let theme: String = arg_required(args, "theme")?;
-            state.services().await.set_theme(theme).await?;
-            Ok(Value::Null)
-        }
-        "settings_get_locale" => to_json(state.services().await.get_locale().await?),
-        "settings_set_locale" => {
-            let locale: String = arg_required(args, "locale")?;
-            state.services().await.set_locale(locale).await?;
-            Ok(Value::Null)
-        }
-        "settings_get_wrong_book_threshold" => {
-            to_json(state.services().await.get_wrong_book_threshold().await?)
-        }
-        "settings_set_wrong_book_threshold" => {
-            let threshold: i64 = arg_required(args, "threshold")?;
-            state
-                .services()
-                .await
-                .set_wrong_book_threshold(threshold)
-                .await?;
-            Ok(Value::Null)
-        }
-        "settings_get_api_config" => to_json(state.services().await.get_public_api_config().await?),
-        "settings_set_api_config" => {
-            let config: ApiConfig = arg_required(args, "config")?;
-            state.services().await.set_api_config(config).await?;
-            to_json(SuccessResult::ok())
-        }
-        "settings_list_api_profiles" => to_json(state.services().await.list_api_profiles().await?),
-        "settings_save_api_profile" => {
-            let input: SaveApiProfileInput = arg_required(args, "input")?;
-            to_json(state.services().await.save_api_profile(input).await?)
-        }
-        "settings_activate_api_profile" => {
-            let profile_id: String = arg_required(args, "profileId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .activate_api_profile(&profile_id)
-                    .await?,
-            )
-        }
-        "settings_delete_api_profile" => {
-            let profile_id: String = arg_required(args, "profileId")?;
-            to_json(
-                state
-                    .services()
-                    .await
-                    .delete_api_profile(&profile_id)
-                    .await?,
-            )
-        }
-        "settings_test_api_connection" => {
-            let config = arg_optional::<TestApiConfigInput>(args, "config")?;
-            to_json(settings::test_api_connection_with_state(state, config).await?)
-        }
-        "migration_get_legacy_status" => {
-            let target_path = state.db_path();
-            let candidates = legacy_database_candidates(target_path);
-            to_json(legacy_database_status(target_path, &candidates).await?)
-        }
-        "migration_backup_and_replace_from_legacy" => {
-            let legacy_path: String = arg_required(args, "legacyPath")?;
-            let confirmation: String = arg_required(args, "confirmation")?;
-            let candidates = legacy_database_candidates(state.db_path());
-            to_json(
-                state
-                    .replace_from_legacy(Path::new(&legacy_path), &candidates, &confirmation)
-                    .await?,
-            )
-        }
-        "draft_save" => {
-            let data: Value = arg_required(args, "data")?;
-            to_json(draft::save_with_state(state, data).await?)
-        }
-        "draft_load" => to_json(draft::load_with_state(state).await?),
-        "draft_clear" => to_json(draft::clear_with_state(state).await?),
-
-        // ==================== Prompt 与聊天历史 ====================
-        "prompt_get_all" => to_json(prompt_chat::prompt_get_all_with_state(state).await?),
-        "prompt_get_by_id" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(prompt_chat::prompt_get_by_id_with_state(state, id).await?)
-        }
-        "prompt_create" => {
-            let data: CreatePromptInput = arg_required(args, "data")?;
-            to_json(prompt_chat::prompt_create_with_state(state, data).await?)
-        }
-        "prompt_update" => {
-            let id: i64 = arg_required(args, "id")?;
-            let data: CreatePromptInput = arg_required(args, "data")?;
-            to_json(prompt_chat::prompt_update_with_state(state, id, data).await?)
-        }
-        "prompt_delete" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(prompt_chat::prompt_delete_with_state(state, id).await?)
-        }
-        "chat_history_save" => {
-            let data: ChatHistoryInput = arg_required(args, "data")?;
-            to_json(prompt_chat::chat_history_save_with_state(state, data).await?)
-        }
-        "chat_history_update" => {
-            let id: i64 = arg_required(args, "id")?;
-            let messages: Value = arg_required(args, "messages")?;
-            to_json(prompt_chat::chat_history_update_with_state(state, id, messages).await?)
-        }
-        "chat_history_get_all" => {
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(prompt_chat::chat_history_get_all_with_state(state, limit).await?)
-        }
-        "chat_history_get_by_id" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(prompt_chat::chat_history_get_by_id_with_state(state, id).await?)
-        }
-        "chat_history_delete" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(prompt_chat::chat_history_delete_with_state(state, id).await?)
-        }
-
-        // ==================== 练习、错题本、FSRS 与知识点 ====================
-        "practice_save_record" => {
-            let record: PracticeRecordInput = arg_required(args, "record")?;
-            to_json(practice::save_record_with_state(state, record).await?)
-        }
-        "practice_finish_session" => {
-            let input: PracticeFinishInput = arg_required(args, "input")?;
-            to_json(practice::finish_session_with_state(state, input).await?)
-        }
-        "practice_get_records" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(practice::get_records_with_state(state, bank_id, limit).await?)
-        }
-        "practice_get_all_stats" => to_json(practice::get_all_stats_with_state(state).await?),
-        "wrong_book_get_counts_by_bank" => {
-            to_json(wrong_book::get_counts_by_bank_with_state(state).await?)
-        }
-        "wrong_book_get_items" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let page = arg_optional::<u32>(args, "page")?;
-            let page_size = arg_optional::<u32>(args, "pageSize")?;
-            to_json(wrong_book::get_items_with_state(state, bank_id, page, page_size).await?)
-        }
-        "wrong_book_get_random_questions" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(wrong_book::get_random_questions_with_state(state, bank_id, limit).await?)
-        }
-        "wrong_book_update_from_practice" => {
-            let results: Vec<WrongBookPracticeResult> = arg_required(args, "results")?;
-            let threshold = arg_optional::<i64>(args, "threshold")?;
-            to_json(wrong_book::update_from_practice_with_state(state, results, threshold).await?)
-        }
-        "wrong_book_remove_item" => {
-            let question_id: i64 = arg_required(args, "questionId")?;
-            to_json(wrong_book::remove_item_with_state(state, question_id).await?)
-        }
-        "wrong_book_clear" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(wrong_book::clear_with_state(state, bank_id).await?)
-        }
-        "review_get_due_queue" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(review::get_due_queue_with_state(state, bank_id, limit).await?)
-        }
-        "review_submit_rating" => {
-            let question_id: i64 = arg_required(args, "questionId")?;
-            let rating: FsrsRating = arg_required(args, "rating")?;
-            to_json(review::submit_rating_with_state(state, question_id, rating).await?)
-        }
-        "review_get_forecast" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let days = arg_optional::<u32>(args, "days")?;
-            to_json(review::get_forecast_with_state(state, bank_id, days).await?)
-        }
-        "review_optimize_parameters" => {
-            to_json(review::optimize_parameters_with_state(state).await?)
-        }
-        "knowledge_point_list" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(review::kp_list_with_state(state, bank_id).await?)
-        }
-        "knowledge_point_create" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let name: String = arg_required(args, "name")?;
-            let parent_id = arg_optional::<i64>(args, "parentId")?;
-            to_json(review::kp_create_with_state(state, bank_id, name, parent_id).await?)
-        }
-        "knowledge_point_delete" => {
-            let id: i64 = arg_required(args, "id")?;
-            to_json(review::kp_delete_with_state(state, id).await?)
-        }
-        "knowledge_point_link_question" => {
-            let question_id: i64 = arg_required(args, "questionId")?;
-            let kp_ids: Vec<i64> = arg_required(args, "kpIds")?;
-            to_json(review::kp_link_question_with_state(state, question_id, kp_ids).await?)
-        }
-        "knowledge_point_get_mastery" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            to_json(review::kp_get_mastery_with_state(state, bank_id).await?)
-        }
-        "knowledge_point_rename" => {
-            let id: i64 = arg_required(args, "id")?;
-            let name: String = arg_required(args, "name")?;
-            to_json(review::kp_rename_with_state(state, id, name).await?)
-        }
-        "knowledge_point_merge" => {
-            let source_id: i64 = arg_required(args, "sourceId")?;
-            let target_id: i64 = arg_required(args, "targetId")?;
-            to_json(review::kp_merge_with_state(state, source_id, target_id).await?)
-        }
-        "knowledge_point_list_question_links" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(review::kp_list_question_links_with_state(state, bank_id).await?)
-        }
-        "knowledge_point_get_bank_overview" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(review::kp_get_bank_overview_with_state(state, bank_id).await?)
-        }
-        "knowledge_point_auto_classify_local" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let force_rebuild = arg_optional::<bool>(args, "forceRebuild")?;
-            to_json(review::kp_auto_classify_local_with_state(state, bank_id, force_rebuild).await?)
-        }
-        "knowledge_point_apply_ai_taxonomy" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let assignments: Vec<qp_domain::AutoKnowledgeAssignment> =
-                arg_required(args, "assignments")?;
-            let replace_auto = arg_optional::<bool>(args, "replaceAuto")?;
-            to_json(
-                review::kp_apply_ai_taxonomy_with_state(state, bank_id, assignments, replace_auto)
-                    .await?,
-            )
-        }
-        "settings_get_auto_knowledge_ai_enabled" => {
-            to_json(review::get_auto_knowledge_ai_enabled_with_state(state).await?)
-        }
-        "settings_set_auto_knowledge_ai_enabled" => {
-            let enabled: bool = arg_required(args, "enabled")?;
-            to_json(review::set_auto_knowledge_ai_enabled_with_state(state, enabled).await?)
-        }
-
-        // ==================== AI、文档摄取、排版、语义模型与 MCP ====================
-        "ai_parse_questions" => {
-            let content: String = arg_required(args, "content")?;
-            to_json(ai_cmd::parse_questions_with_state(state, content).await?)
-        }
-        "ai_parse_questions_from_images" => {
-            let images: Vec<ai::AiImageInput> = arg_required(args, "images")?;
-            let extra_text = arg_optional::<String>(args, "extraText")?;
-            to_json(
-                ai_cmd::parse_questions_from_images_with_state(state, images, extra_text).await?,
-            )
-        }
-        "ai_grade_answer" => {
-            let input: ai::AiGradeAnswerInput = arg_required(args, "input")?;
-            to_json(ai_cmd::grade_answer_with_state(state, input).await?)
-        }
-        "ai_chat" => {
-            let messages: Vec<ai::AiMessage> = arg_required(args, "messages")?;
-            let prompt_id = arg_optional::<i64>(args, "promptId")?;
-            let context_options = arg_optional::<AiChatContextOptions>(args, "contextOptions")?;
-            to_json(ai_cmd::chat_with_state(state, messages, prompt_id, context_options).await?)
-        }
-        "ai_import_questions_direct" => {
-            let content: String = arg_required(args, "content")?;
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            to_json(ai_cmd::import_questions_direct_with_state(state, content, bank_id).await?)
-        }
-        "ai_get_runtime_target" => to_json(get_runtime_target_with_state(state).await?),
-        "ai_prepare_chat_context" => {
-            let messages: Vec<ai::AiMessage> = arg_required(args, "messages")?;
-            let prompt_id = arg_optional::<i64>(args, "promptId")?;
-            let context_options = arg_optional::<AiChatContextOptions>(args, "contextOptions")?;
-            to_json(
-                prepare_chat_context_with_state(state, messages, prompt_id, context_options)
-                    .await?,
-            )
-        }
-        "ai_proxy_abort" => {
-            let request_id: String = arg_required(args, "requestId")?;
-            to_json(state.abort_ai_proxy_request(request_id.trim()))
-        }
-        "ai_tool_get_questions_by_ids" => {
-            let ids: Vec<i64> = arg_required(args, "ids")?;
-            to_json(ai_tools::get_questions_by_ids_with_state(state, ids).await?)
-        }
-        "ai_tool_search_questions" => {
-            let query: String = arg_required(args, "query")?;
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(ai_tools::search_questions_with_state(state, query, bank_id, limit).await?)
-        }
-        "ai_tool_list_bank_questions" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let only_without_analysis = arg_optional::<bool>(args, "onlyWithoutAnalysis")?;
-            let question_type = arg_optional::<String>(args, "questionType")?;
-            let page = arg_optional::<u32>(args, "page")?;
-            let page_size = arg_optional::<u32>(args, "pageSize")?;
-            to_json(
-                ai_tools::list_bank_questions_with_state(
-                    state,
-                    bank_id,
-                    only_without_analysis,
-                    question_type,
-                    page,
-                    page_size,
-                )
-                .await?,
-            )
-        }
-        "ai_tool_get_bank_outline" => {
-            let bank_id: i64 = arg_required(args, "bankId")?;
-            let only_without_analysis = arg_optional::<bool>(args, "onlyWithoutAnalysis")?;
-            let question_type = arg_optional::<String>(args, "questionType")?;
-            let page = arg_optional::<u32>(args, "page")?;
-            let page_size = arg_optional::<u32>(args, "pageSize")?;
-            to_json(
-                ai_tools::get_bank_outline_with_state(
-                    state,
-                    bank_id,
-                    only_without_analysis,
-                    question_type,
-                    page,
-                    page_size,
-                )
-                .await?,
-            )
-        }
-        "ai_tool_get_wrong_book_and_weakness" => {
-            let bank_id = arg_optional::<i64>(args, "bankId")?;
-            let limit = arg_optional::<u32>(args, "limit")?;
-            to_json(ai_tools::get_wrong_book_and_weakness_with_state(state, bank_id, limit).await?)
-        }
-        "document_extract_bytes" => {
-            let file_name: String = arg_required(args, "fileName")?;
-            let data_base64: String = arg_required(args, "dataBase64")?;
-            to_json(ingest::document_extract_bytes(file_name, data_base64).await?)
-        }
-        "typeset_preview_bank" => {
-            let options: TypesetExportOptions = arg_required(args, "options")?;
-            to_json(typeset::preview_bank_with_state(state, options).await?)
-        }
-        "semantic_model_get_status" => {
-            to_json(semantic_model::build_status_with_state(state).await)
-        }
-        "semantic_model_abort_download" => to_json(state.abort_semantic_download()),
-        "semantic_model_set_backend" => {
-            let backend: String = arg_required(args, "backend")?;
-            to_json(semantic_model::set_backend_with_state(state, backend).await?)
-        }
-        "semantic_model_delete" => to_json(semantic_model::delete_model_with_state(state).await?),
-        "mcp_get_status" => to_json(mcp::get_status_with_state(state).await),
-        "mcp_start" => {
-            let port = arg_optional::<u16>(args, "port")?;
-            to_json(mcp::start_with_state(state, port).await?)
-        }
-        "mcp_stop" => to_json(mcp::stop_with_state(state).await),
-        "mcp_rotate_token" => to_json(mcp::rotate_token_with_state(state).await),
-
-        // ==================== 本地题目图片媒体库 ====================
-        "media_save_image_base64" => {
-            let base64_data: String = arg_required(args, "base64Data")?;
-            let media_dir = state.media_dir();
-            let saved = tokio::task::spawn_blocking(move || {
-                let bytes = media::decode_base64_image_payload(&base64_data)?;
-                media::save_image_bytes(&media_dir, &bytes)
-            })
-            .await
-            .map_err(|e| AppError::config(format!("保存题目图片任务失败: {e}")))??;
-            to_json(saved)
-        }
-
-        // ==================== 网页采集伴随窗口（仅 Tauri 桌面原生可用） ====================
-        "web_collector_open"
-        | "web_collector_navigate"
-        | "web_collector_nav_action"
-        | "web_collector_extract"
-        | "web_collector_list_pta_problem_sets"
-        | "web_collector_clear_session"
-        | "web_collector_close" => Err(AppError::config(
-            "学习通网页采集窗口依赖 Tauri 原生 WebView2，请在桌面端运行（开发态可使用 pnpm run tauri:dev:lite）",
-        )),
-
-        // ==================== 原生窗口 / 对话框命令在浏览器桥中的平滑处理 ====================
-        "csv_select_file" | "toml_select_file" | "ingest_select_file" => Ok(Value::Null),
-        "csv_download_template" | "csv_export" | "typeset_export_bank" | "anki_export_apkg" => {
-            to_json(FileSaveResult {
-                success: false,
-                cancelled: Some(true),
-                file_path: None,
-                count: None,
-            })
-        }
-        "app_check_update" => Ok(json!({
-            "hasUpdate": false,
-            "currentVersion": format!("{} (dev-bridge)", env!("CARGO_PKG_VERSION")),
-            "latestVersion": env!("CARGO_PKG_VERSION"),
-            "releaseName": format!("v{}", env!("CARGO_PKG_VERSION")),
-            "releaseNotes": "",
-            "publishedAt": null,
-            "htmlUrl": "https://github.com/Congmoow/QuestPilot/releases",
-            "assetName": null,
-            "assetUrl": null,
-            "assetSize": null,
-            "canDirectInstall": false
-        })),
-        "app_open_release_page" => Ok(Value::Null),
-        "get_file_icon" => Ok(Value::String(String::new())),
-        other => Err(AppError::config(format!(
-            "开发态 HTTP 桥暂不支持桌面原生命令: {other}（如需完整原生文件弹窗请使用 Tauri 桌面窗口）"
-        ))),
-    }
 }
 
 #[cfg(test)]
@@ -1206,45 +592,85 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dev_bridge_accounts_for_every_registered_tauri_command() {
-        // 由专用路由或仅桌面原生处理的显式清单；任何新增 Tauri 命令必须加入 dispatch_command 或显式登记于此
-        const DEDICATED_OR_DESKTOP_ONLY: &[&str] = &[
-            "ai_proxy_stream", // 专用 SSE 路由 `/stream/ai-proxy`
-            "csv_parse_file",
-            "toml_parse_file",
-            "read_text_file",
-            "read_image_data_url",
-            "semantic_model_download",
-            "ingest_parse_file",
-            "document_extract_file",
-            "app_download_and_install_update",
-        ];
-
-        let dir = tempfile::tempdir().expect("创建临时测试目录失败");
-        let state = Arc::new(
-            AppState::initialize(dir.path().join("parity.db"), &[])
-                .await
-                .expect("初始化 AppState 失败"),
+    async fn dev_bridge_distinguishes_unknown_commands_and_malformed_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(dir.path().join("errors.db"), &[])
+            .await
+            .unwrap();
+        let unknown = dispatch_command(&state, "not_a_questpilot_command", &json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code, ErrorCode::NotFound);
+        assert_eq!(app_error_response(unknown).status(), StatusCode::NOT_FOUND);
+        let malformed = dispatch_command(
+            &state,
+            "settings_set_wrong_book_threshold",
+            &json!({
+                "threshold": "不应出现在错误信息中的原始值",
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(malformed.code, ErrorCode::ValidationFailed);
+        assert_eq!(malformed.kind, "Validation");
+        assert!(malformed.message.contains("threshold"));
+        assert!(!malformed.message.contains("原始值"));
+        let desktop_only = dispatch_command(&state, "read_text_file", &json!({}))
+            .await
+            .unwrap_err();
+        assert_ne!(desktop_only.code, ErrorCode::NotFound);
+        assert_eq!(
+            app_error_response(desktop_only).status(),
+            StatusCode::BAD_REQUEST
         );
+    }
 
-        let mut unaccounted = Vec::new();
-        for &cmd in crate::REGISTERED_COMMAND_NAMES {
-            if DEDICATED_OR_DESKTOP_ONLY.contains(&cmd) {
-                continue;
-            }
-            // 以空参数探测是否落入兜底 `other =>` 分支；业务参数报错均说明分支已显式匹配
-            let res = dispatch_command(&state, cmd, &json!({})).await;
-            if let Err(err) = res
-                && err.message.contains("开发态 HTTP 桥暂不支持桌面原生命令:")
-            {
-                unaccounted.push(cmd);
-            }
-        }
+    #[tokio::test]
+    async fn dev_bridge_migration_uses_the_running_database_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custom").join("bridge.db");
+        let state = AppState::initialize(path.clone(), &[]).await.unwrap();
+        let status = dispatch_command(&state, "migration_get_legacy_status", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(status["targetPath"], path.to_string_lossy().as_ref());
+        assert_eq!(status["targetExists"], true);
+        let rejected = dispatch_command(
+            &state,
+            "migration_backup_and_replace_from_legacy",
+            &json!({"legacyPath": path, "confirmation": ""}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(rejected.code, ErrorCode::LegacyMigrationRejected);
+        assert!(state.services().await.db_health().await.unwrap().ok);
+    }
 
-        assert!(
-            unaccounted.is_empty(),
-            "以下已注册 Tauri 命令未在 dev_bridge::dispatch_command 中覆盖且未显式登记为桌面专用: {:?}",
-            unaccounted
-        );
+    #[tokio::test]
+    async fn dev_bridge_settings_round_trip_preserves_the_desktop_contract() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(dir.path().join("settings.db"), &[])
+            .await
+            .unwrap();
+        let saved = dispatch_command(&state, "settings_set_theme", &json!({"theme":"dark"}))
+            .await
+            .unwrap();
+        assert!(saved.is_null());
+        let loaded = dispatch_command(&state, "settings_get_theme", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(loaded, json!("dark"));
+        let invalid = dispatch_command(&state, "settings_set_theme", &json!({"theme":"purple"}))
+            .await
+            .unwrap_err();
+        assert_eq!(invalid.code, ErrorCode::InvalidTheme);
+        assert_eq!(invalid.kind, "Validation");
+        assert_eq!(state.services().await.get_theme().await.unwrap(), "dark");
+        let public = dispatch_command(&state, "settings_get_api_config", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(public["apiKey"], "");
+        assert_eq!(public["hasApiKey"], false);
+        assert!(public["apiKeyPreview"].is_string());
     }
 }

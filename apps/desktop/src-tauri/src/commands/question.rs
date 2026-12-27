@@ -1,5 +1,6 @@
 use qp_domain::{
     AppError, CreateQuestionInput, DedupResult, ImportResult, Question, QuestionRevision,
+    SemanticDedupResult, SimilarQuestion,
 };
 use tauri::State;
 
@@ -288,4 +289,75 @@ pub async fn question_find_duplicates(
     bank_id: i64,
 ) -> Result<DedupResult, AppError> {
     find_duplicates_with_state(state.inner(), bank_id).await
+}
+
+pub(crate) async fn find_semantic_duplicates_with_state(
+    state: &AppState,
+    bank_id: i64,
+    threshold: Option<f64>,
+) -> Result<SemanticDedupResult, AppError> {
+    state
+        .services()
+        .await
+        .find_semantic_duplicates(bank_id, threshold)
+        .await
+}
+
+pub(crate) async fn find_similar_with_state(
+    state: &AppState,
+    question_id: i64,
+    limit: Option<u32>,
+) -> Result<Vec<SimilarQuestion>, AppError> {
+    state
+        .services()
+        .await
+        .find_similar_questions(question_id, limit)
+        .await
+}
+
+pub(crate) async fn search_semantic_with_state(
+    state: &AppState,
+    bank_id: Option<i64>,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<SimilarQuestion>, AppError> {
+    state
+        .services()
+        .await
+        .search_questions_semantic(bank_id, query, limit)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_find_semantic_duplicates(
+    state: State<'_, AppState>,
+    bank_id: i64,
+    threshold: Option<f64>,
+) -> Result<SemanticDedupResult, AppError> {
+    find_semantic_duplicates_with_state(state.inner(), bank_id, threshold).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_find_similar(
+    state: State<'_, AppState>,
+    question_id: i64,
+    limit: Option<u32>,
+) -> Result<Vec<SimilarQuestion>, AppError> {
+    find_similar_with_state(state.inner(), question_id, limit).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn question_search_semantic(
+    state: State<'_, AppState>,
+    bank_id: Option<i64>,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<SimilarQuestion>, AppError> {
+    search_semantic_with_state(state.inner(), bank_id, query, limit).await
 }

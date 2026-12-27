@@ -2,12 +2,15 @@ use std::path::Path;
 
 use qp_app::{PublicApiConfig, PublicApiProfile, SaveApiProfileInput, mask_api_key};
 use qp_domain::{ApiConfig, AppError};
-use qp_store::{LegacyDatabaseReplaceResult, LegacyDatabaseStatus, legacy_database_status};
-use tauri::{AppHandle, State};
+use qp_store::{
+    LegacyDatabaseReplaceResult, LegacyDatabaseStatus, legacy_database_candidates,
+    legacy_database_status,
+};
+use tauri::State;
 
 use crate::state::AppState;
 
-use super::{SuccessResult, ai_config_from_domain, database_path, legacy_candidates};
+use super::{SuccessResult, ai_config_from_domain};
 
 pub fn public_api_config_from_domain(config: ApiConfig) -> PublicApiConfig {
     let api_key = config.api_key.trim().to_string();
@@ -21,51 +24,31 @@ pub fn public_api_config_from_domain(config: ApiConfig) -> PublicApiConfig {
     }
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_get_theme(state: State<'_, AppState>) -> Result<String, AppError> {
+pub(crate) async fn get_theme_with_state(state: &AppState) -> Result<String, AppError> {
     state.services().await.get_theme().await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_set_theme(state: State<'_, AppState>, theme: String) -> Result<(), AppError> {
+pub(crate) async fn set_theme_with_state(state: &AppState, theme: String) -> Result<(), AppError> {
     state.services().await.set_theme(theme).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_get_locale(state: State<'_, AppState>) -> Result<String, AppError> {
+pub(crate) async fn get_locale_with_state(state: &AppState) -> Result<String, AppError> {
     state.services().await.get_locale().await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_set_locale(
-    state: State<'_, AppState>,
+pub(crate) async fn set_locale_with_state(
+    state: &AppState,
     locale: String,
 ) -> Result<(), AppError> {
     state.services().await.set_locale(locale).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_get_wrong_book_threshold(
-    state: State<'_, AppState>,
-) -> Result<i64, AppError> {
+pub(crate) async fn get_wrong_book_threshold_with_state(state: &AppState) -> Result<i64, AppError> {
     state.services().await.get_wrong_book_threshold().await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_set_wrong_book_threshold(
-    state: State<'_, AppState>,
+pub(crate) async fn set_wrong_book_threshold_with_state(
+    state: &AppState,
     threshold: i64,
 ) -> Result<(), AppError> {
     state
@@ -75,50 +58,35 @@ pub async fn settings_set_wrong_book_threshold(
         .await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_get_api_config(
-    state: State<'_, AppState>,
+pub(crate) async fn get_api_config_with_state(
+    state: &AppState,
 ) -> Result<PublicApiConfig, AppError> {
     state.services().await.get_public_api_config().await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state, config), err)]
-pub async fn settings_set_api_config(
-    state: State<'_, AppState>,
+pub(crate) async fn set_api_config_with_state(
+    state: &AppState,
     config: ApiConfig,
 ) -> Result<SuccessResult, AppError> {
     state.services().await.set_api_config(config).await?;
     Ok(SuccessResult::ok())
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_list_api_profiles(
-    state: State<'_, AppState>,
+pub(crate) async fn list_api_profiles_with_state(
+    state: &AppState,
 ) -> Result<Vec<PublicApiProfile>, AppError> {
     state.services().await.list_api_profiles().await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state, input), err)]
-pub async fn settings_save_api_profile(
-    state: State<'_, AppState>,
+pub(crate) async fn save_api_profile_with_state(
+    state: &AppState,
     input: SaveApiProfileInput,
 ) -> Result<PublicApiProfile, AppError> {
     state.services().await.save_api_profile(input).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(state), err)]
-pub async fn settings_activate_api_profile(
-    state: State<'_, AppState>,
+pub(crate) async fn activate_api_profile_with_state(
+    state: &AppState,
     profile_id: String,
 ) -> Result<PublicApiConfig, AppError> {
     state
@@ -128,6 +96,111 @@ pub async fn settings_activate_api_profile(
         .await
 }
 
+pub(crate) async fn delete_api_profile_with_state(
+    state: &AppState,
+    profile_id: String,
+) -> Result<Vec<PublicApiProfile>, AppError> {
+    state.services().await.delete_api_profile(&profile_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_theme(state: State<'_, AppState>) -> Result<String, AppError> {
+    get_theme_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_theme(state: State<'_, AppState>, theme: String) -> Result<(), AppError> {
+    set_theme_with_state(state.inner(), theme).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_locale(state: State<'_, AppState>) -> Result<String, AppError> {
+    get_locale_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_locale(
+    state: State<'_, AppState>,
+    locale: String,
+) -> Result<(), AppError> {
+    set_locale_with_state(state.inner(), locale).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_wrong_book_threshold(
+    state: State<'_, AppState>,
+) -> Result<i64, AppError> {
+    get_wrong_book_threshold_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_wrong_book_threshold(
+    state: State<'_, AppState>,
+    threshold: i64,
+) -> Result<(), AppError> {
+    set_wrong_book_threshold_with_state(state.inner(), threshold).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_api_config(
+    state: State<'_, AppState>,
+) -> Result<PublicApiConfig, AppError> {
+    get_api_config_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, config), err)]
+pub async fn settings_set_api_config(
+    state: State<'_, AppState>,
+    config: ApiConfig,
+) -> Result<SuccessResult, AppError> {
+    set_api_config_with_state(state.inner(), config).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_list_api_profiles(
+    state: State<'_, AppState>,
+) -> Result<Vec<PublicApiProfile>, AppError> {
+    list_api_profiles_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, input), err)]
+pub async fn settings_save_api_profile(
+    state: State<'_, AppState>,
+    input: SaveApiProfileInput,
+) -> Result<PublicApiProfile, AppError> {
+    save_api_profile_with_state(state.inner(), input).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_activate_api_profile(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<PublicApiConfig, AppError> {
+    activate_api_profile_with_state(state.inner(), profile_id).await
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[tracing::instrument(skip(state), err)]
@@ -135,7 +208,43 @@ pub async fn settings_delete_api_profile(
     state: State<'_, AppState>,
     profile_id: String,
 ) -> Result<Vec<PublicApiProfile>, AppError> {
-    state.services().await.delete_api_profile(&profile_id).await
+    delete_api_profile_with_state(state.inner(), profile_id).await
+}
+
+pub(crate) async fn get_auto_knowledge_ai_enabled_with_state(
+    state: &AppState,
+) -> Result<bool, AppError> {
+    state.services().await.get_auto_knowledge_ai_enabled().await
+}
+
+pub(crate) async fn set_auto_knowledge_ai_enabled_with_state(
+    state: &AppState,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    state
+        .services()
+        .await
+        .set_auto_knowledge_ai_enabled(enabled)
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_get_auto_knowledge_ai_enabled(
+    state: State<'_, AppState>,
+) -> Result<bool, AppError> {
+    get_auto_knowledge_ai_enabled_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn settings_set_auto_knowledge_ai_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    set_auto_knowledge_ai_enabled_with_state(state.inner(), enabled).await
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, specta::Type)]
@@ -243,28 +352,42 @@ pub async fn settings_test_api_connection(
     test_api_connection_with_state(state.inner(), config).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-#[tracing::instrument(skip(app), err)]
-pub async fn migration_get_legacy_status(app: AppHandle) -> Result<LegacyDatabaseStatus, AppError> {
-    let target_path = database_path(&app)?;
-    let candidates = legacy_candidates(&app)?;
-    Ok(legacy_database_status(&target_path, &candidates).await?)
+pub(crate) async fn legacy_status_with_state(
+    state: &AppState,
+) -> Result<LegacyDatabaseStatus, AppError> {
+    let candidates = legacy_database_candidates(state.db_path());
+    Ok(legacy_database_status(state.db_path(), &candidates).await?)
+}
+
+pub(crate) async fn replace_from_legacy_with_state(
+    state: &AppState,
+    legacy_path: String,
+    confirmation: String,
+) -> Result<LegacyDatabaseReplaceResult, AppError> {
+    let candidates = legacy_database_candidates(state.db_path());
+    state
+        .replace_from_legacy(Path::new(&legacy_path), &candidates, &confirmation)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-#[tracing::instrument(skip(app, state), err)]
+#[tracing::instrument(skip(state), err)]
+pub async fn migration_get_legacy_status(
+    state: State<'_, AppState>,
+) -> Result<LegacyDatabaseStatus, AppError> {
+    legacy_status_with_state(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state, legacy_path, confirmation), err)]
 pub async fn migration_backup_and_replace_from_legacy(
-    app: AppHandle,
     state: State<'_, AppState>,
     legacy_path: String,
     confirmation: String,
 ) -> Result<LegacyDatabaseReplaceResult, AppError> {
-    let candidates = legacy_candidates(&app)?;
-    state
-        .replace_from_legacy(Path::new(legacy_path.as_str()), &candidates, &confirmation)
-        .await
+    replace_from_legacy_with_state(state.inner(), legacy_path, confirmation).await
 }
 
 #[cfg(test)]

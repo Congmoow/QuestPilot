@@ -5,6 +5,7 @@ pub mod csv;
 pub mod draft;
 pub mod icon;
 pub mod ingest;
+pub mod knowledge;
 pub mod mcp;
 pub mod media;
 pub mod practice;

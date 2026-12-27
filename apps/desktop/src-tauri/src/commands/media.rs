@@ -78,7 +78,7 @@ pub fn save_image_bytes(media_dir: &Path, bytes: &[u8]) -> Result<SavedMediaAsse
     })?;
 
     fs::create_dir_all(media_dir)
-        .map_err(|e| AppError::config(format!("创建本地媒体目录失败: {e}")))?;
+        .map_err(|e| AppError::io(format!("创建本地媒体目录失败: {e}")))?;
 
     let digest = Sha256::digest(bytes);
     let hex_hash = format!("{digest:x}");
@@ -87,13 +87,12 @@ pub fn save_image_bytes(media_dir: &Path, bytes: &[u8]) -> Result<SavedMediaAsse
 
     if !target_path.exists() {
         let tmp_path = media_dir.join(format!("{filename}.tmp.{}", std::process::id()));
-        fs::write(&tmp_path, bytes)
-            .map_err(|e| AppError::config(format!("写入题目图片失败: {e}")))?;
+        fs::write(&tmp_path, bytes).map_err(|e| AppError::io(format!("写入题目图片失败: {e}")))?;
         if let Err(err) = fs::rename(&tmp_path, &target_path) {
             let _ = fs::remove_file(&tmp_path);
             // 并发写入同一哈希文件时若目标已就绪则视为成功
             if !target_path.exists() {
-                return Err(AppError::config(format!("落盘题目图片失败: {err}")));
+                return Err(AppError::io(format!("落盘题目图片失败: {err}")));
             }
         }
     }
@@ -168,7 +167,7 @@ pub fn read_media_file_with_state(
             "本地图片不存在",
         ));
     }
-    let bytes = fs::read(&path).map_err(|e| AppError::config(format!("读取本地图片失败: {e}")))?;
+    let bytes = fs::read(&path).map_err(|e| AppError::io(format!("读取本地图片失败: {e}")))?;
     Ok((bytes, mime))
 }
 
@@ -228,13 +227,20 @@ pub async fn media_save_image_base64(
     state: State<'_, AppState>,
     base64_data: String,
 ) -> Result<SavedMediaAsset, AppError> {
+    save_image_with_state(state.inner(), base64_data).await
+}
+
+pub(crate) async fn save_image_with_state(
+    state: &AppState,
+    base64_data: String,
+) -> Result<SavedMediaAsset, AppError> {
     let media_dir = state.media_dir();
     tokio::task::spawn_blocking(move || {
         let bytes = decode_base64_image_payload(&base64_data)?;
         save_image_bytes(&media_dir, &bytes)
     })
     .await
-    .map_err(|e| AppError::config(format!("保存题目图片任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("保存题目图片任务失败: {e}")))?
 }
 
 #[cfg(test)]

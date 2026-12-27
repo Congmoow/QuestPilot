@@ -1,6 +1,6 @@
 use qp_domain::{
-    AppError, ChangeEvent, DashboardStats, DbChangedBatch, DbHealthStatus, OperationLog,
-    TypeDistribution,
+    AppError, ChangeEvent, DailyActivityPoint, DashboardStats, DbChangedBatch, DbHealthStatus,
+    OperationLog, TypeDistribution,
 };
 use tauri::{State, ipc::Channel};
 
@@ -150,6 +150,23 @@ pub async fn db_create_snapshot(
     target_path: String,
 ) -> Result<SnapshotResult, AppError> {
     db_create_snapshot_with_state(state.inner(), target_path).await
+}
+
+pub(crate) async fn get_activity_heatmap_with_state(
+    state: &AppState,
+    days: Option<u32>,
+) -> Result<Vec<DailyActivityPoint>, AppError> {
+    state.services().await.get_activity_heatmap(days).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+#[tracing::instrument(skip(state), err)]
+pub async fn stats_get_activity_heatmap(
+    state: State<'_, AppState>,
+    days: Option<u32>,
+) -> Result<Vec<DailyActivityPoint>, AppError> {
+    get_activity_heatmap_with_state(state.inner(), days).await
 }
 
 #[cfg(test)]
