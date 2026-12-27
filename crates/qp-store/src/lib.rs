@@ -1,10 +1,13 @@
 pub mod anki_export;
+pub(crate) mod change_log;
 pub(crate) mod chat_attachments;
+pub(crate) mod embeddings;
 pub mod legacy_electron;
+pub(crate) mod practice_tx;
 pub(crate) mod repos;
+pub(crate) mod rows;
 pub mod secrets;
 pub mod store;
-pub(crate) mod tx;
 pub mod upgrade;
 
 pub use anki_export::export_anki_apkg;

@@ -6,6 +6,7 @@ pub mod media;
 pub mod models;
 pub mod question;
 pub mod review;
+pub mod semantic_search;
 pub mod validation;
 
 pub use dedup::{compute_bytes_hash, compute_content_hash, compute_text_hash, group_duplicates};
@@ -27,8 +28,8 @@ pub use question::{FillBlankSpec, QuestionKind, QuestionOption, QuestionRecord, 
 pub use review::{
     BKT_INITIAL_MASTERY, DEFAULT_FSRS5_WEIGHTS, FsrsOptimizationResult, FsrsOptimizationSample,
     FsrsParameters, FsrsRating, FsrsReviewOutcome, ReviewCardState, ReviewState, WrongBookPolicy,
-    add_days_to_sqlite_utc, apply_practice_outcome, elapsed_days_between_utc, fsrs_next_interval,
-    fsrs_retrievability, optimize_fsrs_parameters, schedule_fsrs_review,
+    add_days_to_sqlite_utc, apply_practice_outcome, attempt_is_recall, elapsed_days_between_utc,
+    fsrs_next_interval, fsrs_retrievability, optimize_fsrs_parameters, schedule_fsrs_review,
     synthesize_review_state_from_legacy, update_bkt_mastery,
 };
 pub use validation::{

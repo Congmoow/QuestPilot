@@ -10,6 +10,33 @@ pub const BKT_INITIAL_MASTERY: f64 = 0.2;
 /// 错题本移入/移出策略（领域纯函数，无 IO/数据库依赖）。
 pub struct WrongBookPolicy;
 
+/// 将历史 attempts 的 grade 与 FSRS 载荷统一映射为 BKT 的 recall 语义。
+/// 普通业务的 `partial` 保持原有错误语义，只有 FSRS Hard 作为 recall 成功。
+pub fn attempt_is_recall(grade: &str, answer_json: &str) -> bool {
+    if grade == "correct" {
+        return true;
+    }
+    if grade != "partial" {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(answer_json)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("fsrsRating")
+                .and_then(serde_json::Value::as_str)
+                .map(|rating| rating.eq_ignore_ascii_case("hard"))
+        })
+        .unwrap_or(false)
+}
+
+/// 错题本时间字段在一次作答后的确定性转移结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrongBookTimestamps {
+    pub added_at: String,
+    pub last_wrong_at: String,
+}
+
 impl WrongBookPolicy {
     /// 默认连续答对自动移出错题本阈值。
     pub const DEFAULT_THRESHOLD: u32 = 3;
@@ -29,6 +56,28 @@ impl WrongBookPolicy {
     ) -> bool {
         let safe_threshold = Self::normalize_threshold(threshold);
         !is_correct || (prev_in_wrong_book && consecutive_correct < safe_threshold)
+    }
+
+    /// 根据作答结果统一计算错题本的首次加入时间和最近答错时间。
+    pub fn next_timestamps(
+        prev_in_wrong_book: bool,
+        prev_added_at: &str,
+        prev_last_wrong_at: &str,
+        is_correct: bool,
+        now: &str,
+    ) -> WrongBookTimestamps {
+        WrongBookTimestamps {
+            added_at: if !is_correct && !prev_in_wrong_book {
+                now.to_string()
+            } else {
+                prev_added_at.to_string()
+            },
+            last_wrong_at: if !is_correct {
+                now.to_string()
+            } else {
+                prev_last_wrong_at.to_string()
+            },
+        }
     }
 }
 
@@ -774,6 +823,29 @@ mod tests {
 
         // 阈值为 0 时归一化为 1，连续答对 1 次即移出
         assert!(!WrongBookPolicy::next_in_wrong_book(true, true, 1, 0));
+
+        assert_eq!(
+            WrongBookPolicy::next_timestamps(false, "old-added", "old-wrong", false, "now"),
+            WrongBookTimestamps {
+                added_at: "now".into(),
+                last_wrong_at: "now".into(),
+            }
+        );
+        assert_eq!(
+            WrongBookPolicy::next_timestamps(true, "old-added", "old-wrong", true, "now"),
+            WrongBookTimestamps {
+                added_at: "old-added".into(),
+                last_wrong_at: "old-wrong".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn hard_fsrs_partial_is_recall_but_generic_partial_is_not() {
+        assert!(attempt_is_recall("correct", "{}"));
+        assert!(attempt_is_recall("partial", r#"{"fsrsRating":"hard"}"#));
+        assert!(!attempt_is_recall("partial", r#"{"source":"manual"}"#));
+        assert!(!attempt_is_recall("incorrect", r#"{"fsrsRating":"hard"}"#));
     }
 
     proptest! {

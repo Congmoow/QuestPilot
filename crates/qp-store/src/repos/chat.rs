@@ -5,7 +5,8 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
-use crate::tx::{map_chat_row, publish_changes, record_change_tx};
+use crate::change_log::{publish_changes, record_change_tx};
+use crate::rows::map_chat_row;
 
 pub struct ChatRepo {
     pool: SqlitePool,

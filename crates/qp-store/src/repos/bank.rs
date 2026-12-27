@@ -4,7 +4,8 @@ use qp_domain::{DbChangedBatch, DomainError, QuestionBank};
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
-use crate::tx::{add_operation_log_tx, map_bank_row, publish_changes, record_change_tx};
+use crate::change_log::{add_operation_log_tx, publish_changes, record_change_tx};
+use crate::rows::map_bank_row;
 
 pub struct BankRepo {
     pool: SqlitePool,

@@ -4,7 +4,7 @@ use qp_domain::{DbChangedBatch, DomainError};
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
-use crate::tx::{publish_changes, record_change_tx};
+use crate::change_log::{publish_changes, record_change_tx};
 
 pub struct SettingsRepo {
     pool: SqlitePool,

@@ -16,10 +16,9 @@ use qp_embed::EmbeddingProvider;
 use sqlx::{Row, SqlitePool};
 use tokio::sync::broadcast;
 
-use crate::tx::{
-    current_embedder_from, ensure_embeddings_with_pool, publish_changes, record_change_tx,
-    replay_bank_bkt_mastery_tx,
-};
+use crate::change_log::{publish_changes, record_change_tx};
+use crate::embeddings::{current_embedder_from, ensure_embeddings_with_pool};
+use crate::practice_tx::replay_bank_bkt_mastery_tx;
 
 pub struct KnowledgeRepo {
     pool: SqlitePool,

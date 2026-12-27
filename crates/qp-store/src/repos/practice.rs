@@ -9,9 +9,9 @@ use qp_domain::{
 use sqlx::{Row, SqlitePool};
 use tokio::sync::broadcast;
 
-use crate::tx::{
-    add_operation_log_tx, apply_practice_attempt_tx, bank_exists, publish_changes, record_change_tx,
-};
+use crate::change_log::{add_operation_log_tx, publish_changes, record_change_tx};
+use crate::practice_tx::apply_practice_attempt_tx;
+use crate::rows::bank_exists;
 
 pub struct PracticeRepo {
     pool: SqlitePool,

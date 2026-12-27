@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};
 use tokio::sync::broadcast;
 
-use crate::tx::{
-    add_operation_log_tx, bank_exists, find_question_by_id, find_questions_by_ids,
-    map_question_row, publish_changes, record_change_tx, touch_bank_tx,
+use crate::change_log::{add_operation_log_tx, publish_changes, record_change_tx};
+use crate::rows::{
+    bank_exists, find_question_by_id, find_questions_by_ids, map_question_row, touch_bank_tx,
 };
 
 pub struct QuestionRepo {

@@ -1030,6 +1030,89 @@ impl qp_embed::EmbeddingProvider for MockSemantic384Provider {
     }
 }
 
+struct InvalidBatchProvider {
+    short_batch: bool,
+}
+
+impl qp_embed::EmbeddingProvider for InvalidBatchProvider {
+    fn model_id(&self) -> &str {
+        if self.short_batch {
+            "invalid-short-batch"
+        } else {
+            "invalid-vector-dimension"
+        }
+    }
+
+    fn dimension(&self) -> usize {
+        4
+    }
+
+    fn embed(&self, _text: &str) -> Vec<f32> {
+        vec![1.0; 4]
+    }
+
+    fn embed_batch(&self, texts: &[&str]) -> Vec<Vec<f32>> {
+        if self.short_batch {
+            texts
+                .iter()
+                .take(texts.len().saturating_sub(1))
+                .map(|_| vec![1.0; 4])
+                .collect()
+        } else {
+            texts.iter().map(|_| vec![1.0; 3]).collect()
+        }
+    }
+}
+
+async fn assert_invalid_embedding_batch_does_not_write_cache(short_batch: bool) {
+    let base_store = SqliteStore::open_in_memory().await.unwrap();
+    let base_app =
+        AppServices::from_ports(base_store.ports(), Arc::new(InMemorySecretStore::default()));
+    let bank = base_app
+        .create_bank(CreateQuestionBankInput {
+            name: "异常向量测试".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    base_app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "short".into(),
+                content: "测试题目".into(),
+                options: None,
+                answer: "答案".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let store = base_store.with_embedder(Arc::new(InvalidBatchProvider { short_batch }));
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
+    let error = app
+        .find_semantic_duplicates(bank.id, Some(0.8))
+        .await
+        .expect_err("异常 embedding 批次必须失败");
+    assert!(error.to_string().contains("向量"));
+    let cached: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM question_embeddings")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(cached, 0, "失败的 embedding 批次不得部分写入缓存");
+}
+
+#[tokio::test]
+async fn semantic_embedding_short_batch_does_not_write_partial_cache() {
+    assert_invalid_embedding_batch_does_not_write_cache(true).await;
+}
+
+#[tokio::test]
+async fn semantic_embedding_wrong_dimension_does_not_write_partial_cache() {
+    assert_invalid_embedding_batch_does_not_write_cache(false).await;
+}
+
 #[tokio::test]
 async fn step2_semantic_embeddings_migrate_cleanly_when_provider_changes() {
     use sqlx::Row;

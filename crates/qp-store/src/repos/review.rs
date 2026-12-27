@@ -11,10 +11,9 @@ use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};
 use tokio::sync::broadcast;
 
-use crate::tx::{
-    map_question_row, parse_card_state, publish_changes, record_change_tx,
-    update_bkt_for_question_tx,
-};
+use crate::change_log::publish_changes;
+use crate::practice_tx::{ReviewPersistence, load_review_snapshot_tx, persist_review_state_tx};
+use crate::rows::{map_question_row, parse_card_state};
 
 pub struct ReviewRepo {
     pool: SqlitePool,
@@ -158,98 +157,38 @@ impl ReviewPort for ReviewRepo {
         .await
         .map_err(|e| DomainError::Database(format!("写入复习事件失败: {e}")))?;
 
-        let prev_row = sqlx::query(
-            "SELECT stability, difficulty, lapses, reps, consecutive_correct, state,
-                    in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at
-             FROM review_states WHERE question_id = ?1",
-        )
-        .bind(question_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| DomainError::Database(e.to_string()))?;
+        let previous = load_review_snapshot_tx(&mut tx, question_id, &now).await?;
 
-        let prev_in_wrong_book = prev_row
-            .as_ref()
-            .is_some_and(|r| r.get::<i64, _>("in_wrong_book") == 1);
-        let prev_added_at = prev_row.as_ref().map_or_else(
-            || now.clone(),
-            |r| r.get::<String, _>("added_to_wrong_book_at"),
-        );
-        let prev_last_wrong = prev_row
-            .as_ref()
-            .map_or_else(|| now.clone(), |r| r.get::<String, _>("last_wrong_at"));
-
-        let prev_state = prev_row.map(|r| ReviewState {
-            question_id,
-            stability: r.get("stability"),
-            difficulty: r.get("difficulty"),
-            lapses: r.get("lapses"),
-            reps: r.get("reps"),
-            consecutive_correct: r.get("consecutive_correct"),
-            state: parse_card_state(&r.get::<String, _>("state")),
-            due_at: r.get("due_at"),
-            last_review_at: r.get("last_review_at"),
-        });
-
-        let outcome = schedule_fsrs_review(prev_state, question_id, rating, &now, None, params);
+        let outcome = schedule_fsrs_review(previous.state, question_id, rating, &now, None, params);
         let is_recall = rating.is_recall();
-        let next_in_wrong_book = i64::from(WrongBookPolicy::next_in_wrong_book(
-            prev_in_wrong_book,
+        let next_in_wrong_book = WrongBookPolicy::next_in_wrong_book(
+            previous.in_wrong_book,
             is_recall,
             outcome.state.consecutive_correct.max(0) as u32,
             threshold,
-        ));
-        let next_added_at = if !is_recall && !prev_in_wrong_book {
-            now.clone()
-        } else {
-            prev_added_at
-        };
-        let next_last_wrong = if !is_recall {
-            now.clone()
-        } else {
-            prev_last_wrong
-        };
+        );
+        let timestamps = WrongBookPolicy::next_timestamps(
+            previous.in_wrong_book,
+            &previous.added_at,
+            &previous.last_wrong_at,
+            is_recall,
+            &now,
+        );
 
-        sqlx::query(
-            "INSERT INTO review_states
-               (question_id, bank_id, stability, difficulty, lapses, reps, consecutive_correct,
-                state, in_wrong_book, added_to_wrong_book_at, last_wrong_at, due_at, last_review_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-             ON CONFLICT(question_id) DO UPDATE SET
-               bank_id = excluded.bank_id,
-               stability = excluded.stability,
-               difficulty = excluded.difficulty,
-               lapses = excluded.lapses,
-               reps = excluded.reps,
-               consecutive_correct = excluded.consecutive_correct,
-               state = excluded.state,
-               in_wrong_book = excluded.in_wrong_book,
-               added_to_wrong_book_at = excluded.added_to_wrong_book_at,
-               last_wrong_at = excluded.last_wrong_at,
-               due_at = excluded.due_at,
-               last_review_at = excluded.last_review_at",
+        let changes = persist_review_state_tx(
+            &mut tx,
+            ReviewPersistence {
+                question_id,
+                bank_id,
+                state: &outcome.state,
+                in_wrong_book: next_in_wrong_book,
+                added_at: &timestamps.added_at,
+                last_wrong_at: &timestamps.last_wrong_at,
+                is_correct: is_recall,
+                now: &now,
+            },
         )
-        .bind(question_id)
-        .bind(bank_id)
-        .bind(outcome.state.stability)
-        .bind(outcome.state.difficulty)
-        .bind(outcome.state.lapses)
-        .bind(outcome.state.reps)
-        .bind(outcome.state.consecutive_correct)
-        .bind(outcome.state.state.as_str())
-        .bind(next_in_wrong_book)
-        .bind(&next_added_at)
-        .bind(&next_last_wrong)
-        .bind(&outcome.state.due_at)
-        .bind(&outcome.state.last_review_at)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| DomainError::Database(format!("更新 FSRS 状态失败: {e}")))?;
-
-        let mut changes =
-            vec![record_change_tx(&mut tx, "review_states", question_id, "update").await?];
-        let bkt_changes = update_bkt_for_question_tx(&mut tx, question_id, is_recall, &now).await?;
-        changes.extend(bkt_changes);
+        .await?;
 
         tx.commit()
             .await

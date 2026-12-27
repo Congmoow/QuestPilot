@@ -7,7 +7,9 @@ use qp_domain::{
 use sqlx::{Row, SqlitePool};
 use tokio::sync::broadcast;
 
-use crate::tx::{apply_practice_attempt_tx, map_question_row, publish_changes, record_change_tx};
+use crate::change_log::{publish_changes, record_change_tx};
+use crate::practice_tx::apply_practice_attempt_tx;
+use crate::rows::map_question_row;
 
 pub struct WrongBookRepo {
     pool: SqlitePool,

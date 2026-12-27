@@ -7,6 +7,7 @@ use qp_embed::{EmbeddingProvider, LocalNgramEmbedder};
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
+use crate::embeddings::current_embedder_from;
 use crate::legacy_electron::migrate_legacy_database;
 use crate::repos::{
     bank::BankRepo, chat::ChatRepo, draft::DraftRepo, knowledge::KnowledgeRepo,
@@ -14,7 +15,6 @@ use crate::repos::{
     question::QuestionRepo, review::ReviewRepo, semantic::SemanticRepo, settings::SettingsRepo,
     stats::StatsRepo, wrong_book::WrongBookRepo,
 };
-use crate::tx::current_embedder_from;
 use crate::upgrade::{open_and_initialize_pool, open_in_memory_pool};
 
 const CHANGE_BROADCAST_CAPACITY: usize = 256;

@@ -155,6 +155,129 @@ async fn fsrs_review_rating_honors_wrong_book_threshold_setting() {
 }
 
 #[tokio::test]
+async fn fsrs_recall_ratings_preserve_wrong_book_timestamps() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "错题时间回归".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let app_for_question = app.clone();
+    let make_question = move |content: &'static str| {
+        let app = app_for_question.clone();
+        async move {
+            app.create_question(
+                bank.id,
+                CreateQuestionInput {
+                    r#type: "boolean".into(),
+                    content: content.into(),
+                    options: None,
+                    answer: "正确".into(),
+                    analysis: None,
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let good_question = make_question("Good 时间").await;
+    let hard_question = make_question("Hard 时间").await;
+
+    app.submit_review_rating(good_question.id, qp_domain::FsrsRating::Again)
+        .await
+        .unwrap();
+    app.submit_review_rating(hard_question.id, qp_domain::FsrsRating::Again)
+        .await
+        .unwrap();
+    let sentinel = "2099-01-01 00:00:00";
+    sqlx::query(
+        "UPDATE review_states
+         SET added_to_wrong_book_at = ?1, last_wrong_at = ?1
+         WHERE question_id IN (?2, ?3)",
+    )
+    .bind(sentinel)
+    .bind(good_question.id)
+    .bind(hard_question.id)
+    .execute(store.pool())
+    .await
+    .unwrap();
+
+    app.submit_review_rating(good_question.id, qp_domain::FsrsRating::Good)
+        .await
+        .unwrap();
+    app.submit_review_rating(hard_question.id, qp_domain::FsrsRating::Hard)
+        .await
+        .unwrap();
+
+    let timestamps: Vec<(String, String)> = sqlx::query_as(
+        "SELECT added_to_wrong_book_at, last_wrong_at
+         FROM review_states WHERE question_id IN (?1, ?2) ORDER BY question_id",
+    )
+    .bind(good_question.id)
+    .bind(hard_question.id)
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        timestamps,
+        vec![
+            (sentinel.into(), sentinel.into()),
+            (sentinel.into(), sentinel.into())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn fsrs_hard_replay_keeps_recall_semantics_for_bkt() {
+    let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
+    let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
+    let bank = app
+        .create_bank(CreateQuestionBankInput {
+            name: "Hard BKT 重放".into(),
+            description: None,
+        })
+        .await
+        .unwrap();
+    let question = app
+        .create_question(
+            bank.id,
+            CreateQuestionInput {
+                r#type: "boolean".into(),
+                content: "Hard 应算回忆成功".into(),
+                options: None,
+                answer: "正确".into(),
+                analysis: None,
+            },
+        )
+        .await
+        .unwrap();
+    let knowledge = app
+        .create_knowledge_point(bank.id, "Hard 知识点".into(), None)
+        .await
+        .unwrap();
+    app.link_question_knowledge_points(question.id, vec![knowledge.id])
+        .await
+        .unwrap();
+
+    app.submit_review_rating(question.id, qp_domain::FsrsRating::Hard)
+        .await
+        .unwrap();
+    let before = app.get_knowledge_mastery(Some(bank.id)).await.unwrap();
+    assert_eq!(before[0].evidence_count, 1);
+
+    // 重新关联会触发历史 BKT 重放，Hard 必须与实时评分保持同样的 recall 语义。
+    app.link_question_knowledge_points(question.id, vec![knowledge.id])
+        .await
+        .unwrap();
+    let after = app.get_knowledge_mastery(Some(bank.id)).await.unwrap();
+    assert_eq!(after[0].evidence_count, before[0].evidence_count);
+    assert!((after[0].p_mastered - before[0].p_mastered).abs() < 1e-12);
+}
+
+#[tokio::test]
 async fn knowledge_points_reject_cross_bank_parent_and_links() {
     let store = Arc::new(SqliteStore::open_in_memory().await.unwrap());
     let app = AppServices::from_ports(store.ports(), Arc::new(InMemorySecretStore::default()));
