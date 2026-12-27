@@ -58,6 +58,9 @@ jobs:
       - name: Architecture boundary check (Frontend & Rust)
         run: pnpm run arch:check && pnpm run arch:check:rust
 
+      - name: Architecture gate regression fixtures
+        run: pnpm run test:arch
+
       - name: Type check
         run: pnpm run typecheck
 
