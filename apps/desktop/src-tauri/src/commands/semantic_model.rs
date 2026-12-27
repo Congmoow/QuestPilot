@@ -27,7 +27,6 @@ use tokio::sync::oneshot;
 
 use crate::state::AppState;
 
-const SETTING_SEMANTIC_BACKEND: &str = "semantic_embed_backend";
 const NGRAM_BACKEND_KEY: &str = "ngram";
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -139,7 +138,9 @@ pub async fn build_status_with_state(state: &AppState) -> SemanticModelStatus {
     let (downloaded, disk_size_bytes) = inspect_model_dir(&model_dir);
 
     let persisted = state
-        .get_setting(SETTING_SEMANTIC_BACKEND)
+        .services()
+        .await
+        .get_semantic_embed_backend()
         .await
         .ok()
         .flatten();
@@ -377,9 +378,11 @@ pub async fn semantic_model_download(
     let embedder = load_local_bert_embedder(model_dir.clone()).await?;
 
     state.set_semantic_embedder(embedder).await;
-    let _ = state
-        .set_setting(SETTING_SEMANTIC_BACKEND, BGE_SMALL_ZH_BACKEND_KEY)
-        .await;
+    state
+        .services()
+        .await
+        .set_semantic_embed_backend(BGE_SMALL_ZH_BACKEND_KEY)
+        .await?;
 
     let status = build_status_with_state(&state).await;
     let _ = on_event.send(SemanticModelDownloadEvent::Completed {
@@ -404,7 +407,9 @@ pub async fn set_backend_with_state(
                 .set_semantic_embedder(Arc::new(LocalNgramEmbedder::default()))
                 .await;
             state
-                .set_setting(SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
+                .services()
+                .await
+                .set_semantic_embed_backend(NGRAM_BACKEND_KEY)
                 .await?;
             Ok(build_status_with_state(state).await)
         }
@@ -420,7 +425,9 @@ pub async fn set_backend_with_state(
 
             state.set_semantic_embedder(embedder).await;
             state
-                .set_setting(SETTING_SEMANTIC_BACKEND, BGE_SMALL_ZH_BACKEND_KEY)
+                .services()
+                .await
+                .set_semantic_embed_backend(BGE_SMALL_ZH_BACKEND_KEY)
                 .await?;
             Ok(build_status_with_state(state).await)
         }
@@ -445,7 +452,9 @@ pub async fn delete_model_with_state(state: &AppState) -> Result<SemanticModelSt
         .set_semantic_embedder(Arc::new(LocalNgramEmbedder::default()))
         .await;
     state
-        .set_setting(SETTING_SEMANTIC_BACKEND, NGRAM_BACKEND_KEY)
+        .services()
+        .await
+        .set_semantic_embed_backend(NGRAM_BACKEND_KEY)
         .await?;
 
     let model_dir = state.semantic_model_dir();

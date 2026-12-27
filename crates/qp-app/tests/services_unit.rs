@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use qp_app::{
@@ -42,17 +43,53 @@ struct FakeSecrets {
     data: Mutex<HashMap<String, String>>,
     write_calls: AtomicUsize,
     delete_calls: AtomicUsize,
+    active_writes: AtomicUsize,
+    max_active_writes: AtomicUsize,
+    write_delay_ms: AtomicUsize,
+    fail_next_main_write: AtomicBool,
+    fail_next_main_delete: AtomicBool,
+    fail_next_profile_delete: AtomicBool,
+    fail_all_main_writes: AtomicBool,
+    fail_strict_reads: AtomicBool,
+    strict_reads: AtomicUsize,
+    fail_after_strict_reads: AtomicUsize,
+    fail_next_named_write_after_insert: AtomicBool,
 }
 
 impl FakeSecrets {
     fn get_slot(&self, account: &str) -> Option<String> {
         self.data.lock().unwrap().get(account).cloned()
     }
+
+    fn max_active_writes(&self) -> usize {
+        self.max_active_writes.load(Ordering::SeqCst)
+    }
+
+    fn strict_read_error(&self) -> Result<(), DomainError> {
+        let count = self.strict_reads.fetch_add(1, Ordering::SeqCst) + 1;
+        let fail_after = self.fail_after_strict_reads.load(Ordering::SeqCst);
+        if self.fail_strict_reads.load(Ordering::SeqCst) || (fail_after > 0 && count >= fail_after)
+        {
+            Err(DomainError::SecretStore(
+                "simulated keyring read failure".into(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn reset_strict_reads(&self) {
+        self.strict_reads.store(0, Ordering::SeqCst);
+    }
 }
 
 impl SecretStore for FakeSecrets {
     fn read_api_key(&self) -> Option<String> {
         self.read_named_secret("ai_api_key")
+    }
+    fn try_read_api_key(&self) -> Result<Option<String>, DomainError> {
+        self.strict_read_error()?;
+        Ok(self.read_api_key())
     }
     fn write_api_key(&self, key: &str) -> Result<(), DomainError> {
         self.write_named_secret("ai_api_key", key)
@@ -63,16 +100,53 @@ impl SecretStore for FakeSecrets {
     fn read_named_secret(&self, account: &str) -> Option<String> {
         self.data.lock().unwrap().get(account).cloned()
     }
+    fn try_read_named_secret(&self, account: &str) -> Result<Option<String>, DomainError> {
+        self.strict_read_error()?;
+        Ok(self.read_named_secret(account))
+    }
     fn write_named_secret(&self, account: &str, key: &str) -> Result<(), DomainError> {
         self.write_calls.fetch_add(1, Ordering::SeqCst);
+        if account == "ai_api_key"
+            && (self.fail_all_main_writes.load(Ordering::SeqCst)
+                || self.fail_next_main_write.swap(false, Ordering::SeqCst))
+        {
+            return Err(DomainError::SecretStore(
+                "simulated main key failure".into(),
+            ));
+        }
+        let active = self.active_writes.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_active_writes.fetch_max(active, Ordering::SeqCst);
+        let delay_ms = self.write_delay_ms.load(Ordering::SeqCst);
+        if delay_ms > 0 {
+            std::thread::sleep(Duration::from_millis(delay_ms as u64));
+        }
         self.data
             .lock()
             .unwrap()
             .insert(account.to_string(), key.to_string());
+        self.active_writes.fetch_sub(1, Ordering::SeqCst);
+        if self
+            .fail_next_named_write_after_insert
+            .swap(false, Ordering::SeqCst)
+        {
+            return Err(DomainError::SecretStore(
+                "simulated keyring write verification failure".into(),
+            ));
+        }
         Ok(())
     }
     fn delete_named_secret(&self, account: &str) -> Result<(), DomainError> {
         self.delete_calls.fetch_add(1, Ordering::SeqCst);
+        if account != "ai_api_key" && self.fail_next_profile_delete.swap(false, Ordering::SeqCst) {
+            return Err(DomainError::SecretStore(
+                "simulated profile slot cleanup failure".into(),
+            ));
+        }
+        if account == "ai_api_key" && self.fail_next_main_delete.swap(false, Ordering::SeqCst) {
+            return Err(DomainError::SecretStore(
+                "simulated main key delete failure".into(),
+            ));
+        }
         self.data.lock().unwrap().remove(account);
         Ok(())
     }
@@ -257,6 +331,7 @@ struct FakeSettingsRepo {
     kv: Mutex<HashMap<String, String>>,
     write_calls: AtomicUsize,
     fail_next_batch: AtomicBool,
+    fail_operation_log: AtomicBool,
 }
 
 impl FakeSettingsRepo {
@@ -308,6 +383,11 @@ impl SettingsPort for FakeSettingsRepo {
         Ok(())
     }
     async fn add_operation_log(&self, _action: &str, _detail: &str) -> Result<(), DomainError> {
+        if self.fail_operation_log.swap(false, Ordering::SeqCst) {
+            return Err(DomainError::Database(
+                "simulated operation log failure".into(),
+            ));
+        }
         Ok(())
     }
 }
@@ -820,6 +900,494 @@ async fn delete_api_profile_keeps_keyring_secret_intact_when_db_batch_fails() {
 }
 
 #[tokio::test]
+async fn deleting_last_profile_clears_mirrors_and_does_not_revive_on_migration() {
+    let h = build_harness();
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "最后配置".into(),
+            provider: "openai".into(),
+            api_url: "https://last.example.com".into(),
+            model_id: "last-model".into(),
+            api_key: "sk-last".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        h.app
+            .delete_api_profile(&saved.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(h.settings.get_raw("ai_api_url").is_none());
+    assert!(h.settings.get_raw("ai_model_id").is_none());
+    assert!(h.settings.get_raw("ai_provider").is_none());
+    assert!(h.app.list_api_profiles().await.unwrap().is_empty());
+    h.app.migrate_legacy_api_config_if_needed().await.unwrap();
+    assert!(h.app.list_api_profiles().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn profile_slot_cleanup_failure_keeps_committed_delete_successful() {
+    let h = build_harness();
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "清理失败配置".into(),
+            provider: "openai".into(),
+            api_url: "https://cleanup.example.com".into(),
+            model_id: "cleanup-model".into(),
+            api_key: "sk-cleanup".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+    let slot = format!("ai_api_key_profile_{}", saved.id);
+    h.secrets
+        .fail_next_profile_delete
+        .store(true, Ordering::SeqCst);
+
+    let remaining = h.app.delete_api_profile(&saved.id).await.unwrap();
+
+    assert!(remaining.is_empty());
+    assert!(h.app.list_api_profiles().await.unwrap().is_empty());
+    assert_eq!(h.secrets.get_slot(&slot).as_deref(), Some("sk-cleanup"));
+    assert!(h.secrets.read_api_key().is_none());
+}
+
+#[tokio::test]
+async fn new_profile_cannot_copy_a_residual_slot_without_a_current_source_profile() {
+    let h = build_harness();
+    h.secrets
+        .write_named_secret("ai_api_key_profile_residual", "sk-residual")
+        .unwrap();
+
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "新配置".into(),
+            provider: "openai".into(),
+            api_url: "https://new.example.com".into(),
+            model_id: "new-model".into(),
+            api_key: String::new(),
+            copy_key_from_profile_id: Some("residual".into()),
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        h.secrets
+            .get_slot(&format!("ai_api_key_profile_{}", saved.id))
+            .is_none()
+    );
+    assert_eq!(
+        h.secrets.get_slot("ai_api_key_profile_residual").as_deref(),
+        Some("sk-residual")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_writes_share_one_lock_across_service_instances() {
+    let h = build_harness();
+    h.secrets.write_delay_ms.store(80, Ordering::SeqCst);
+    let shared_lock = Arc::new(tokio::sync::Mutex::new(()));
+    let app_a = h.app.clone().with_profile_lock(shared_lock.clone());
+    let app_b = h.app.clone().with_profile_lock(shared_lock);
+
+    let (first, second) = tokio::join!(
+        app_a.save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "模型 A".into(),
+            provider: "openai".into(),
+            api_url: "https://api.openai.com".into(),
+            model_id: "gpt-4o-mini".into(),
+            api_key: "sk-a".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(false),
+        }),
+        app_b.save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "模型 B".into(),
+            provider: "openai".into(),
+            api_url: "https://api.openai.com".into(),
+            model_id: "gpt-4o-mini".into(),
+            api_key: "sk-b".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(false),
+        }),
+    );
+
+    assert!(first.is_ok(), "first profile write failed: {first:?}");
+    assert!(second.is_ok(), "second profile write failed: {second:?}");
+    assert_eq!(h.secrets.max_active_writes(), 1);
+}
+
+#[tokio::test]
+async fn saving_active_profile_rolls_back_settings_when_main_key_write_fails() {
+    let h = build_harness();
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "旧配置".into(),
+            provider: "openai".into(),
+            api_url: "https://old.example.com".into(),
+            model_id: "old-model".into(),
+            api_key: "sk-old".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    h.secrets.fail_next_main_write.store(true, Ordering::SeqCst);
+    let err = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: Some(saved.id.clone()),
+            name: "新配置".into(),
+            provider: "anthropic".into(),
+            api_url: "https://new.example.com".into(),
+            model_id: "new-model".into(),
+            api_key: "sk-new".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::SecretStoreUnavailable);
+    assert_eq!(
+        h.settings.get_raw("ai_model_id").as_deref(),
+        Some("old-model")
+    );
+    assert_eq!(h.settings.get_raw("ai_provider").as_deref(), Some("openai"));
+    assert_eq!(h.secrets.read_api_key().as_deref(), Some("sk-old"));
+    assert_eq!(
+        h.secrets
+            .get_slot(&format!("ai_api_key_profile_{}", saved.id))
+            .as_deref(),
+        Some("sk-old")
+    );
+}
+
+#[tokio::test]
+async fn profile_write_reports_when_secret_compensation_also_fails() {
+    let h = build_harness();
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "旧配置".into(),
+            provider: "openai".into(),
+            api_url: "https://old.example.com".into(),
+            model_id: "old-model".into(),
+            api_key: "sk-old".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    h.secrets.fail_all_main_writes.store(true, Ordering::SeqCst);
+    let saved_id = saved.id.clone();
+    let err = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: Some(saved_id.clone()),
+            name: "新配置".into(),
+            provider: "anthropic".into(),
+            api_url: "https://new.example.com".into(),
+            model_id: "new-model".into(),
+            api_key: "sk-new".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap_err();
+
+    assert!(err.message.contains("回滚失败"));
+    assert_eq!(
+        h.secrets
+            .get_slot(&format!("ai_api_key_profile_{saved_id}"))
+            .as_deref(),
+        Some("sk-old")
+    );
+}
+
+#[tokio::test]
+async fn first_profile_db_failure_restores_empty_main_and_named_slots() {
+    let h = build_harness();
+    h.settings.fail_next_batch.store(true, Ordering::SeqCst);
+
+    let err = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "数据库失败".into(),
+            provider: "openai".into(),
+            api_url: "https://example.com".into(),
+            model_id: "model".into(),
+            api_key: "sk-secret".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::DatabaseError);
+    assert!(h.secrets.read_api_key().is_none());
+    assert!(h.secrets.data.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn corrupted_profile_storage_rejects_writes_without_overwriting_it() {
+    let h = build_harness();
+    h.settings.seed("ai_api_profiles", "{not-valid-json");
+
+    let err = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "不应写入".into(),
+            provider: "openai".into(),
+            api_url: "https://example.com".into(),
+            model_id: "model".into(),
+            api_key: "sk-secret".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::DatabaseCorrupted);
+    assert_eq!(
+        h.settings.get_raw("ai_api_profiles").as_deref(),
+        Some("{not-valid-json")
+    );
+    assert!(h.secrets.read_api_key().is_none());
+}
+
+#[tokio::test]
+async fn keyring_read_failure_is_not_treated_as_an_empty_slot() {
+    let h = build_harness();
+    h.secrets.fail_strict_reads.store(true, Ordering::SeqCst);
+
+    let err = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "不应清除密钥".into(),
+            provider: "openai".into(),
+            api_url: "https://example.com".into(),
+            model_id: "model".into(),
+            api_key: "sk-secret".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::SecretStoreUnavailable);
+    assert!(h.settings.get_raw("ai_api_profiles").is_none());
+}
+
+#[tokio::test]
+async fn named_secret_write_verification_failure_restores_the_written_slot() {
+    let h = build_harness();
+    h.secrets
+        .fail_next_named_write_after_insert
+        .store(true, Ordering::SeqCst);
+
+    let err = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "写入校验失败".into(),
+            provider: "openai".into(),
+            api_url: "https://example.com".into(),
+            model_id: "model".into(),
+            api_key: "sk-secret".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::SecretStoreUnavailable);
+    assert!(h.secrets.data.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn post_commit_log_failure_does_not_report_profile_write_as_failed() {
+    let h = build_harness();
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "旧配置".into(),
+            provider: "openai".into(),
+            api_url: "https://old.example.com".into(),
+            model_id: "old-model".into(),
+            api_key: "sk-old".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    h.settings.fail_operation_log.store(true, Ordering::SeqCst);
+    let updated = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: Some(saved.id),
+            name: "新配置".into(),
+            provider: "anthropic".into(),
+            api_url: "https://new.example.com".into(),
+            model_id: "new-model".into(),
+            api_key: "sk-new".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(updated.model_id, "new-model");
+    assert_eq!(
+        h.settings.get_raw("ai_model_id").as_deref(),
+        Some("new-model")
+    );
+}
+
+#[tokio::test]
+async fn keyring_read_failure_after_commit_window_does_not_report_duplicate_write() {
+    let h = build_harness();
+    let saved = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "旧配置".into(),
+            provider: "openai".into(),
+            api_url: "https://old.example.com".into(),
+            model_id: "old-model".into(),
+            api_key: "sk-old".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    h.secrets.reset_strict_reads();
+    h.secrets.fail_after_strict_reads.store(7, Ordering::SeqCst);
+    let updated = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: Some(saved.id),
+            name: "新配置".into(),
+            provider: "anthropic".into(),
+            api_url: "https://new.example.com".into(),
+            model_id: "new-model".into(),
+            api_key: "sk-new".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(updated.model_id, "new-model");
+    assert_eq!(
+        h.settings.get_raw("ai_model_id").as_deref(),
+        Some("new-model")
+    );
+}
+
+#[tokio::test]
+async fn activating_profile_updates_keyring_before_db_and_preserves_state_on_failure() {
+    let h = build_harness();
+    let active = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "当前配置".into(),
+            provider: "openai".into(),
+            api_url: "https://old.example.com".into(),
+            model_id: "old-model".into(),
+            api_key: "sk-old".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+    let standby = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "备用配置".into(),
+            provider: "anthropic".into(),
+            api_url: "https://new.example.com".into(),
+            model_id: "new-model".into(),
+            api_key: "sk-new".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(false),
+        })
+        .await
+        .unwrap();
+
+    h.secrets.fail_next_main_write.store(true, Ordering::SeqCst);
+    let err = h.app.activate_api_profile(&standby.id).await.unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::SecretStoreUnavailable);
+    assert_eq!(
+        h.settings.get_raw("ai_active_profile_id").as_deref(),
+        Some(active.id.as_str())
+    );
+    assert_eq!(h.secrets.read_api_key().as_deref(), Some("sk-old"));
+}
+
+#[tokio::test]
+async fn deleting_active_profile_keeps_db_and_slot_when_main_key_cleanup_fails() {
+    let h = build_harness();
+    let active = h
+        .app
+        .save_api_profile(SaveApiProfileInput {
+            id: None,
+            name: "当前配置".into(),
+            provider: "openai".into(),
+            api_url: "https://old.example.com".into(),
+            model_id: "old-model".into(),
+            api_key: "sk-old".into(),
+            copy_key_from_profile_id: None,
+            activate: Some(true),
+        })
+        .await
+        .unwrap();
+
+    h.secrets
+        .fail_next_main_delete
+        .store(true, Ordering::SeqCst);
+    let err = h.app.delete_api_profile(&active.id).await.unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::SecretStoreUnavailable);
+    assert!(h.settings.get_raw("ai_api_profiles").is_some());
+    assert_eq!(
+        h.secrets
+            .get_slot(&format!("ai_api_key_profile_{}", active.id))
+            .as_deref(),
+        Some("sk-old")
+    );
+    assert_eq!(h.secrets.read_api_key().as_deref(), Some("sk-old"));
+}
+
+#[tokio::test]
 async fn get_public_api_config_and_list_profiles_never_mutate_storage() {
     let h = build_harness();
     // 预设历史明文 SQLite 配置（无多方案记录、无 keyring 密钥）
@@ -868,6 +1436,67 @@ async fn get_public_api_config_and_list_profiles_never_mutate_storage() {
         Some("sk-updated-key-5678")
     );
     assert_eq!(h.settings.get_raw("ai_model_id").as_deref(), Some("gpt-4o"));
+}
+
+#[tokio::test]
+async fn empty_database_does_not_adopt_an_unrelated_global_key() {
+    let h = build_harness();
+    h.secrets.write_api_key("sk-global-only").unwrap();
+
+    h.app.migrate_legacy_api_config_if_needed().await.unwrap();
+
+    assert!(h.settings.get_raw("ai_api_profiles").is_none());
+    assert!(
+        h.secrets
+            .get_slot("ai_api_key_profile_profile-default")
+            .is_none()
+    );
+    assert_eq!(h.secrets.read_api_key().as_deref(), Some("sk-global-only"));
+    let cfg = h.app.get_api_config_internal().await.unwrap();
+    assert!(cfg.api_key.is_empty());
+    assert!(h.app.list_api_profiles().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn legacy_profile_migration_preserves_an_existing_named_secret() {
+    let h = build_harness();
+    h.settings.seed("ai_api_url", "https://legacy.example.com");
+    h.settings.seed("ai_model_id", "legacy-model");
+    h.settings.seed("ai_provider", "custom");
+    h.secrets.write_api_key("sk-global").unwrap();
+    h.secrets
+        .write_named_secret("ai_api_key_profile_profile-default", "sk-existing-slot")
+        .unwrap();
+
+    h.app.migrate_legacy_api_config_if_needed().await.unwrap();
+
+    assert!(h.settings.get_raw("ai_api_profiles").is_some());
+    assert_eq!(
+        h.secrets
+            .get_slot("ai_api_key_profile_profile-default")
+            .as_deref(),
+        Some("sk-existing-slot")
+    );
+}
+
+#[tokio::test]
+async fn profile_only_storage_reads_the_active_profile_without_mirror_settings() {
+    let h = build_harness();
+    h.settings.seed(
+        "ai_api_profiles",
+        r#"[{"id":"profile-only","name":"Profile only","provider":"openai","apiUrl":"https://profile.example.com","modelId":"profile-model","updatedAt":"1"}]"#,
+    );
+    h.settings.seed("ai_active_profile_id", "profile-only");
+    h.secrets
+        .write_named_secret("ai_api_key_profile_profile-only", "sk-profile-only")
+        .unwrap();
+
+    let cfg = h.app.get_api_config_internal().await.unwrap();
+
+    assert_eq!(cfg.api_key, "sk-profile-only");
+    assert_eq!(cfg.api_url, "https://profile.example.com");
+    assert_eq!(cfg.model_id, "profile-model");
+    assert_eq!(cfg.provider, "openai");
 }
 
 #[tokio::test]

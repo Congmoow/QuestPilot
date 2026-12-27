@@ -59,6 +59,10 @@ impl Clock for SystemClock {
 /// 系统密钥库抽象，支持生产环境（Windows 凭据管理器 / macOS Keychain）与测试环境内存实现解耦。
 pub trait SecretStore: Send + Sync {
     fn read_api_key(&self) -> Option<String>;
+    /// 严格读取主密钥，区分“没有条目”和系统密钥库读取失败。
+    fn try_read_api_key(&self) -> Result<Option<String>, DomainError> {
+        Ok(self.read_api_key())
+    }
     fn write_api_key(&self, key: &str) -> Result<(), DomainError>;
     fn delete_api_key(&self) -> Result<(), DomainError>;
 
@@ -68,6 +72,11 @@ pub trait SecretStore: Send + Sync {
         } else {
             None
         }
+    }
+
+    /// 严格读取命名密钥，区分“没有条目”和系统密钥库读取失败。
+    fn try_read_named_secret(&self, account: &str) -> Result<Option<String>, DomainError> {
+        Ok(self.read_named_secret(account))
     }
 
     fn write_named_secret(&self, account: &str, key: &str) -> Result<(), DomainError> {
@@ -234,15 +243,7 @@ pub trait SettingsPort: Send + Sync {
         &self,
         upserts: &[(&str, &str)],
         deletes: &[&str],
-    ) -> Result<(), DomainError> {
-        for &(key, value) in upserts {
-            self.set_setting(key, value).await?;
-        }
-        for &key in deletes {
-            self.delete_setting(key).await?;
-        }
-        Ok(())
-    }
+    ) -> Result<(), DomainError>;
     async fn add_operation_log(&self, action: &str, detail: &str) -> Result<(), DomainError>;
 }
 

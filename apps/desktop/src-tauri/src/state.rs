@@ -1,13 +1,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use qp_app::{AppServices, SecretStore};
+use qp_app::{AppServices, SecretStore, ServicesProvider};
 use qp_domain::{AppError, DbChangedBatch};
 use qp_embed::EmbeddingProvider;
-use qp_mcp::{LocalMcpManager, McpServerStatus, ServicesProvider};
+use qp_mcp::{LocalMcpManager, McpServerStatus};
+#[cfg(not(test))]
+use qp_store::KeyringSecretStore;
 use qp_store::{
-    KeyringSecretStore, LegacyDatabaseReplaceResult, SqliteStore,
-    replace_target_with_legacy_candidate, validate_legacy_replace_candidate,
+    LegacyDatabaseReplaceResult, SqliteStore, replace_target_with_legacy_candidate,
+    validate_legacy_replace_candidate,
 };
 use tokio::sync::{RwLock, broadcast, oneshot};
 
@@ -21,8 +23,9 @@ const CHANGE_BROADCAST_CAPACITY: usize = 256;
 /// 全局 Tauri 应用状态：启动时初始化一次 `SqlitePool`，通过 `tauri::State` 共享给所有异步命令。
 pub struct AppState {
     db_path: PathBuf,
-    store: Arc<RwLock<Arc<SqliteStore>>>,
+    runtime: Arc<RwLock<RuntimeServices>>,
     secrets: Arc<dyn SecretStore>,
+    profile_lock: Arc<tokio::sync::Mutex<()>>,
     change_tx: broadcast::Sender<DbChangedBatch>,
     paths: AuthorizedPathRegistry,
     mcp: LocalMcpManager,
@@ -31,10 +34,52 @@ pub struct AppState {
     update_session: UpdateSession,
 }
 
+/// SQLite store 与应用服务作为同一代运行时一起切换，避免旧库替换期间
+/// 命令拿到已关闭连接池对应的端口。
+struct RuntimeServices {
+    store: Arc<SqliteStore>,
+    services: AppServices,
+}
+
+impl RuntimeServices {
+    fn from_store(
+        store: Arc<SqliteStore>,
+        secrets: Arc<dyn SecretStore>,
+        profile_lock: Arc<tokio::sync::Mutex<()>>,
+    ) -> Self {
+        let services =
+            AppServices::from_ports(store.ports(), secrets).with_profile_lock(profile_lock);
+        Self { store, services }
+    }
+}
+
 impl AppState {
+    #[cfg(not(test))]
     pub async fn initialize(
         db_path: PathBuf,
         legacy_candidates: &[PathBuf],
+    ) -> Result<Self, AppError> {
+        Self::initialize_with_secrets(db_path, legacy_candidates, Arc::new(KeyringSecretStore))
+            .await
+    }
+
+    #[cfg(test)]
+    pub async fn initialize(
+        db_path: PathBuf,
+        legacy_candidates: &[PathBuf],
+    ) -> Result<Self, AppError> {
+        Self::initialize_with_secrets(
+            db_path,
+            legacy_candidates,
+            Arc::new(qp_store::InMemorySecretStore::default()),
+        )
+        .await
+    }
+
+    async fn initialize_with_secrets(
+        db_path: PathBuf,
+        legacy_candidates: &[PathBuf],
+        secrets: Arc<dyn SecretStore>,
     ) -> Result<Self, AppError> {
         let (change_tx, _) = broadcast::channel(CHANGE_BROADCAST_CAPACITY);
         let store = SqliteStore::open_with_legacy_candidates(&db_path, legacy_candidates)
@@ -53,10 +98,16 @@ impl AppState {
             .to_path_buf();
         let snapshot_dir = base_dir.join("backups");
         let store_arc = Arc::new(store);
+        let profile_lock = Arc::new(tokio::sync::Mutex::new(()));
         let state = Self {
             db_path,
-            store: Arc::new(RwLock::new(store_arc.clone())),
-            secrets: Arc::new(KeyringSecretStore),
+            runtime: Arc::new(RwLock::new(RuntimeServices::from_store(
+                store_arc.clone(),
+                secrets.clone(),
+                profile_lock.clone(),
+            ))),
+            secrets,
+            profile_lock,
             change_tx,
             paths: AuthorizedPathRegistry::new(snapshot_dir),
             mcp: LocalMcpManager::new(),
@@ -77,7 +128,9 @@ impl AppState {
 
         // 若用户曾按需下载并启用了本地 BGE 语义模型，则在后台懒加载以免拖慢窗口冷启动
         let desired_backend = state
-            .get_setting("semantic_embed_backend")
+            .services()
+            .await
+            .get_semantic_embed_backend()
             .await
             .ok()
             .flatten();
@@ -129,45 +182,27 @@ impl AppState {
     }
 
     pub async fn services(&self) -> AppServices {
-        let store = self.store.read().await.clone();
-        AppServices::from_ports(store.ports(), self.secrets.clone())
+        self.runtime.read().await.services.clone()
     }
 
     /// 返回可在异步后台任务（如 MCP 服务器、实时变更流补齐）中动态获取最新 `AppServices` 的提供者闭包。
     pub fn services_provider(&self) -> ServicesProvider {
-        let store_ref = self.store.clone();
-        let secrets_ref = self.secrets.clone();
+        let runtime_ref = self.runtime.clone();
         Arc::new(move || {
-            let store_lock = store_ref.clone();
-            let secrets = secrets_ref.clone();
-            Box::pin(async move {
-                let store = store_lock.read().await.clone();
-                AppServices::from_ports(store.ports(), secrets)
-            })
+            let runtime_lock = runtime_ref.clone();
+            Box::pin(async move { runtime_lock.read().await.services.clone() })
         })
     }
 
     /// 读取当前激活的语义向量引擎 `(model_id, dimension)`（不向命令层暴露 `SqliteStore`）。
     pub async fn semantic_embedder_info(&self) -> (String, usize) {
-        let embedder = self.store.read().await.current_embedder();
+        let embedder = self.runtime.read().await.store.current_embedder();
         (embedder.model_id().to_string(), embedder.dimension())
     }
 
     /// 热切换当前语义向量引擎实现（不向命令层暴露 `SqliteStore`）。
     pub async fn set_semantic_embedder(&self, embedder: Arc<dyn EmbeddingProvider>) {
-        self.store.read().await.set_embedder(embedder);
-    }
-
-    /// 读取指定 `settings` 键的值（经端口访问）。
-    pub async fn get_setting(&self, key: &str) -> Result<Option<String>, AppError> {
-        let store = self.store.read().await.clone();
-        Ok(store.ports().settings.get_setting(key).await?)
-    }
-
-    /// 写入指定 `settings` 键的值（经端口事务提交并触发变更广播）。
-    pub async fn set_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
-        let store = self.store.read().await.clone();
-        Ok(store.ports().settings.set_setting(key, value).await?)
+        self.runtime.read().await.store.set_embedder(embedder);
     }
 
     pub fn set_last_checked_update(&self, verified: Option<VerifiedUpdateRelease>) {
@@ -280,9 +315,10 @@ impl AppState {
     ) -> Result<LegacyDatabaseReplaceResult, AppError> {
         validate_legacy_replace_candidate(legacy_path, candidates, confirmation).await?;
 
-        let mut guard = self.store.write().await;
-        let previous_embedder = guard.current_embedder();
-        guard.close().await;
+        let _profile_guard = self.profile_lock.lock().await;
+        let mut runtime = self.runtime.write().await;
+        let previous_embedder = runtime.store.current_embedder();
+        runtime.store.close().await;
 
         let result = replace_target_with_legacy_candidate(
             &self.db_path,
@@ -295,10 +331,19 @@ impl AppState {
         match result {
             Ok(replace_result) => match SqliteStore::open(&self.db_path).await {
                 Ok(reloaded) => {
-                    let reloaded = reloaded
-                        .with_change_sender(self.change_tx.clone())
-                        .with_embedder(previous_embedder);
-                    *guard = Arc::new(reloaded);
+                    let reloaded = Arc::new(
+                        reloaded
+                            .with_change_sender(self.change_tx.clone())
+                            .with_embedder(previous_embedder),
+                    );
+                    *runtime = RuntimeServices::from_store(
+                        reloaded,
+                        self.secrets.clone(),
+                        self.profile_lock.clone(),
+                    );
+                    let refreshed_services = runtime.services.clone();
+                    drop(runtime);
+                    self.publish_full_refresh(&refreshed_services).await;
                     Ok(replace_result)
                 }
                 Err(reopen_err) => {
@@ -314,10 +359,15 @@ impl AppState {
             },
             Err(err) => match SqliteStore::open(&self.db_path).await {
                 Ok(reopened) => {
-                    *guard = Arc::new(
+                    let reopened = Arc::new(
                         reopened
                             .with_change_sender(self.change_tx.clone())
                             .with_embedder(previous_embedder),
+                    );
+                    *runtime = RuntimeServices::from_store(
+                        reopened,
+                        self.secrets.clone(),
+                        self.profile_lock.clone(),
                     );
                     Err(err.into())
                 }
@@ -334,5 +384,124 @@ impl AppState {
                 }
             },
         }
+    }
+
+    /// 旧库替换成功后通知订阅者完整刷新，避免旧库的 change_log 序号回退
+    /// 让前端继续使用旧游标而漏掉新库事件。
+    async fn publish_full_refresh(&self, services: &AppServices) {
+        let latest_seq = match services.change_log_watermark().await {
+            Ok((_, latest_seq)) => latest_seq,
+            Err(err) => {
+                tracing::warn!(error = %err, "读取新库变更日志水位失败，将以 0 通知完整刷新");
+                0
+            }
+        };
+        let _ = self.change_tx.send(DbChangedBatch {
+            latest_seq,
+            events: Vec::new(),
+            full_refresh: Some(true),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use qp_app::SaveApiProfileInput;
+    use qp_store::{InMemorySecretStore, SqliteStore};
+
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn cached_services_and_provider_serialize_profile_writes_without_losing_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(dir.path().join("concurrent.db"), &[])
+            .await
+            .unwrap();
+        let cached = state.services().await;
+        let provider = state.services_provider();
+        let mut tasks = Vec::new();
+
+        for index in 0..8 {
+            let app = if index % 2 == 0 {
+                cached.clone()
+            } else {
+                provider().await
+            };
+            tasks.push(tokio::spawn(async move {
+                app.save_api_profile(SaveApiProfileInput {
+                    id: None,
+                    name: format!("并发配置 {index}"),
+                    provider: "openai".into(),
+                    api_url: format!("https://example-{index}.com"),
+                    model_id: format!("model-{index}"),
+                    api_key: format!("sk-concurrent-{index}"),
+                    copy_key_from_profile_id: None,
+                    activate: Some(false),
+                })
+                .await
+            }));
+        }
+
+        for task in tasks {
+            task.await.unwrap().unwrap();
+        }
+
+        let profiles = cached.list_api_profiles().await.unwrap();
+        assert_eq!(profiles.len(), 8);
+    }
+
+    #[tokio::test]
+    async fn provider_created_before_database_replace_reads_the_new_runtime_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let target_path = dir.path().join("target.db");
+        let legacy_path = dir.path().join("legacy.db");
+        let state = AppState::initialize(target_path, &[]).await.unwrap();
+
+        let legacy_store = Arc::new(SqliteStore::open(&legacy_path).await.unwrap());
+        let legacy_runtime = RuntimeServices::from_store(
+            legacy_store.clone(),
+            Arc::new(InMemorySecretStore::default()),
+            Arc::new(tokio::sync::Mutex::new(())),
+        );
+        legacy_runtime
+            .services
+            .set_semantic_embed_backend("legacy-marker")
+            .await
+            .unwrap();
+        assert_eq!(
+            legacy_runtime
+                .services
+                .get_semantic_embed_backend()
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("legacy-marker")
+        );
+        legacy_store.close().await;
+
+        let provider = state.services_provider();
+        let mut changes = state.subscribe_changes();
+        state
+            .replace_from_legacy(
+                &legacy_path,
+                std::slice::from_ref(&legacy_path),
+                "BACKUP_AND_REPLACE",
+            )
+            .await
+            .unwrap();
+
+        let refreshed = provider().await;
+        assert_eq!(
+            refreshed
+                .get_semantic_embed_backend()
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("legacy-marker")
+        );
+        let batch = changes.recv().await.unwrap();
+        assert_eq!(batch.full_refresh, Some(true));
     }
 }

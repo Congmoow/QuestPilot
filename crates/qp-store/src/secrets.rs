@@ -13,7 +13,11 @@ pub struct KeyringSecretStore;
 
 impl SecretStore for KeyringSecretStore {
     fn read_api_key(&self) -> Option<String> {
-        self.read_named_secret(KEYCHAIN_ACCOUNT)
+        self.try_read_api_key().ok().flatten()
+    }
+
+    fn try_read_api_key(&self) -> Result<Option<String>, DomainError> {
+        self.try_read_named_secret(KEYCHAIN_ACCOUNT)
     }
 
     fn write_api_key(&self, key: &str) -> Result<(), DomainError> {
@@ -25,11 +29,24 @@ impl SecretStore for KeyringSecretStore {
     }
 
     fn read_named_secret(&self, account: &str) -> Option<String> {
-        keyring::Entry::new(KEYCHAIN_SERVICE, account)
-            .ok()
-            .and_then(|entry| entry.get_password().ok())
-            .map(|k| k.trim().to_string())
-            .filter(|k| !k.is_empty())
+        self.try_read_named_secret(account).ok().flatten()
+    }
+
+    fn try_read_named_secret(&self, account: &str) -> Result<Option<String>, DomainError> {
+        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, account)
+            .map_err(|e| DomainError::SecretStore(format!("初始化系统密钥库条目失败: {e}")))?;
+        match entry.get_password() {
+            Ok(key) => {
+                let trimmed = key.trim();
+                if trimmed.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(trimmed.to_string()))
+                }
+            }
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(DomainError::SecretStore(format!("读取系统密钥失败: {e}"))),
+        }
     }
 
     fn write_named_secret(&self, account: &str, key: &str) -> Result<(), DomainError> {
@@ -38,7 +55,7 @@ impl SecretStore for KeyringSecretStore {
         entry
             .set_password(key)
             .map_err(|e| DomainError::SecretStore(format!("写入系统密钥库失败: {e}")))?;
-        if self.read_named_secret(account).as_deref() != Some(key) {
+        if self.try_read_named_secret(account)?.as_deref() != Some(key) {
             return Err(DomainError::SecretStore(
                 "系统密钥库写入回读校验失败，拒绝明文落盘".to_string(),
             ));
@@ -88,11 +105,17 @@ impl SecretStore for InMemorySecretStore {
     }
 
     fn read_named_secret(&self, account: &str) -> Option<String> {
-        self.secrets
+        self.try_read_named_secret(account).ok().flatten()
+    }
+
+    fn try_read_named_secret(&self, account: &str) -> Result<Option<String>, DomainError> {
+        Ok(self
+            .secrets
             .lock()
-            .ok()
-            .and_then(|g| g.get(account).cloned())
-            .filter(|k| !k.trim().is_empty())
+            .map_err(|e| DomainError::SecretStore(e.to_string()))?
+            .get(account)
+            .cloned()
+            .filter(|k| !k.trim().is_empty()))
     }
 
     fn write_named_secret(&self, account: &str, key: &str) -> Result<(), DomainError> {
