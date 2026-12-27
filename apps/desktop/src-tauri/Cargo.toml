@@ -32,11 +32,10 @@ tauri-build.workspace = true
 [dependencies]
 axum = { version = "0.8", optional = true }
 base64.workspace = true
-csv.workspace = true
 qp-app = { path = "../../../crates/qp-app" }
 qp-domain = { path = "../../../crates/qp-domain" }
 qp-embed = { path = "../../../crates/qp-embed" }
-qp-ingest = { path = "../../../crates/qp-ingest" }
+qp-ingest = { path = "../../../crates/qp-ingest", features = ["specta"] }
 qp-mcp = { path = "../../../crates/qp-mcp" }
 qp-store = { path = "../../../crates/qp-store" }
 qp-typeset = { path = "../../../crates/qp-typeset" }
@@ -51,7 +50,6 @@ tauri-plugin-dialog.workspace = true
 tauri-specta.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 tokio-stream = { version = "0.1", features = ["sync"], optional = true }
-toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true

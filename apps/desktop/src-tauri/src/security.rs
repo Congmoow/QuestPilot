@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::RwLock;
 
-use qp_domain::AppError;
+use qp_domain::{AppError, ErrorCode};
 
 const MAX_AUTHORIZED_PATHS: usize = 2048;
 
@@ -14,22 +14,27 @@ pub fn read_file_bytes_limited(
     max_bytes: u64,
     label: &str,
 ) -> Result<Vec<u8>, AppError> {
-    let file =
-        fs::File::open(path).map_err(|e| AppError::config(format!("读取{label}失败: {e}")))?;
+    let file = fs::File::open(path).map_err(|e| AppError::io(format!("读取{label}失败: {e}")))?;
     let meta = file
         .metadata()
-        .map_err(|e| AppError::config(format!("读取{label}信息失败: {e}")))?;
+        .map_err(|e| AppError::io(format!("读取{label}信息失败: {e}")))?;
     if meta.len() > max_bytes {
         let mb = max_bytes / (1024 * 1024);
-        return Err(AppError::config(format!("{label}大小不能超过 {mb} MB")));
+        return Err(AppError::validation(
+            ErrorCode::ValidationFailed,
+            format!("{label}大小不能超过 {mb} MB"),
+        ));
     }
     let mut buf = Vec::new();
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut buf)
-        .map_err(|e| AppError::config(format!("读取{label}失败: {e}")))?;
+        .map_err(|e| AppError::io(format!("读取{label}失败: {e}")))?;
     if buf.len() as u64 > max_bytes {
         let mb = max_bytes / (1024 * 1024);
-        return Err(AppError::config(format!("{label}大小不能超过 {mb} MB")));
+        return Err(AppError::validation(
+            ErrorCode::ValidationFailed,
+            format!("{label}大小不能超过 {mb} MB"),
+        ));
     }
     Ok(buf)
 }
@@ -40,7 +45,12 @@ pub fn read_text_file_limited(
     label: &str,
 ) -> Result<String, AppError> {
     let bytes = read_file_bytes_limited(path, max_bytes, label)?;
-    String::from_utf8(bytes).map_err(|e| AppError::config(format!("读取{label}失败: {e}")))
+    String::from_utf8(bytes).map_err(|e| {
+        AppError::validation(
+            ErrorCode::ValidationFailed,
+            format!("读取{label}失败，文件不是有效的 UTF-8 文本: {e}"),
+        )
+    })
 }
 
 /// IPC 文件路径授权白名单。
@@ -396,5 +406,26 @@ mod tests {
                 .verify_snapshot_target(outside.to_str().unwrap())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn limited_file_read_classifies_io_and_content_failures() {
+        let dir = TempDir::new().unwrap();
+        let missing = dir.path().join("missing.csv");
+        let missing_error = read_file_bytes_limited(&missing, 1024, "CSV 文件").unwrap_err();
+        assert_eq!(missing_error.code, ErrorCode::IoError);
+        assert_eq!(missing_error.kind, "Io");
+
+        let oversized = dir.path().join("oversized.csv");
+        fs::write(&oversized, b"12345").unwrap();
+        let oversized_error = read_file_bytes_limited(&oversized, 4, "CSV 文件").unwrap_err();
+        assert_eq!(oversized_error.code, ErrorCode::ValidationFailed);
+        assert_eq!(oversized_error.kind, "Validation");
+
+        let invalid_utf8 = dir.path().join("invalid.toml");
+        fs::write(&invalid_utf8, [0xff, 0xfe]).unwrap();
+        let invalid_error = read_text_file_limited(&invalid_utf8, 1024, "TOML 文件").unwrap_err();
+        assert_eq!(invalid_error.code, ErrorCode::ValidationFailed);
+        assert_eq!(invalid_error.kind, "Validation");
     }
 }

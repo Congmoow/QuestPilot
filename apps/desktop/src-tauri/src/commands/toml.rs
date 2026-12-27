@@ -1,5 +1,5 @@
 use base64::Engine;
-use qp_domain::AppError;
+use qp_domain::{AppError, ErrorCode};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -26,7 +26,7 @@ pub async fn toml_select_file(
         Ok::<Option<String>, AppError>(file_path.map(|path| path.to_string()))
     })
     .await
-    .map_err(|e| AppError::config(format!("选择 TOML 文件任务失败: {e}")))??;
+    .map_err(|e| AppError::internal(format!("选择 TOML 文件任务失败: {e}")))??;
 
     if let Some(ref path) = selected {
         state.authorize_readable_path(path);
@@ -44,10 +44,15 @@ pub async fn toml_parse_file(
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
         let content = read_text_file_limited(&authorized_path, MAX_TOML_FILE_BYTES, "TOML 文件")?;
-        toml_tools::parse_toml_content(content.as_str()).map_err(AppError::config)
+        toml_tools::parse_toml_content(content.as_str()).map_err(|_| {
+            AppError::validation(
+                ErrorCode::ValidationFailed,
+                "TOML 内容格式无效，请检查字段和语法",
+            )
+        })
     })
     .await
-    .map_err(|e| AppError::config(format!("解析 TOML 任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("解析 TOML 任务失败: {e}")))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -62,7 +67,7 @@ pub async fn read_text_file(
         read_text_file_limited(&authorized_path, MAX_TEXT_FILE_BYTES, "文本文件")
     })
     .await
-    .map_err(|e| AppError::config(format!("读取文件任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("读取文件任务失败: {e}")))?
 }
 
 const MAX_IMAGE_FILE_BYTES: u64 = 15 * 1024 * 1024;
@@ -87,7 +92,8 @@ pub async fn read_image_data_url(
         Some("gif") => "image/gif",
         Some("bmp") => "image/bmp",
         _ => {
-            return Err(AppError::config(
+            return Err(AppError::validation(
+                ErrorCode::ValidationFailed,
                 "仅支持 PNG / JPG / WebP / GIF / BMP 格式图片",
             ));
         }
@@ -99,5 +105,5 @@ pub async fn read_image_data_url(
         Ok(format!("data:{mime};base64,{encoded}"))
     })
     .await
-    .map_err(|e| AppError::config(format!("读取图片任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("读取图片任务失败: {e}")))?
 }

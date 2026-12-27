@@ -1,6 +1,6 @@
 use std::fs;
 
-use qp_domain::{AppError, CreateQuestionInput, ImportResult};
+use qp_domain::{AppError, CreateQuestionInput, ErrorCode, ImportResult};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -28,7 +28,7 @@ pub async fn csv_select_file(
         Ok::<Option<String>, AppError>(file_path.map(|path| path.to_string()))
     })
     .await
-    .map_err(|e| AppError::config(format!("选择 CSV 文件任务失败: {e}")))??;
+    .map_err(|e| AppError::internal(format!("选择 CSV 文件任务失败: {e}")))??;
 
     if let Some(ref path) = selected {
         state.authorize_readable_path(path);
@@ -56,10 +56,11 @@ pub async fn csv_download_template(window: WebviewWindow) -> Result<FileSaveResu
             });
         };
 
-        let content = csv_tools::generate_template().map_err(AppError::config)?;
+        let content = csv_tools::generate_template()
+            .map_err(|error| AppError::internal(format!("生成 CSV 模板失败: {error}")))?;
         let file_path = file_path.to_string();
         fs::write(&file_path, format!("\u{feff}{content}"))
-            .map_err(|e| AppError::config(format!("保存 CSV 模板失败: {e}")))?;
+            .map_err(|error| AppError::io(format!("保存 CSV 模板失败: {error}")))?;
 
         Ok(FileSaveResult {
             success: true,
@@ -69,7 +70,7 @@ pub async fn csv_download_template(window: WebviewWindow) -> Result<FileSaveResu
         })
     })
     .await
-    .map_err(|e| AppError::config(format!("导出 CSV 模板任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("导出 CSV 模板任务失败: {e}")))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -82,10 +83,15 @@ pub async fn csv_parse_file(
     let authorized_path = state.verify_readable_file(&file_path)?;
     tokio::task::spawn_blocking(move || {
         let content = read_text_file_limited(&authorized_path, MAX_CSV_FILE_BYTES, "CSV 文件")?;
-        csv_tools::parse_csv_content(content.as_str()).map_err(AppError::config)
+        csv_tools::parse_csv_content(content.as_str()).map_err(|_| {
+            AppError::validation(
+                ErrorCode::ValidationFailed,
+                "CSV 内容格式无效，请检查列数和字段值",
+            )
+        })
     })
     .await
-    .map_err(|e| AppError::config(format!("解析 CSV 任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("解析 CSV 任务失败: {e}")))?
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -129,10 +135,11 @@ pub async fn csv_export(
             });
         };
 
-        let content = csv_tools::export_questions_to_csv(&questions).map_err(AppError::config)?;
+        let content = csv_tools::export_questions_to_csv(&questions)
+            .map_err(|error| AppError::internal(format!("生成 CSV 内容失败: {error}")))?;
         let file_path = file_path.to_string();
         fs::write(&file_path, format!("\u{feff}{content}"))
-            .map_err(|e| AppError::config(format!("保存 CSV 文件失败: {e}")))?;
+            .map_err(|error| AppError::io(format!("保存 CSV 文件失败: {error}")))?;
 
         Ok(FileSaveResult {
             success: true,
@@ -142,5 +149,5 @@ pub async fn csv_export(
         })
     })
     .await
-    .map_err(|e| AppError::config(format!("导出 CSV 任务失败: {e}")))?
+    .map_err(|e| AppError::internal(format!("导出 CSV 任务失败: {e}")))?
 }

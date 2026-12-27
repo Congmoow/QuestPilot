@@ -5,10 +5,12 @@
 //! - PDF `.pdf`（基于 `pdf_oxide` 的完整中英文 ToUnicode / CJK 分页 Markdown 提取与扫描件页面图片提取）；
 //! - Excel `.xlsx` / `.xlsm` / `.xls` / `.xlsb` / `.ods`（基于 `calamine` 的多工作表解析与 Markdown 表格输出）。
 
+pub mod csv_tools;
 pub mod doc;
 pub mod docx;
 pub mod omml;
 pub mod pdf;
+pub mod toml_tools;
 pub mod xlsx;
 pub mod zip_io;
 
@@ -18,13 +20,29 @@ use encoding_rs::{GBK, UTF_16BE, UTF_16LE};
 use qp_domain::CreateQuestionInput;
 use serde::{Deserialize, Serialize};
 
+pub use csv_tools::{
+    CsvParseError, CsvParseResult, export_questions_to_csv, generate_template, parse_csv_content,
+};
 pub use doc::{extract_doc_bytes, parse_doc_bytes};
 pub use docx::{extract_docx_bytes, parse_docx_bytes};
 pub use omml::omml_xml_to_latex;
 pub use pdf::{extract_pdf_bytes, parse_pdf_bytes};
+pub use toml_tools::{TomlParseError, TomlParseResult, parse_toml_content};
 pub use xlsx::{extract_spreadsheet_bytes, parse_spreadsheet_bytes, parse_xlsx_bytes};
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub(crate) fn normalize_question_type(value: &str) -> Option<&'static str> {
+    match value.trim() {
+        "单选题" | "单选" | "single" => Some("single"),
+        "多选题" | "多选" | "multiple" => Some("multiple"),
+        "判断题" | "判断" | "boolean" => Some("boolean"),
+        "填空题" | "填空" | "fill" => Some("fill"),
+        "简答题" | "简答" | "short" => Some("short"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IngestParseResult {
     pub source_format: String,
@@ -32,7 +50,8 @@ pub struct IngestParseResult {
     pub errors: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ExtractedDocumentImage {
     pub name: String,
@@ -42,17 +61,18 @@ pub struct ExtractedDocumentImage {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentExtractResult {
     pub format: String,
     pub text: String,
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub page_count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub sheet_count: Option<u32>,
     pub images: Vec<ExtractedDocumentImage>,
     pub warnings: Vec<String>,

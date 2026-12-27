@@ -5010,6 +5010,7 @@ dependencies = [
  "calamine",
  "cfb 0.17.0",
  "crc32fast",
+ "csv",
  "encoding_rs",
  "flate2",
  "pdf_oxide",
@@ -5018,6 +5019,7 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
+ "toml 0.8.23",
 ]
 
 [[package]]
@@ -5079,7 +5081,6 @@ version = "2.0.0-beta.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "csv",
  "png 0.17.16",
  "qp-app",
  "qp-domain",
@@ -5101,7 +5102,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-stream",
- "toml 0.8.23",
  "tracing",
  "tracing-subscriber",
  "url",
