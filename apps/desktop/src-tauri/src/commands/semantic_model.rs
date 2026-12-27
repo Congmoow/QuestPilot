@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use qp_domain::AppError;
+use qp_domain::{AppError, ErrorCode};
 #[cfg(feature = "local-bert")]
 use qp_embed::local_bert::LocalBertEmbedder;
 use qp_embed::{
@@ -305,18 +305,20 @@ pub async fn semantic_model_download(
         return Err(AppError::config(msg));
     }
 
+    let mut download = state.semantic_downloads().begin().await;
     let model_dir = state.semantic_model_dir();
     fs::create_dir_all(&model_dir)
-        .map_err(|e| AppError::config(format!("创建本地模型目录失败: {e}")))?;
+        .map_err(|e| AppError::io(format!("创建本地模型目录失败: {e}")))?;
 
     let base_url = resolve_download_base(source.as_deref());
     let client = shared_download_client()?.clone();
 
-    let mut abort_rx = state.register_semantic_download_abort();
-
     let result: Result<bool, String> = async {
         let mut completed_before = 0_u64;
         for spec in BGE_SMALL_ZH_ARTIFACTS {
+            if download.cancelled() {
+                return Ok(true);
+            }
             let url = format!(
                 "{base_url}/{BGE_SMALL_ZH_HF_REPO}/resolve/{BGE_SMALL_ZH_HF_REV}/{}",
                 spec.filename
@@ -330,7 +332,7 @@ pub async fn semantic_model_download(
                     completed_before,
                     total_all: BGE_SMALL_ZH_TOTAL_BYTES,
                 },
-                &mut abort_rx,
+                &mut download.abort,
                 |file, downloaded_bytes, total_bytes, percent, phase| {
                     let _ = on_event.send(SemanticModelDownloadEvent::Progress {
                         file: file.to_string(),
@@ -350,8 +352,6 @@ pub async fn semantic_model_download(
         Ok(false)
     }
     .await;
-
-    state.clear_semantic_download_abort();
 
     match result {
         Ok(true) => {
@@ -375,13 +375,14 @@ pub async fn semantic_model_download(
         phase: "loading".into(),
     });
 
-    let embedder = load_local_bert_embedder(model_dir.clone()).await?;
-
-    state.set_semantic_embedder(embedder).await;
+    let loaded = load_local_bert_embedder(model_dir).await;
+    // 模型加载在阻塞线程完成，期间收到的取消请求仍应阻止激活。
+    if download.cancelled() {
+        let _ = on_event.send(SemanticModelDownloadEvent::Cancelled);
+        return Ok(build_status_with_state(&state).await);
+    }
     state
-        .services()
-        .await
-        .set_semantic_embed_backend(BGE_SMALL_ZH_BACKEND_KEY)
+        .activate_semantic_backend(BGE_SMALL_ZH_BACKEND_KEY, loaded?)
         .await?;
 
     let status = build_status_with_state(&state).await;
@@ -401,38 +402,28 @@ pub async fn set_backend_with_state(
     state: &AppState,
     backend: String,
 ) -> Result<SemanticModelStatus, AppError> {
-    match backend.trim() {
-        NGRAM_BACKEND_KEY => {
-            state
-                .set_semantic_embedder(Arc::new(LocalNgramEmbedder::default()))
-                .await;
-            state
-                .services()
-                .await
-                .set_semantic_embed_backend(NGRAM_BACKEND_KEY)
-                .await?;
-            Ok(build_status_with_state(state).await)
-        }
-        BGE_SMALL_ZH_BACKEND_KEY => {
-            let model_dir = state.semantic_model_dir();
-            let (downloaded, _) = inspect_model_dir(&model_dir);
-            if !downloaded {
-                return Err(AppError::config(
-                    "尚未下载 BGE-Small-ZH 本地模型，请先点击按需下载",
-                ));
-            }
-            let embedder = load_local_bert_embedder(model_dir).await?;
-
-            state.set_semantic_embedder(embedder).await;
-            state
-                .services()
-                .await
-                .set_semantic_embed_backend(BGE_SMALL_ZH_BACKEND_KEY)
-                .await?;
-            Ok(build_status_with_state(state).await)
-        }
-        other => Err(AppError::config(format!("不支持的语义引擎类型: {other}"))),
+    let backend = backend.trim();
+    if !matches!(backend, NGRAM_BACKEND_KEY | BGE_SMALL_ZH_BACKEND_KEY) {
+        return Err(AppError::validation(
+            ErrorCode::ValidationFailed,
+            "不支持的语义引擎类型",
+        ));
     }
+    state.abort_semantic_download();
+    let _writer = state.semantic_downloads().exclusive().await;
+    let embedder: Arc<dyn EmbeddingProvider> = if backend == NGRAM_BACKEND_KEY {
+        Arc::new(LocalNgramEmbedder::default())
+    } else {
+        let model_dir = state.semantic_model_dir();
+        if !inspect_model_dir(&model_dir).0 {
+            return Err(AppError::config(
+                "尚未下载 BGE-Small-ZH 本地模型，请先点击按需下载",
+            ));
+        }
+        load_local_bert_embedder(model_dir).await?
+    };
+    state.activate_semantic_backend(backend, embedder).await?;
+    Ok(build_status_with_state(state).await)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -446,21 +437,17 @@ pub async fn semantic_model_set_backend(
 }
 
 pub async fn delete_model_with_state(state: &AppState) -> Result<SemanticModelStatus, AppError> {
-    let _ = state.abort_semantic_download();
+    state.abort_semantic_download();
+    let _writer = state.semantic_downloads().exclusive().await;
     // 先切换回轻量 n-gram 释放内存中的 mmap 句柄，避免 Windows 文件锁阻止删除 model.safetensors
     state
-        .set_semantic_embedder(Arc::new(LocalNgramEmbedder::default()))
-        .await;
-    state
-        .services()
-        .await
-        .set_semantic_embed_backend(NGRAM_BACKEND_KEY)
+        .activate_semantic_backend(NGRAM_BACKEND_KEY, Arc::new(LocalNgramEmbedder::default()))
         .await?;
 
     let model_dir = state.semantic_model_dir();
     if model_dir.exists() {
         fs::remove_dir_all(&model_dir)
-            .map_err(|e| AppError::config(format!("清理本地语义模型文件失败: {e}")))?;
+            .map_err(|e| AppError::io(format!("清理本地语义模型文件失败: {e}")))?;
     }
     Ok(build_status_with_state(state).await)
 }

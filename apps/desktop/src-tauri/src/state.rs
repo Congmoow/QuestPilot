@@ -143,7 +143,15 @@ impl AppState {
                 && model_dir.join("tokenizer.json").is_file()
             {
                 let store_bg = store_arc.clone();
+                let controller = state.semantic_download.clone();
+                let services = state.services().await;
                 tokio::spawn(async move {
+                    let _writer = controller.exclusive().await;
+                    // 用户可能在后台任务排队时已经切换后端或移除模型。
+                    if !matches!(services.get_semantic_embed_backend().await, Ok(Some(key)) if key == qp_embed::BGE_SMALL_ZH_BACKEND_KEY)
+                    {
+                        return;
+                    }
                     let loaded = tokio::task::spawn_blocking(move || {
                         qp_embed::local_bert::LocalBertEmbedder::from_dir(
                             &model_dir,
@@ -200,9 +208,16 @@ impl AppState {
         (embedder.model_id().to_string(), embedder.dimension())
     }
 
-    /// 热切换当前语义向量引擎实现（不向命令层暴露 `SqliteStore`）。
-    pub async fn set_semantic_embedder(&self, embedder: Arc<dyn EmbeddingProvider>) {
-        self.runtime.read().await.store.set_embedder(embedder);
+    /// 在同一代运行时上先持久化再切换，写设置失败时继续使用原模型。
+    pub(crate) async fn activate_semantic_backend(
+        &self,
+        backend: &str,
+        embedder: Arc<dyn EmbeddingProvider>,
+    ) -> Result<(), AppError> {
+        let runtime = self.runtime.read().await;
+        runtime.services.set_semantic_embed_backend(backend).await?;
+        runtime.store.set_embedder(embedder);
+        Ok(())
     }
 
     pub fn set_last_checked_update(&self, verified: Option<VerifiedUpdateRelease>) {
@@ -234,12 +249,8 @@ impl AppState {
             .join("media")
     }
 
-    pub fn register_semantic_download_abort(&self) -> oneshot::Receiver<()> {
-        self.semantic_download.register()
-    }
-
-    pub fn clear_semantic_download_abort(&self) {
-        self.semantic_download.clear();
+    pub(crate) fn semantic_downloads(&self) -> &SemanticDownloadController {
+        &self.semantic_download
     }
 
     pub fn abort_semantic_download(&self) -> bool {
@@ -450,6 +461,21 @@ mod tests {
 
         let profiles = cached.list_api_profiles().await.unwrap();
         assert_eq!(profiles.len(), 8);
+    }
+
+    #[tokio::test]
+    async fn failed_backend_persistence_keeps_the_previous_embedder() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(dir.path().join("backend.db"), &[])
+            .await
+            .unwrap();
+        let store = state.runtime.read().await.store.clone();
+        store.set_embedder(Arc::new(qp_embed::LocalNgramEmbedder::new(48)));
+        store.close().await;
+        let result =
+            crate::commands::semantic_model::set_backend_with_state(&state, "ngram".into()).await;
+        assert!(result.is_err());
+        assert_eq!(state.semantic_embedder_info().await.1, 48);
     }
 
     #[tokio::test]

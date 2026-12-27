@@ -89,6 +89,30 @@ impl ProxyAbortRegistry {
 #[derive(Clone, Default)]
 pub struct SemanticDownloadController {
     inner: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    writer: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// 每个下载独占模型目录，作用域退出时释放自己的取消句柄。
+pub(crate) struct ModelDownload<'a> {
+    controller: &'a SemanticDownloadController,
+    pub(crate) abort: oneshot::Receiver<()>,
+    _writer: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl ModelDownload<'_> {
+    pub(crate) fn cancelled(&mut self) -> bool {
+        !matches!(
+            self.abort.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        )
+    }
+}
+
+impl Drop for ModelDownload<'_> {
+    fn drop(&mut self) {
+        self.abort.close();
+        self.controller.clear();
+    }
 }
 
 impl SemanticDownloadController {
@@ -96,7 +120,21 @@ impl SemanticDownloadController {
         Self::default()
     }
 
-    pub fn register(&self) -> oneshot::Receiver<()> {
+    pub(crate) async fn begin(&self) -> ModelDownload<'_> {
+        // 先通知上一个下载停止，再等待其释放 .part 文件。
+        let abort = self.register();
+        ModelDownload {
+            controller: self,
+            abort,
+            _writer: self.exclusive().await,
+        }
+    }
+
+    pub(crate) async fn exclusive(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.writer.lock().await
+    }
+
+    fn register(&self) -> oneshot::Receiver<()> {
         let (tx, rx) = oneshot::channel();
         if let Ok(mut slot) = self.inner.lock()
             && let Some(prev) = slot.replace(tx)
@@ -106,20 +144,18 @@ impl SemanticDownloadController {
         rx
     }
 
-    pub fn clear(&self) {
-        if let Ok(mut slot) = self.inner.lock() {
+    fn clear(&self) {
+        // 旧任务退出时，槽位可能已经被后续下载占用。仅清理接收端已释放的任务。
+        if let Ok(mut slot) = self.inner.lock()
+            && slot.as_ref().is_some_and(oneshot::Sender::is_closed)
+        {
             slot.take();
         }
     }
 
     pub fn abort(&self) -> bool {
         let sender = self.inner.lock().ok().and_then(|mut slot| slot.take());
-        if let Some(tx) = sender {
-            let _ = tx.send(());
-            true
-        } else {
-            false
-        }
+        sender.is_some_and(|tx| tx.send(()).is_ok())
     }
 }
 
@@ -145,5 +181,36 @@ mod tests {
         drop(registry.register("done".into()));
         registry.unregister("done");
         assert!(!registry.abort("done"));
+    }
+
+    #[tokio::test]
+    async fn replacement_waits_for_the_previous_writer_before_reusing_artifacts() {
+        let downloads = SemanticDownloadController::new();
+        let mut first = downloads.begin().await;
+        let next = downloads.clone();
+        let second = tokio::spawn(async move {
+            let mut job = next.begin().await;
+            assert!(!job.cancelled());
+        });
+        (&mut first.abort).await.unwrap();
+        assert!(!second.is_finished());
+        drop(first);
+        second.await.unwrap();
+        assert!(!downloads.abort());
+    }
+
+    #[tokio::test]
+    async fn previous_download_cleanup_cannot_cancel_its_successor() {
+        let downloads = SemanticDownloadController::new();
+        let old = downloads.register();
+        let current = downloads.register();
+        old.await.unwrap();
+        downloads.clear();
+        assert!(downloads.abort());
+        current.await.unwrap();
+        assert!(!downloads.abort());
+        drop(downloads.register());
+        downloads.clear();
+        assert!(!downloads.abort());
     }
 }
