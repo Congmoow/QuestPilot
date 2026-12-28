@@ -1829,9 +1829,9 @@ export function createBrowserDevBridge(storage?: StorageLike): BrowserDevBridge 
       case 'app_check_update':
         return {
           hasUpdate: false,
-          currentVersion: '2.0.0-beta.4 (browser-preview)',
-          latestVersion: '2.0.0-beta.4',
-          releaseName: 'v2.0.0-beta.4',
+          currentVersion: '2.0.0-rc.1 (browser-preview)',
+          latestVersion: '2.0.0-rc.1',
+          releaseName: 'v2.0.0-rc.1',
           releaseNotes: '',
           publishedAt: null,
           htmlUrl: 'https://github.com/Congmoow/QuestPilot/releases',
