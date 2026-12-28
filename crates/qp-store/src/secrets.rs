@@ -140,6 +140,9 @@ impl SecretStore for InMemorySecretStore {
 #[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
 mod tests {
     use keyring::credential::CredentialPersistence;
+    use qp_app::SecretStore;
+
+    use super::KeyringSecretStore;
 
     #[test]
     fn keyring_uses_persistent_desktop_backend() {
@@ -147,5 +150,28 @@ mod tests {
             keyring::default::default_credential_builder().persistence(),
             CredentialPersistence::UntilDelete
         ));
+    }
+
+    #[test]
+    #[ignore = "只在 GitHub 托管的临时系统中写入合成凭据"]
+    fn hosted_runner_roundtrips_a_temporary_credential() {
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        let account = format!(
+            "ci-test-{}-{}",
+            std::env::var("GITHUB_RUN_ID").unwrap(),
+            std::process::id()
+        );
+        let store = KeyringSecretStore;
+        assert!(store.try_read_named_secret(&account).unwrap().is_none());
+        store
+            .write_named_secret(&account, "temporary-test-value")
+            .unwrap();
+        let restored = KeyringSecretStore.try_read_named_secret(&account);
+        store.delete_named_secret(&account).unwrap();
+        assert_eq!(restored.unwrap().as_deref(), Some("temporary-test-value"));
+        assert!(store.try_read_named_secret(&account).unwrap().is_none());
     }
 }

@@ -157,8 +157,49 @@ jobs:
           cargo test --locked -p questpilot-tauri --features dev-bridge dev_bridge
           exit $LASTEXITCODE
 
+      - name: Verify Windows Credential Manager
+        run: cargo test --locked -p qp-store --lib secrets::tests::hosted_runner_roundtrips_a_temporary_credential -- --ignored --exact
+
       - name: Check TypeScript bindings drift
         run: git diff --ignore-cr-at-eol --exit-code packages/bindings/src/index.ts
+
+  rust-macos:
+    name: Rust Clippy / Test / Keychain (macOS arm64)
+    runs-on: macos-15
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Prepare native tests
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir -p apps/desktop/dist
+          printf '<!doctype html><title>QuestPilot</title>' > apps/desktop/dist/index.html
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Workspace tests
+        run: cargo test --locked --workspace
+
+      - name: Verify macOS Keychain
+        run: cargo test --locked -p qp-store --lib secrets::tests::hosted_runner_roundtrips_a_temporary_credential -- --ignored --exact
+
+      - name: Check TypeScript bindings drift
+        run: git diff --exit-code packages/bindings/src/index.ts
 
   e2e:
     name: E2E Tests (Playwright)
