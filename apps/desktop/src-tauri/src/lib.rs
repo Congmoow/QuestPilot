@@ -92,6 +92,7 @@ use commands::{
 use qp_domain::{AppError, DbChangedBatch, QuestionRecord, ReviewState};
 use state::AppState;
 use tauri::{DragDropEvent, Manager, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::{Builder as SpectaBuilder, Event, collect_commands, collect_events};
 
 /// 数据库事务提交后的强类型广播事件（前端通过 `events.dbChangedEvent.listen` 订阅）。
@@ -288,8 +289,22 @@ pub fn run() {
                 database_path(handle).map_err(|e| std::io::Error::other(e.to_string()))?;
             let candidates =
                 legacy_candidates(handle).map_err(|e| std::io::Error::other(e.to_string()))?;
-            let state = tauri::async_runtime::block_on(AppState::initialize(db_path, &candidates))
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            let state = match tauri::async_runtime::block_on(AppState::initialize(db_path, &candidates)) {
+                Ok(state) => state,
+                Err(err) => {
+                    // 初始化失败时不展示空题库。主线程必须保持事件循环运行，等用户读完再退出。
+                    if let Some(window) = handle.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                    let exit_handle = handle.clone();
+                    handle.dialog()
+                        .message(format!("无法打开本地数据库。请保留原数据库和 backups 目录，排除故障后重新启动。\n\n{err}"))
+                        .title("QuestPilot 启动失败")
+                        .kind(MessageDialogKind::Error)
+                        .show(move |_| exit_handle.exit(1));
+                    return Ok(());
+                }
+            };
 
             // 后台桥接 SQLite 提交广播到 Tauri 强类型事件 DbChangedEvent
             let feed = change_feed::ChangeFeed::subscribe(&state);

@@ -4,3 +4,4 @@ mod banks_questions;
 mod practice_wrong_book;
 mod review_bkt;
 mod semantic_maintenance;
+mod upgrade_recovery;

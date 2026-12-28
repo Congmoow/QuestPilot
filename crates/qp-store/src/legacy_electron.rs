@@ -7,7 +7,7 @@ pub use qp_domain::{LegacyDatabaseCandidate, LegacyDatabaseReplaceResult, Legacy
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row};
 
-use crate::upgrade::stage_vacuum_snapshot;
+use crate::upgrade::{has_staged_v1_tables, stage_vacuum_snapshot};
 
 const LEGACY_DATABASE_FILE_NAMES: [&str; 2] = ["questpilot.db", "question-bank.db"];
 const LEGACY_USER_DATA_DIRS: [&str; 4] = [
@@ -318,6 +318,11 @@ async fn database_has_user_data(path: &Path) -> Result<bool, DomainError> {
         .await
         .map_err(|e| DomainError::Database(format!("检查数据库内容失败: {e}")))?;
 
+    // 曾经中断的升级可能只剩下 _v1_ 表，不能把目标识别为空库后用其他候选覆盖。
+    if has_staged_v1_tables(&mut conn).await? {
+        let _ = conn.close().await;
+        return Ok(true);
+    }
     let checks = [
         ("banks", "SELECT EXISTS(SELECT 1 FROM banks LIMIT 1)"),
         (
