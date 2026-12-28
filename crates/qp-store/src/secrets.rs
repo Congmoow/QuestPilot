@@ -137,12 +137,12 @@ impl SecretStore for InMemorySecretStore {
     }
 }
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
 mod tests {
     use keyring::credential::CredentialPersistence;
 
     #[test]
-    fn keyring_uses_persistent_windows_backend() {
+    fn keyring_uses_persistent_desktop_backend() {
         assert!(matches!(
             keyring::default::default_credential_builder().persistence(),
             CredentialPersistence::UntilDelete

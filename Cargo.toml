@@ -28,7 +28,7 @@ crc32fast = "1.5"
 csv = "1"
 encoding_rs = "0.8"
 flate2 = "1.1"
-keyring = { version = "3", features = ["windows-native"] }
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
 pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"] }
 proptest = "1"
 quick-xml = "0.42"
