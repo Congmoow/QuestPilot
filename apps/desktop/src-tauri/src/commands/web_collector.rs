@@ -36,6 +36,7 @@ pub const DEFAULT_CHAOXING_URL: &str = "https://i.chaoxing.com";
 pub const DEFAULT_PTA_URL: &str = web_collector_pta::DEFAULT_PTA_URL;
 const EXTRACT_TIMEOUT_SECS: u64 = 15;
 const MAX_CONCURRENT_IMAGE_DOWNLOADS: usize = 6;
+#[cfg(windows)]
 const SESSION_COOKIE_PERSIST_DAYS: u64 = 14;
 pub(super) const COLLECTOR_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -211,6 +212,7 @@ pub fn detect_site_from_url(url: &Url) -> &'static str {
 
 /// 仅对采集支持的教学平台域名（学习通 / 学银在线 / PTA）将会话 Cookie 提升为持久化 Cookie，
 /// 避免关闭采集窗或重启 QuestPilot 时被 WebView2 清理导致反复扫码/重新登录。
+#[cfg(any(windows, test))]
 pub(crate) fn is_persistable_collector_cookie_domain(domain: &str) -> bool {
     let clean = domain
         .trim()
@@ -227,6 +229,7 @@ pub(crate) fn is_persistable_collector_cookie_domain(domain: &str) -> bool {
 
 /// 仅提升无明确到期时间的会话 Cookie（`is_session == true` 或 `expires < 0.0`），
 /// 绝不复活 `expires == 0.0` 或已过期的删除指令 Cookie，也保留服务端已下发的长效到期时间。
+#[cfg(any(windows, test))]
 pub(crate) fn should_promote_session_cookie(is_session: bool, expires: f64) -> bool {
     is_session || expires < 0.0
 }
