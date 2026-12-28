@@ -216,21 +216,24 @@ fn is_ignored_asset(lower_name: &str) -> bool {
         || lower_name.ends_with(".json")
 }
 
-fn arch_matches(lower_name: &str, arch: &str) -> bool {
-    match arch {
-        "aarch64" => {
-            lower_name.contains("arm64")
-                || lower_name.contains("aarch64")
-                || lower_name.contains("universal")
-        }
-        "x86_64" => {
-            lower_name.contains("x64")
-                || lower_name.contains("x86_64")
-                || lower_name.contains("amd64")
-                || lower_name.contains("universal")
-        }
-        _ => true,
+fn arch_priority(lower_name: &str, arch: &str) -> Option<i32> {
+    // 只有 ARM 包时，Intel Mac 应回退到发布页，不能直接启动不兼容的安装包。
+    if lower_name.contains("universal") {
+        return Some(5);
     }
+    let target = if lower_name.contains("arm64") || lower_name.contains("aarch64") {
+        "aarch64"
+    } else if lower_name.contains("x64")
+        || lower_name.contains("x86_64")
+        || lower_name.contains("amd64")
+    {
+        "x86_64"
+    } else if lower_name.contains("i686") || lower_name.contains("x86") {
+        "x86"
+    } else {
+        return Some(0);
+    };
+    (target == arch).then_some(10)
 }
 
 fn select_platform_asset<'a>(
@@ -245,7 +248,9 @@ fn select_platform_asset<'a>(
 
     let score_asset = |asset: &GithubAsset| -> i32 {
         let lower = asset.name.to_ascii_lowercase();
-        let arch_bonus = if arch_matches(&lower, arch) { 10 } else { 0 };
+        let Some(arch_bonus) = arch_priority(&lower, arch) else {
+            return 0;
+        };
         match os {
             "windows" => {
                 if lower.ends_with(".exe") && lower.contains("setup") {
@@ -1077,6 +1082,50 @@ mod tests {
         assert!(!is_newer_version("2.0.0-alpha.1", "v1.9.1"));
         assert!(!is_newer_version("2.0.0", "v2.0.0"));
         assert!(!is_newer_version("2.0.1", "2.0.0"));
+    }
+
+    #[test]
+    fn release_assets_never_cross_platform_or_cpu_boundaries() {
+        let asset = |name: &str| GithubAsset {
+            name: name.to_owned(),
+            browser_download_url: format!(
+                "https://github.com/{GITHUB_OWNER_REPO}/releases/download/v2.0.0/{name}"
+            ),
+            size: None,
+            digest: None,
+        };
+        let mut assets = vec![
+            asset("QuestPilot_2.0.0_x64-setup.exe"),
+            asset("QuestPilot_2.0.0_aarch64.dmg"),
+            asset("SHA256SUMS.txt"),
+        ];
+        assert!(select_platform_asset(&assets, "macos", "x86_64").is_none());
+        assert!(select_platform_asset(&assets, "windows", "aarch64").is_none());
+        assert_eq!(
+            select_platform_asset(&assets, "macos", "aarch64")
+                .unwrap()
+                .name,
+            assets[1].name
+        );
+        assert_eq!(
+            select_platform_asset(&assets, "windows", "x86_64")
+                .unwrap()
+                .name,
+            assets[0].name
+        );
+        assets.push(asset("QuestPilot_2.0.0_universal.dmg"));
+        assert_eq!(
+            select_platform_asset(&assets, "macos", "x86_64")
+                .unwrap()
+                .name,
+            assets[3].name
+        );
+        assert_eq!(
+            select_platform_asset(&assets, "macos", "aarch64")
+                .unwrap()
+                .name,
+            assets[1].name
+        );
     }
 
     #[test]
