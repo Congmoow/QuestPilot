@@ -1,5 +1,7 @@
 # 发布前架构闸门
 
+> 本文保留 beta.3 及更早阶段的历史结论。2.0 候选包、旧库升级保护、签名和正式发布条件见[双平台发布流程](desktop-release.md)。历史人工验收记录不能代替当前版本的签名和安装检查。
+
 记录日期：2026-12-21（基线版本 `2.0.0-beta.3`，Monorepo + `pnpm` + Tauri 2 + `crates/*`）<br>
 早期历史记录源自 2026-05-25 分支 `codex/architecture-stabilization`。
 

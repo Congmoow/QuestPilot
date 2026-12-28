@@ -227,7 +227,7 @@ pnpm run tauri:build
 # Output: target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
 ```
 
-Pre-built Windows installers are published on [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases), and existing installations automatically notify & update in-app via the sidebar green upward-arrow button.
+Check [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) for the Windows x64 installer or Apple Silicon disk image available for each version. Back up your data before upgrading. From 1.9.1, download and install the new version manually. From 2.0 previews, check for updates under **System Settings → Appearance**. Follow the installer on Windows. On macOS, quit the app and replace it with the copy on the mounted disk image.
 
 ---
 
@@ -237,13 +237,13 @@ Pre-built Windows installers are published on [GitHub Releases](https://github.c
 - **Appearance, Language & Updates** (`System Settings → Appearance`): Live `简体中文` / `English` switching, Light/Dark/System themes, font scale & family presets, reduced motion, and manual update checks.
 - **Local MCP & FSRS Optimizer** (`System Settings → MCP / Learning`): Start/stop the local HTTP MCP server, rotate bearer tokens, and run one-click FSRS parameter optimization.
 - **Data Safety & Trash**: Soft-deleted questions can be restored anytime from the Question Bank Recycle Bin; WAL-safe snapshots (`VACUUM INTO`), integrity checks, and legacy Electron migrations live in `System Settings → Migration`.
-- **Local Storage Path**: `%APPDATA%\com.questpilot.desktop\questpilot.db` — stays strictly on your machine.
+- The database lives at `%APPDATA%\com.questpilot.desktop\questpilot.db` on Windows and `~/Library/Application Support/com.questpilot.desktop/questpilot.db` on macOS. The first upgrade from 1.9.1 saves a snapshot in the adjacent `backups` directory.
 
 ---
 
 ## Testing & Quality Gates
 
-Every push and pull request runs automated frontend, Windows Rust (`fmt`, `clippy -D warnings`, `cargo test`, bindings drift), and Playwright E2E checks via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+Branch pushes and pull requests targeting the main branches run [CI](.github/workflows/ci.yml) for the frontend, Rust on Windows and macOS, native credential storage, generated bindings, and Playwright. See the [desktop release guide](docs/architecture/desktop-release.md) for native install, upgrade, and signing checks.
 
 ```bash
 pnpm run i18n:check && pnpm run i18n:build  # Paraglide bilingual key parity & compile
@@ -284,7 +284,7 @@ QuestPilot/
 │   └── images/                  # High-DPI README showcase screenshots
 ├── scripts/                     # i18n parity gate, bundle size budget gate, asset optimization
 ├── tests/e2e/                   # Playwright browser & Tauri smoke E2E suite
-└── .github/workflows/           # Windows + Ubuntu CI & NSIS Release pipelines
+└── .github/workflows/           # Windows, macOS and Ubuntu CI, desktop installers and releases
 ```
 
 ---

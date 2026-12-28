@@ -227,7 +227,7 @@ pnpm run tauri:build
 # 产物位置：target/release/bundle/nsis/QuestPilot_<version>_x64-setup.exe
 ```
 
-也可以直接前往 [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) 下载预构建的 Windows 安装包，已安装客户端会在检测到新版本时通过左侧栏上方绿色向上箭头支持应用内一键更新。
+从 [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) 选择 Windows x64 的 `.exe` 或 Apple 芯片 Mac 的 `aarch64.dmg`，以各版本实际提供的附件为准。1.9.1 用户请先备份题库，手动下载并安装新版。2.0 预览版可在「系统设置 → 外观」中检查更新。Windows 下载完成后会打开安装向导，macOS 打开磁盘映像后需退出应用并替换原应用包。
 
 ---
 
@@ -237,13 +237,13 @@ pnpm run tauri:build
 - **外观、双语与更新**（`系统设置 → 外观`）：支持实时无刷新切换 **简体中文 / English**、浅色/深色/跟随系统、字号/字体预设、减弱动态效果及手动检查更新。
 - **本地 MCP 与 FSRS 优化**（`系统设置 → MCP 与学习引擎`）：管理本地 HTTP MCP 服务端口与 Bearer Token 轮换，以及一键 FSRS 参数优化。
 - **数据安全与回收站**：题库删除默认软删除并保留修订历史，可在「回收站」一键恢复；「数据迁移」支持数据库健康体检、在线 WAL 快照备份与旧版 Electron 库安全替换。
-- **本地数据库路径**：`%APPDATA%\com.questpilot.desktop\questpilot.db`，所有学习记录完全由你掌控。
+- Windows 数据库位于 `%APPDATA%\com.questpilot.desktop\questpilot.db`，macOS 位于 `~/Library/Application Support/com.questpilot.desktop/questpilot.db`。从 1.9.1 首次升级时，程序会在同目录的 `backups` 中保留升级前快照。详见[升级与恢复说明](docs/architecture/desktop-release.md#升级与恢复)。
 
 ---
 
 ## 测试与 CI 质量闸门
 
-每次推送与 PR 均通过 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 自动执行前端、Windows Rust（`fmt` / `clippy -D warnings` / `cargo test` / 绑定漂移）与 Playwright 端到端回归：
+分支推送与面向主分支的 PR 通过 [CI](.github/workflows/ci.yml) 自动检查前端、Windows 与 macOS Rust 工作区、系统凭据存储、绑定漂移和 Playwright 用例。原生安装、升级和签名验收另见[双平台发布流程](docs/architecture/desktop-release.md)。
 
 ```bash
 pnpm run i18n:check && pnpm run i18n:build  # Paraglide 双语 key 一致性校验与编译
@@ -284,7 +284,7 @@ QuestPilot/
 │   └── images/                  # README 高清展示截图
 ├── scripts/                     # 双语一致性门禁、首屏体积预算脚本与资源优化
 ├── tests/e2e/                   # Playwright 端到端与 Tauri 发布冒烟测试
-└── .github/workflows/           # Windows + Ubuntu CI 与 NSIS 发布流水线
+└── .github/workflows/           # Windows、macOS 与 Ubuntu 检查，两端安装和发布
 ```
 
 ---
