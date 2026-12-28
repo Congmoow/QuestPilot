@@ -229,6 +229,8 @@ pnpm run tauri:build
 
 Check [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) for the Windows x64 installer or Apple Silicon disk image available for each version. Back up your data before upgrading. From 1.9.1, download and install the new version manually. From 2.0 previews, check for updates under **System Settings → Appearance**. Follow the installer on Windows. On macOS, quit the app and replace it with the copy on the mounted disk image.
 
+**Installation notice for 2.0.0**  The Windows installer is unsigned. The Mac app has an ad hoc signature and has not been notarized. Your system may warn or block installation. Check the [SHA-256 checksums](docs/architecture/desktop-release.md#200-的分发方式) before installing.
+
 ---
 
 ## Configuration & Local Data

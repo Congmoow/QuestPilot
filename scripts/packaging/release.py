@@ -1,4 +1,4 @@
-"""发布计划和草稿核验。正式版须使用 main 的已签名安装包。"""
+"""核对发布来源、指定版本的签名策略和双平台草稿附件。"""
 
 import argparse
 import json
@@ -24,9 +24,9 @@ def version_from_manifests():
     return version
 
 
-def plan(*, event, ref, requested, version, on_main, windows_pfx, azure, apple):
+def plan(*, event, ref, requested, version, on_main, windows_pfx, azure, apple, unsigned_stable_tag=""):
     if event == "workflow_dispatch":
-        require(ref == "refs/heads/main" and on_main, "手动发布和签名演练仅允许在 main 上运行")
+        require(ref == "refs/heads/main" and on_main, "手动发布和打包演练仅允许在 main 上运行")
         tag = requested
     else:
         require(event == "push" and ref.startswith("refs/tags/v"), "只能通过版本标签触发发布")
@@ -36,6 +36,8 @@ def plan(*, event, ref, requested, version, on_main, windows_pfx, azure, apple):
         return tag, "none"
 
     require(on_main, "正式版的标签必须指向 main 当前提交")
+    if unsigned_stable_tag == f"v{version}":
+        return tag, "none"
     require(apple, "缺少 Apple Developer ID 签名或公证配置，已停止发布")
     require(azure or windows_pfx, "缺少 Windows 代码签名配置，已停止发布")
     return tag, "azure" if azure else "pfx"
@@ -52,12 +54,13 @@ def prepare(env):
         version=version_from_manifests(), on_main=sha == git_sha("refs/remotes/origin/main"),
         windows_pfx=env.get("WINDOWS_PFX_READY") == "true", azure=env.get("AZURE_READY") == "true",
         apple=env.get("APPLE_READY") == "true",
+        unsigned_stable_tag=env.get("UNSIGNED_STABLE_TAG", ""),
     )
     if tag:
         require(git_sha(f"refs/tags/{tag}") == sha, "标签与当前工作流提交不一致")
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
         print(f"tag={tag}\nsigning={mode}\nsha={sha}", file=out)
-    print(f"提交 {sha}，签名模式 {mode}，目标 {tag or '仅签名验收，不发布'}")
+    print(f"提交 {sha}，签名模式 {mode}，目标 {tag or '仅打包验收，不发布'}")
 
 
 def verify_draft(draft, folder, tag):
@@ -93,16 +96,27 @@ def publish(folder, env):
     tag = env["RELEASE_TAG"]
     require(tag == f"v{version}" and git_sha("HEAD") == env["RELEASE_SHA"], "发布提交或标签不匹配")
     prerelease = "-" in version
-    require(prerelease or env["SIGNING_MODE"] in ("azure", "pfx"), "禁止使用未签名候选包发布正式版")
+    mode = env["SIGNING_MODE"]
+    require(mode in ("azure", "pfx", "none"), "未知签名模式")
+    require(mode != "none" or prerelease or env.get("UNSIGNED_STABLE_TAG") == tag,
+            "未授权该正式版使用未签名安装包")
     write_checksums(folder, version)
     verify_remote_ref(tag, env["RELEASE_SHA"])
-    notes = (
-        "提供 Windows x64 和 Apple 芯片 Mac 安装包。升级前请先备份题库。\n\n"
-        "1.9.1 用户请下载对应平台的安装包升级。2.0 预览版用户可在「系统设置 → 外观」手动检查更新。"
-        "首次从 1.9.1 启动时将创建数据库备份。"
+    notes = "预览版本。\n\n" if prerelease else ""
+    if mode == "none":
+        notes += (
+            "Windows x64 安装包未签名，Apple 芯片 Mac 安装包仅有临时签名、未公证。"
+            "系统可能提示未知发布者或阻止打开。请从本项目发布页下载，并用 SHA256SUMS.txt 核对文件。\n\n"
+        )
+    if tag == "v2.0.0":
+        notes += (
+            "2.0 新增 FSRS 复习、知识点掌握度分析、题目修订与回收站，支持多套 AI 配置和应用内更新。\n\n"
+        )
+    notes += (
+        "升级前请先备份题库。1.9.1 用户请手动下载安装，新版首次启动会在 backups 目录保存旧库快照。"
+        "2.0 预览版用户可在「系统设置 → 外观」检查更新。\n\n"
+        "Windows x64 请使用 .exe 安装向导。Apple 芯片 Mac 请打开 aarch64.dmg，退出旧应用后替换应用包。"
     )
-    if prerelease:
-        notes = "预览版本，安装包未做正式代码签名和 Apple 公证。\n\n" + notes
     files = [str(p) for p in sorted(folder.iterdir())]
     subprocess.run(["gh", "release", "create", tag, "--draft", "--verify-tag", "--title", f"QuestPilot {tag}",
                     "--generate-notes", "--notes", notes, f"--prerelease={str(prerelease).lower()}", *files], check=True)

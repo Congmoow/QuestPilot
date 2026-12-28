@@ -229,6 +229,8 @@ pnpm run tauri:build
 
 从 [GitHub Releases](https://github.com/Congmoow/QuestPilot/releases) 选择 Windows x64 的 `.exe` 或 Apple 芯片 Mac 的 `aarch64.dmg`，以各版本实际提供的附件为准。1.9.1 用户请先备份题库，手动下载并安装新版。2.0 预览版可在「系统设置 → 外观」中检查更新。Windows 下载完成后会打开安装向导，macOS 打开磁盘映像后需退出应用并替换原应用包。
 
+**2.0.0 安装提示**　Windows 安装包未签名，Mac 包仅做临时签名且未公证。系统可能显示安全提示或阻止安装。下载后请按[文件校验说明](docs/architecture/desktop-release.md#200-的分发方式)核对 SHA-256。
+
 ---
 
 ## 配置与数据存储

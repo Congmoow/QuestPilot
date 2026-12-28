@@ -4,7 +4,7 @@ name: Build and Release (Windows and macOS)
   workflow_dispatch:
     inputs:
       tag_name:
-        description: '从 main 校验已推送的版本标签。留空只演练双平台签名和安装，不发布。'
+        description: '从 main 校验已推送的版本标签。留空按当前策略演练双平台打包和安装，不发布。'
         required: false
         type: string
         default: ''
@@ -14,13 +14,17 @@ name: Build and Release (Windows and macOS)
 permissions:
   contents: read
 
+env:
+  # 只对指定的开源发行版使用 Windows 未签名包和 Mac 临时签名包。
+  UNSIGNED_STABLE_TAG: 'v2.0.0'
+
 concurrency:
   group: release-${{ inputs.tag_name || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   plan:
-    name: Verify source, release version and signing prerequisites
+    name: Verify source, release version and signing policy
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.plan.outputs.tag }}

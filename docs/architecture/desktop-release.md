@@ -24,9 +24,25 @@
 
 验收使用真实程序和安装包，窗口验证不会点击用户的安装向导。正式发布后仍应核对真实客户端的在线发现、下载、安装提示和升级结果。浏览器测试和自动安装无法代替所有[人工体验检查](tauri-release-manual-checklist.md)。
 
+## 2.0.0 的分发方式
+
+本次开源发行使用未签名的 Windows x64 安装包和仅做临时签名的 Apple 芯片 Mac 安装包。Mac 包未经过 Apple 公证。系统可能提示未知发布者或阻止打开。请从[项目发布页](https://github.com/Congmoow/QuestPilot/releases)下载，核对文件名和 `SHA256SUMS.txt`。校验值可用来检查文件内容，不能证明发布者身份。
+
+在下载目录中运行对应命令，将输出与校验清单中的同名文件比对。如不一致，请停止安装。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\QuestPilot_2.0.0_x64-setup.exe
+```
+
+```sh
+shasum -a 256 QuestPilot_2.0.0_aarch64.dmg
+```
+
+[发布工作流](../../.github/workflows/release.yml)的 `UNSIGNED_STABLE_TAG` 只允许完整匹配的正式标签使用这条路径，当前为 `v2.0.0`。后续版本仍默认校验签名配置。如需继续未签名分发，请在对应版本的代码评审中明确设置该标签。删除或清空该项即可恢复所有正式版本的签名要求。
+
 ## 签名凭据
 
-在仓库 **Settings → Secrets and variables → Actions** 配置。证书和密码只放在 [Secrets](https://github.com/Congmoow/QuestPilot/settings/secrets/actions)，不要写入脚本、聊天、Issue、日志或 Git。以下变量名与工作流完全对应。
+启用正式签名时，在仓库 **Settings → Secrets and variables → Actions** 配置。证书和密码只放在 [Secrets](https://github.com/Congmoow/QuestPilot/settings/secrets/actions)，不要写入脚本、聊天、Issue、日志或 Git。以下变量名与工作流完全对应。
 
 ### Windows 二选一
 
@@ -58,7 +74,7 @@
 ## 正式发布
 
 1. 在候选分支完成上述自动化和人工验收。准备正式版本时，将根包、桌面包、绑定包、Tauri 配置、Cargo 工作区和锁文件以及设置与浏览器预览中的版本更新为 `2.0.0`，核对变更并合入 `main`。
-2. 在 `main` 手动运行 [Build and Release](../../.github/workflows/release.yml)，**标签留空**。这会检查凭据、执行 CI、签名、公证和双平台安装演练，不创建标签或 GitHub Release。若认证或签名失败，先处理错误再重跑。
-3. 演练通过后，在相同的 `main` 提交上推送附注标签 `v2.0.0`。工作流再次核验来源、版本、签名和安装。手动指定标签时也只接受已存在且与当前提交一致的标签。
+2. 如需再次演练，在 `main` 手动运行 [Build and Release](../../.github/workflows/release.yml)，**标签留空**。工作流按当前版本的策略执行 CI、打包和双平台安装验收，不创建标签或 GitHub Release。启用签名的版本还须验证凭据、签名和公证，任何一步失败都会中止。
+3. 在通过验收的同一 `main` 提交上推送附注标签 `v2.0.0`。工作流再次核验来源、版本、签名策略和安装。手动指定标签时也只接受已存在且与当前提交一致的标签。
 4. 发布任务先创建草稿。Windows 安装包、Mac 镜像和 `SHA256SUMS.txt` 的名称、大小和 GitHub 摘要必须与构建结果一致。再次检查标签和主分支指向后才公开。检查失败时请检查草稿与日志，避免覆盖既有发行版或移动已发布标签。
-5. 带预发布标识的标签只会生成预览版。常规候选分支验证无需推送标签。没有完整 Windows 签名和 Apple 签名、公证时，保持正式版未发布。
+5. 带预发布标识的标签只会生成预览版。常规候选分支验证无需推送标签。未签名的正式版与预览版都会在发行说明中标注实际签名状态。

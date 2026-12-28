@@ -21,7 +21,7 @@ class ReleaseTests(unittest.TestCase):
                           on_main=True, windows_pfx=False, azure=True, apple=True)
         return release.plan(**(parameters | options))
 
-    def test_stable_requires_the_main_commit_and_both_signers(self):
+    def test_stable_requires_main_and_defaults_to_both_signers(self):
         for invalid in [
             {"on_main": False}, {"apple": False}, {"azure": False},
             {"ref": "refs/heads/main"}, {"version": "2.0.0-rc.1"},
@@ -32,6 +32,18 @@ class ReleaseTests(unittest.TestCase):
                 self.plan(**invalid)
         self.assertEqual(self.plan(), ("v2.0.0", "azure"))
         self.assertEqual(self.plan(azure=False, windows_pfx=True), ("v2.0.0", "pfx"))
+
+    def test_explicit_unsigned_version_still_requires_main_and_an_exact_match(self):
+        selected = dict(unsigned_stable_tag="v2.0.0", apple=False, azure=False)
+        self.assertEqual(self.plan(**selected), ("v2.0.0", "none"))
+        self.assertEqual(self.plan(event="workflow_dispatch", ref="refs/heads/main", **selected), ("", "none"))
+        for invalid in [
+            {"on_main": False}, {"ref": "refs/tags/v2.0.1"},
+            {"version": "2.0.1", "ref": "refs/tags/v2.0.1"},
+            {"unsigned_stable_tag": "v2.*"},
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                self.plan(**(selected | invalid))
 
     def test_dry_run_signs_but_does_not_publish_and_preview_stays_a_preview(self):
         self.assertEqual(self.plan(event="workflow_dispatch", ref="refs/heads/main"), ("", "azure"))
@@ -66,7 +78,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 release.verify_draft(draft, folder, "v2.0.0")
 
-    def test_unsigned_or_tampered_stable_release_never_reaches_publication(self):
+    def test_unauthorized_unsigned_or_tampered_stable_release_never_reaches_publication(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(release, "version_from_manifests", return_value="2.0.0"), \
              patch.object(release, "git_sha", return_value="a" * 40), \
@@ -81,6 +93,10 @@ class ReleaseTests(unittest.TestCase):
                 release.publish(folder, env)
             create.assert_not_called()
             api.assert_not_called()
+
+            with self.assertRaisesRegex(RuntimeError, "未签名"):
+                release.publish(folder, env | {"UNSIGNED_STABLE_TAG": "v2.0.1"})
+            create.assert_not_called()
 
             env["SIGNING_MODE"] = "azure"
             api.side_effect = [{"databaseId": 123}, dict(
@@ -141,6 +157,33 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("repos/{owner}/{repo}/releases/456", api.call_args.args)
             self.assertIn("draft=false", api.call_args.args)
             self.assertIn("make_latest=true", api.call_args.args)
+
+    def test_unsigned_release_is_stable_but_discloses_signing_and_validates_attachments(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(release, "version_from_manifests", return_value="2.0.0"), \
+             patch.object(release, "git_sha", return_value="b" * 40), \
+             patch.object(release, "verify_remote_ref"), \
+             patch.object(release.subprocess, "run") as create, \
+             patch.object(release, "gh_json") as api:
+            folder = Path(tmp)
+            for name in ["QuestPilot_2.0.0_x64-setup.exe", "QuestPilot_2.0.0_aarch64.dmg"]:
+                (folder / name).write_bytes(b"unsigned candidate")
+            env = dict(RELEASE_TAG="v2.0.0", UNSIGNED_STABLE_TAG="v2.0.0",
+                       RELEASE_SHA="b" * 40, SIGNING_MODE="none")
+            api.side_effect = [{"databaseId": 7}, dict(
+                draft=True, tag_name="v2.0.0", prerelease=False, assets=[],
+            )]
+            with self.assertRaisesRegex(RuntimeError, "安装包"):
+                release.publish(folder, env)
+            command = create.call_args.args[0]
+            notes = command[command.index("--notes") + 1]
+            self.assertIn("--prerelease=false", command)
+            self.assertIn("--verify-tag", command)
+            self.assertIn("未签名", notes)
+            self.assertIn("未公证", notes)
+            self.assertIn("SHA256SUMS.txt", notes)
+            self.assertNotIn("预览版本，", notes)
+            self.assertFalse(any("PATCH" in call.args for call in api.call_args_list))
 
 
 if __name__ == "__main__":
