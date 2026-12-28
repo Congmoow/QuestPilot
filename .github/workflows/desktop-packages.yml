@@ -1,0 +1,92 @@
+name: Desktop package checks
+
+"on":
+  push:
+    branches: ['release/**', 'fix/*-release-readiness']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-packages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' && github.event_name == 'push' }}
+
+jobs:
+  build:
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows-x64
+            os: windows-latest
+            bundle: nsis
+            suffix: exe
+            jobs: 4
+          - platform: macOS-arm64
+            os: macos-15
+            bundle: dmg
+            suffix: dmg
+            jobs: 2
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: desktop-bundle-${{ matrix.platform }}
+      - run: pnpm install --frozen-lockfile
+      - name: Build Windows test installer
+        if: runner.os == 'Windows'
+        run: pnpm --filter @questpilot/desktop exec tauri build --bundles nsis --ci
+      - name: Build Apple Silicon test image
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          pnpm --filter @questpilot/desktop exec tauri build --bundles dmg --ci --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+      - name: Store package for clean desktop checks
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: QuestPilot-${{ matrix.platform }}-candidate
+          path: target/release/bundle/${{ matrix.bundle }}/*.${{ matrix.suffix }}
+          retention-days: 5
+          if-no-files-found: error
+          compression-level: 0
+
+  install:
+    name: ${{ matrix.platform }} from ${{ matrix.previous }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: Windows-x64, os: windows-latest, python: python, previous: clean }
+          - { platform: Windows-x64, os: windows-latest, python: python, previous: '1.9.1' }
+          - { platform: Windows-x64, os: windows-latest, python: python, previous: '2.0.0-beta.4' }
+          - { platform: macOS-arm64, os: macos-15, python: python3, previous: clean }
+          - { platform: macOS-arm64, os: macos-15, python: python3, previous: '1.9.1' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: QuestPilot-${{ matrix.platform }}-candidate
+          path: candidate
+      - name: Verify install, native window, migration and restart
+        run: ${{ matrix.python }} -B scripts/packaging/desktop_check.py install --folder candidate --previous ${{ matrix.previous }}
